@@ -316,13 +316,6 @@
 }
 
 @media (hover: hover) and (pointer: fine) {
-  [data-layout-demo='a'] .journal-hero-title:hover {
-    translate: 0 -4px;
-    scale: 1.02;
-    rotate: -0.6deg;
-    text-shadow: 0 6px 16px color-mix(in srgb, var(--hue-taro) 20%, transparent);
-  }
-
   [data-layout-demo='a'] .journal-hero-title:hover .scribble-line::after {
     transform: scaleX(1.06) scaleY(1.22);
     filter: saturate(1.22);
@@ -330,16 +323,8 @@
 
   [data-layout-demo='a'] .plugin-ecosystem-title:hover,
   [data-layout-demo='a'] .stats-journal-title:hover,
-  [data-layout-demo='a'] .developer-title:hover {
-    translate: 0 -3px;
-    scale: 1.02;
-    rotate: -0.8deg;
-    color: var(--tint-strawberry-fg) !important;
-  }
-
+  [data-layout-demo='a'] .developer-title:hover,
   [data-layout-demo='a'] .info-notes-section .font-marker:hover {
-    translate: 4px 0;
-    rotate: -0.8deg;
     color: var(--tint-strawberry-fg) !important;
   }
 }
@@ -512,8 +497,9 @@
   rotate: 0deg;
 }
 
+/* Primary Search Note card stays lively when empty, and anchors once user pastes a link */
 @media (hover: hover) and (pointer: fine) {
-  [data-layout-demo='a'] .search-note-section:hover .sticky-note-card {
+  [data-layout-demo='a'] .search-note-section:not(.has-input):hover .sticky-note-card {
     translate: 0 -5px;
     box-shadow:
       0 0 0 1px color-mix(in srgb, var(--hue-taro) 42%, transparent),
@@ -554,8 +540,6 @@
 
 @media (hover: hover) and (pointer: fine) {
   [data-layout-demo='a'] .search-note-section form > div:first-child > .font-handwriting:hover {
-    translate: 5px 0;
-    rotate: -1deg;
     color: var(--tint-strawberry-fg) !important;
   }
 }
@@ -810,16 +794,14 @@
 
 @media (hover: hover) and (pointer: fine) {
   [data-layout-demo='a'] .layout-a-aside-hit:hover > .layout-a-aside {
-    translate: 0 -7px;
-    rotate: -1.4deg;
-    scale: 1.015;
+    translate: 0 -5px;
+    rotate: -1deg;
     box-shadow: var(--a-sticker-shadow-hover);
   }
 
   [data-layout-demo='a'] .layout-a-aside-hit:hover > .layout-a-aside-right {
-    translate: 0 -7px;
-    rotate: 1.4deg;
-    scale: 1.015;
+    translate: 0 -5px;
+    rotate: 1deg;
   }
 
   [data-layout-demo='a'] .layout-a-aside-hit:hover .layout-a-aside::after {
@@ -876,7 +858,6 @@
 
 @media (hover: hover) and (pointer: fine) {
   [data-layout-demo='a'] .plugin-ecosystem-panel:hover {
-    translate: 0 -4px;
     box-shadow: var(--a-sticker-shadow-hover) !important;
   }
 }
@@ -981,9 +962,10 @@
 }
 
 @media (hover: hover) and (pointer: fine) {
+  /* Outer .plugin-ecosystem-panel stays stationary; individual player sub-cards inside keep lively lift */
   [data-layout-demo='a'] .plugin-app-grid > [data-reveal-item]:hover > .plugin-app-card {
-    translate: 0 -6px;
-    rotate: -0.7deg;
+    translate: 0 -5px;
+    rotate: -0.6deg;
     box-shadow: var(--a-sticker-shadow-hover) !important;
   }
 
@@ -1178,8 +1160,8 @@
 
 @media (hover: hover) and (pointer: fine) {
   [data-layout-demo='a'] .info-notes-grid > .reveal:nth-child(1):hover > .journal-paper {
-    translate: 0 -7px;
-    rotate: -1.6deg;
+    translate: 0 -5px;
+    rotate: -1.2deg;
     box-shadow: var(--a-sticker-shadow-hover) !important;
   }
 
@@ -1189,14 +1171,13 @@
   }
 
   [data-layout-demo='a'] .info-notes-grid > .reveal:nth-child(2):hover > .journal-paper {
-    translate: 0 -7px;
-    rotate: 1.6deg;
+    translate: 0 -5px;
+    rotate: 1.2deg;
     box-shadow: var(--a-sticker-shadow-hover) !important;
   }
 
   [data-layout-demo='a'] .info-notes-grid > .reveal:nth-child(3):hover > .journal-paper {
-    translate: 0 -6px;
-    scale: 1.01;
+    translate: 0 -5px;
     box-shadow: var(--a-sticker-shadow-hover) !important;
   }
 }
@@ -1312,13 +1293,13 @@
 }
 
 @media (hover: hover) and (pointer: fine) {
+  /* Keep all stats cards anchored (no displacement on "累计手账" & "今日记录") */
   [data-layout-demo='a'] .stats-main-grid > .reveal:hover > .journal-paper {
-    translate: 0 -6px;
     box-shadow: var(--a-sticker-shadow-hover) !important;
   }
 
   [data-layout-demo='a'] .stats-main-grid > .reveal:hover .font-num {
-    scale: 1.07;
+    scale: 1.05;
     color: var(--tint-strawberry-fg);
   }
 }
@@ -1373,7 +1354,6 @@
 
 @media (hover: hover) and (pointer: fine) {
   [data-layout-demo='a'] .stats-journal-section > .reveal:last-of-type:hover > .journal-paper {
-    translate: 0 -5px;
     box-shadow: var(--a-sticker-shadow-hover) !important;
   }
 
@@ -1454,6 +1434,7 @@
 }
 
 @media (hover: hover) and (pointer: fine) {
+  /* Outer .developer-panel stays stationary; 4 smaller method sub-cards keep lively lift */
   [data-layout-demo='a'] .developer-method-slot:hover > .developer-method {
     translate: 0 -5px;
     rotate: -0.9deg;
@@ -1521,8 +1502,11 @@
 [data-layout-demo='a'] .layout-a-pop-sticker.is-footer-left    { left: 2.5rem; top: 4.5rem; z-index: 25; }
 [data-layout-demo='a'] .layout-a-pop-sticker.is-footer-right   { right: 2.5rem; top: 4.5rem; z-index: 25; }
 
-@media (max-width: 1180px) {
+@media (max-width: 1240px) {
+  [data-layout-demo='a'] .layout-a-pop-sticker.is-ch1-right,
+  [data-layout-demo='a'] .layout-a-pop-sticker.is-ch3-headphones,
   [data-layout-demo='a'] .layout-a-pop-sticker.is-ch3-coffee,
+  [data-layout-demo='a'] .layout-a-pop-sticker.is-ch4-plane,
   [data-layout-demo='a'] .layout-a-pop-sticker.is-footer-left,
   [data-layout-demo='a'] .layout-a-pop-sticker.is-footer-right {
     display: none;
@@ -1558,16 +1542,34 @@
 }
 
 /* ---------------- 13. Size-Adaptive Tablet Breakpoint for Layout A ---------------- */
-@media (max-width: 1119px) and (min-width: 769px) {
-  [data-layout-demo='a'] .layout-a-row-right {
-    grid-template-columns: minmax(185px, 0.28fr) minmax(0, 0.72fr);
-    gap: 1.65rem;
+@media (max-width: 1080px) and (min-width: 769px) {
+  [data-layout-demo='a'] .layout-a-zigzag {
+    gap: 3.25rem;
+    margin-top: 2.75rem;
   }
+  [data-layout-demo='a'] .layout-a-path-svg,
+  [data-layout-demo='a'] .layout-a-arrow {
+    display: none;
+  }
+  [data-layout-demo='a'] .layout-a-row-right,
   [data-layout-demo='a'] .layout-a-row-left {
-    grid-template-columns: minmax(0, 0.72fr) minmax(185px, 0.28fr);
-    gap: 1.65rem;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1.35rem;
   }
-  [data-layout-demo='a'] .plugin-app-grid {
+  [data-layout-demo='a'] .layout-a-row-left .layout-a-aside-slot {
+    order: -1;
+  }
+  [data-layout-demo='a'] .layout-a-aside,
+  [data-layout-demo='a'] .layout-a-aside-right {
+    align-items: flex-start;
+    text-align: left;
+  }
+}
+
+@media (max-width: 960px) and (min-width: 769px) {
+  [data-layout-demo='a'] .plugin-app-grid,
+  [data-layout-demo='a'] .info-notes-section .info-notes-grid,
+  [data-layout-demo='a'] .stats-main-grid {
     grid-template-columns: 1fr !important;
   }
 }

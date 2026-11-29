@@ -19,7 +19,7 @@ export type ExportFormat = 'xlsx' | 'json' | 'txt' | 'csv' | 'm3u8' | 'markdown'
 
 const HandDrawnCheck: React.FC<{ size?: number; color?: string }> = ({
   size = 14,
-  color = 'var(--status-free-text)',
+  color = 'var(--status-normal-text)',
 }) => (
   <svg
     width={size}
@@ -177,16 +177,8 @@ export const ExportToolbar: React.FC<ExportToolbarProps> = ({ playlist }) => {
             paddingBottom: '1.25rem',
           }}
         >
-          <div
-            style={{
-              display: 'flex',
-              flexWrap: 'wrap',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: '1.25rem',
-            }}
-          >
-            <div>
+          <div className="export-main-row">
+            <div style={{ minWidth: 0 }}>
               <div
                 className="font-handwriting"
                 style={{
@@ -199,7 +191,7 @@ export const ExportToolbar: React.FC<ExportToolbarProps> = ({ playlist }) => {
                 {t.export.pickFormat}
               </div>
 
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.65rem' }}>
+              <div className="export-format-chips" style={{ display: 'flex', flexWrap: 'wrap', gap: '0.65rem' }}>
                 {FORMAT_CONFIG.map((item) => {
                   const isSelected = selectedFormats.includes(item.id);
                   return (
@@ -219,6 +211,7 @@ export const ExportToolbar: React.FC<ExportToolbarProps> = ({ playlist }) => {
                         display: 'inline-flex',
                         alignItems: 'center',
                         gap: '0.4rem',
+                        whiteSpace: 'nowrap',
                         outline: isSelected ? '2px solid var(--line-ink)' : undefined,
                         boxShadow: isSelected
                           ? 'var(--shadow-cutout)'
@@ -240,13 +233,13 @@ export const ExportToolbar: React.FC<ExportToolbarProps> = ({ playlist }) => {
                             ? '2px solid var(--line-ink)'
                             : '1.5px dashed var(--line-strong)',
                           backgroundColor: isSelected
-                            ? 'var(--bg-surface)'
+                            ? 'var(--tint-mint-bg)'
                             : 'color-mix(in srgb, var(--bg-surface) 70%, transparent)',
                           boxShadow: isSelected ? '1px 1px 0 var(--shadow-color)' : 'none',
                           flexShrink: 0,
                         }}
                       >
-                        {isSelected ? <HandDrawnCheck size={14} color="var(--status-free-text)" /> : null}
+                        {isSelected ? <HandDrawnCheck size={14} color="var(--status-normal-text)" /> : null}
                       </span>
                       <span>{item.label}</span>
                     </Sticker>
@@ -261,8 +254,8 @@ export const ExportToolbar: React.FC<ExportToolbarProps> = ({ playlist }) => {
               style={{ display: 'flex', alignItems: 'center', gap: '1rem', flexShrink: 0 }}
             >
               <span
-                className="font-note desktop-only hidden-on-mobile"
-                style={{ fontSize: '1.45rem', color: 'var(--text-faint)', transform: 'rotate(-2deg)' }}
+                className="font-note export-take-with-you desktop-only hidden-on-mobile"
+                style={{ fontSize: '1.45rem', color: 'var(--text-faint)', transform: 'rotate(-2deg)', whiteSpace: 'nowrap' }}
               >
                 {t.export.takeListWithYou}
               </span>
@@ -275,6 +268,7 @@ export const ExportToolbar: React.FC<ExportToolbarProps> = ({ playlist }) => {
                 style={{
                   fontSize: '1.25rem',
                   padding: '0.75rem 1.85rem',
+                  whiteSpace: 'nowrap',
                   opacity: isDisabled || selectedFormats.length === 0 ? 0.65 : 1,
                   cursor: isDisabled ? 'not-allowed' : 'pointer',
                 }}
@@ -493,7 +487,7 @@ export const ExportToolbar: React.FC<ExportToolbarProps> = ({ playlist }) => {
               whiteSpace: 'nowrap',
             }}
           >
-            <span style={{ color: 'var(--status-free-text)', flexShrink: 0 }}>✓</span>
+            <span style={{ color: 'var(--status-normal-text)', flexShrink: 0 }}>✓</span>
             <span>{toastMessage}</span>
           </div>
         );

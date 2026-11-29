@@ -67,15 +67,17 @@ export const PaperDropdown: React.FC<PaperDropdownProps> = ({
       <button
         ref={buttonRef}
         type="button"
-        className="font-picker-button"
+        className="ui-hitbox font-picker-button"
         onClick={() => setIsOpen(!isOpen)}
         aria-haspopup="listbox"
         aria-expanded={isOpen}
         aria-label={ariaLabel || caption || buttonLabel}
       >
-        <span>{buttonLabel}</span>
-        <span className="paper-caret" style={{ transform: isOpen ? 'rotate(180deg)' : undefined }}>
-          ⌄
+        <span className="ui-face style-picker-button-face">
+          <span>{buttonLabel}</span>
+          <span className="paper-caret" style={{ transform: isOpen ? 'rotate(180deg)' : undefined }}>
+            ⌄
+          </span>
         </span>
       </button>
 

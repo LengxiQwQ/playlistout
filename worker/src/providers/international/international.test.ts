@@ -3,7 +3,7 @@ import { RequestBudget, requireTotal, complete } from './http';
 import { spotifyId } from '../spotify/input';
 import { normalizeSpotifyTrack } from '../spotify/normalize';
 import { appleInput } from '../applemusic/input';
-import { normalizeAppleTrack } from '../applemusic/normalize';
+import { formatAppleArtworkUrl, normalizeAppleTrack } from '../applemusic/normalize';
 import { defaultPlaylistPipeline } from '../../pipeline';
 import { normalizeAnalyticsPlatformV2 } from '../../analytics/context';
 import { classifyAnalyticsPlatform, classifyInputType } from '../../analytics/dimensions';
@@ -76,8 +76,9 @@ describe('International playlist boundaries', () => {
     expect(normalizeSpotifyTrack({itemV2:{data:{__typename:'Track'}}}, 5)).toBeNull();
   });
   it('maps Apple metadata while leaving missing duration unknown', () => {
-    const t = normalizeAppleTrack({type:'songs',id:'1',attributes:{name:'A',artistName:'B',isrc:'XX123',discNumber:2,releaseDate:'2020-01-01'}},1);
-    expect(t).toMatchObject({isrc:'XX123',discNumber:2,releaseDate:'2020-01-01',status:'unknown'});
+    const t = normalizeAppleTrack({type:'songs',id:'1',attributes:{name:'A',artistName:'B',isrc:'XX123',discNumber:2,releaseDate:'2020-01-01',artwork:{url:'https://is1-ssl.mzstatic.com/image/thumb/a/{w}x{h}{c}.{f}'}}},1);
+    expect(t).toMatchObject({isrc:'XX123',discNumber:2,releaseDate:'2020-01-01',status:'unknown',coverUrl:'https://is1-ssl.mzstatic.com/image/thumb/a/600x600bb.jpg'});
+    expect(formatAppleArtworkUrl('https://is1-ssl.mzstatic.com/image/thumb/p/{w}x{h}{c}.{f}')).toBe('https://is1-ssl.mzstatic.com/image/thumb/p/600x600bb.jpg');
     expect(t.durationMs).toBeUndefined();
   });
   it('rejects unknown totals and truncation but accepts an empty playlist', () => {

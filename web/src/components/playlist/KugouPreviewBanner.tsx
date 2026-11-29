@@ -37,8 +37,8 @@ export const KugouPreviewBanner: React.FC<KugouPreviewBannerProps> = ({
         flexWrap: 'wrap',
         gap: '0.75rem',
         padding: '0.85rem 1.25rem',
-        backgroundColor: retrievalReason === 'auth_invalid' ? 'var(--status-down-bg)' : 'var(--tint-sky-bg-soft)',
-        border: `2px dashed ${retrievalReason === 'auth_invalid' ? 'var(--status-down-border)' : 'var(--accent-sky)'}`,
+        backgroundColor: retrievalReason === 'auth_invalid' ? 'var(--status-error-bg)' : 'var(--tint-sky-bg-soft)',
+        border: `2px dashed ${retrievalReason === 'auth_invalid' ? 'var(--status-error-border)' : 'var(--accent-sky)'}`,
         borderRadius: '6px',
       }}
     >

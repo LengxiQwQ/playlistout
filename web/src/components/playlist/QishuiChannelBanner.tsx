@@ -52,7 +52,7 @@ export const QishuiChannelBanner: React.FC<QishuiChannelBannerProps> = ({
           <span>🎵</span>
           <span>{t.result.channelOfficialTracks}</span>
           {playlist.channel !== 'douyin' && (
-            <span style={{ color: 'var(--status-free-text)', fontSize: '0.75em' }}>●</span>
+            <span style={{ color: 'var(--status-normal-text)', fontSize: '0.75em' }}>●</span>
           )}
         </button>
 

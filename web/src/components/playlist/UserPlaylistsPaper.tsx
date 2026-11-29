@@ -20,6 +20,7 @@ import {
   getPlatformName,
   getPlatformUserIdLabel,
 } from '../../utils/platform';
+import { resolveDisplayArtworkUrl } from '../../utils/artwork';
 
 export interface UserPlaylistsPaperProps {
   userData: UserPlaylistsData;
@@ -185,14 +186,15 @@ export const UserPlaylistsPaper: React.FC<UserPlaylistsPaperProps> = ({
         className="font-note result-transition-hint"
         style={{
           maxWidth: 'var(--search-note-width)',
-          margin: '0 auto calc(var(--ruled-line-height, 38px) * 1.5)',
+          margin: '0 auto calc(var(--ruled-line-height, 38px) * 1.15)',
           display: 'flex',
           alignItems: 'center',
+          flexWrap: 'wrap',
           gap: '0.65rem',
-          fontSize: '1.65rem',
+          fontSize: 'clamp(1.2rem, 2.6vw, 1.65rem)',
           color: 'var(--text-faint)',
-          height: 'var(--ruled-line-height, 38px)',
-          lineHeight: 'var(--ruled-line-height, 38px)',
+          minHeight: 'var(--ruled-line-height, 38px)',
+          lineHeight: 1.4,
         }}
       >
         <span>{t.result.doneParsingHint}</span>
@@ -215,7 +217,7 @@ export const UserPlaylistsPaper: React.FC<UserPlaylistsPaperProps> = ({
             position: 'absolute',
             right: '-2rem',
             top: '-2.5rem',
-            color: 'var(--paper-lemon)',
+            color: 'var(--accent-lemon)',
             fontSize: '4rem',
             userSelect: 'none',
             zIndex: 15,
@@ -331,21 +333,13 @@ export const UserPlaylistsPaper: React.FC<UserPlaylistsPaperProps> = ({
               </span>
               <button
                 type="button"
+                className="user-playlists-switch-link"
                 onClick={() =>
                   onSelectSinglePlaylist(
                     userData.userId,
                     userData.platform === 'netease' ? 'netease' : (userData.platform === 'kugou' ? 'kugou' : 'qqmusic'),
                   )
                 }
-                style={{
-                  background: 'none',
-                  border: 'none',
-                  color: 'var(--accent-sky)',
-                  textDecoration: 'underline',
-                  cursor: 'pointer',
-                  fontWeight: 600,
-                  fontSize: '0.95rem',
-                }}
               >
                 {t.userPlaylists.switchToSingle}
               </button>
@@ -405,23 +399,30 @@ export const UserPlaylistsPaper: React.FC<UserPlaylistsPaperProps> = ({
                     type="button"
                     onClick={() => setBatchFormat(fmt.id as BatchExportFormat)}
                     disabled={isExporting}
+                    className={`ui-hitbox user-playlists-format-chip ${isSelected ? 'is-selected' : ''}`}
                     style={{
-                      border: isSelected ? '2px solid var(--line-ink)' : '1.75px solid var(--line-strong)',
-                      backgroundColor: fmt.bg,
-                      boxShadow: isSelected ? '3px 3px 0 var(--shadow-color)' : '1.5px 2px 0 color-mix(in srgb, var(--shadow-color) 50%, transparent)',
-                      borderRadius: '12px 225px 12px 255px / 255px 12px 225px 12px',
-                      padding: '0.45rem 0.9rem',
                       cursor: isExporting ? 'not-allowed' : 'pointer',
-                      fontSize: '0.9rem',
-                      color: 'var(--text)',
-                      fontWeight: isSelected ? 800 : 600,
-                      opacity: isSelected ? 1 : 0.82,
-                      transform: isSelected ? `translateY(-2px) rotate(${fmt.rotate}deg)` : `rotate(${fmt.rotate * 0.5}deg)`,
-                      transition: 'all 0.15s ease',
                     }}
                   >
-                    {isSelected ? '✓ ' : ''}
-                    {fmt.label}
+                    <span
+                      className="ui-face user-playlists-format-face"
+                      style={{
+                        border: isSelected ? '2px solid var(--line-ink)' : '1.75px solid var(--line-strong)',
+                        backgroundColor: fmt.bg,
+                        boxShadow: isSelected ? '3px 3px 0 var(--shadow-color)' : '1.5px 2px 0 color-mix(in srgb, var(--shadow-color) 50%, transparent)',
+                        borderRadius: '12px 225px 12px 255px / 255px 12px 225px 12px',
+                        padding: '0.45rem 0.9rem',
+                        fontSize: '0.9rem',
+                        color: 'var(--text)',
+                        fontWeight: isSelected ? 800 : 600,
+                        opacity: isSelected ? 1 : 0.85,
+                        ['--rot' as any]: isSelected ? `${fmt.rotate}deg` : `${fmt.rotate * 0.5}deg`,
+                        ['--chip-y' as any]: isSelected ? '-2px' : '0px',
+                      }}
+                    >
+                      {isSelected ? '✓ ' : ''}
+                      {fmt.label}
+                    </span>
                   </button>
                 );
               })}
@@ -448,7 +449,7 @@ export const UserPlaylistsPaper: React.FC<UserPlaylistsPaperProps> = ({
                     style={{
                       fontSize: '0.95rem',
                       fontWeight: 600,
-                      color: 'var(--status-free-text)',
+                      color: 'var(--status-normal-text)',
                       fontFamily: 'var(--font-sans, system-ui, -apple-system, sans-serif)',
                     }}
                   >
@@ -461,14 +462,8 @@ export const UserPlaylistsPaper: React.FC<UserPlaylistsPaperProps> = ({
                   <button
                     type="button"
                     onClick={handleCancelExport}
-                    className="font-sans"
+                    className="font-sans user-playlists-cancel-btn"
                     style={{
-                      background: 'none',
-                      border: 'none',
-                      color: 'var(--status-down-text)',
-                      cursor: 'pointer',
-                      fontSize: '0.9rem',
-                      textDecoration: 'underline',
                       fontFamily: 'var(--font-sans, system-ui, -apple-system, sans-serif)',
                     }}
                   >
@@ -489,7 +484,7 @@ export const UserPlaylistsPaper: React.FC<UserPlaylistsPaperProps> = ({
                     style={{
                       width: `${Math.round((progress.current / progress.total) * 100)}%`,
                       height: '100%',
-                      backgroundColor: 'var(--status-free-border)',
+                      backgroundColor: 'var(--status-normal-border)',
                       transition: 'width 0.2s ease',
                     }}
                   />
@@ -521,9 +516,9 @@ export const UserPlaylistsPaper: React.FC<UserPlaylistsPaperProps> = ({
             <div
               className="font-sans"
               style={{
-                backgroundColor: batchResultBanner.success > 0 ? 'var(--status-free-bg)' : 'var(--status-down-bg)',
-                border: `2px solid ${batchResultBanner.success > 0 ? 'var(--status-free-border)' : 'var(--status-down-border)'}`,
-                boxShadow: `3px 3px 0 ${batchResultBanner.success > 0 ? 'var(--status-free-border)' : 'var(--status-down-border)'}`,
+                backgroundColor: batchResultBanner.success > 0 ? 'var(--status-normal-bg)' : 'var(--status-error-bg)',
+                border: `2px solid ${batchResultBanner.success > 0 ? 'var(--status-normal-border)' : 'var(--status-error-border)'}`,
+                boxShadow: `3px 3px 0 ${batchResultBanner.success > 0 ? 'var(--status-normal-border)' : 'var(--status-error-border)'}`,
                 borderRadius: '8px',
                 padding: '1.25rem 1.5rem',
                 marginBottom: '2rem',
@@ -553,17 +548,12 @@ export const UserPlaylistsPaper: React.FC<UserPlaylistsPaperProps> = ({
                 <button
                   type="button"
                   onClick={() => setBatchResultBanner(null)}
-                  className="font-sans"
+                  className="font-sans user-playlists-banner-close"
                   style={{
-                    background: 'none',
-                    border: 'none',
-                    cursor: 'pointer',
-                    color: 'var(--text-faint)',
-                    fontSize: '1.1rem',
-                    padding: '0.2rem 0.5rem',
                     fontFamily: 'var(--font-sans, system-ui, -apple-system, sans-serif)',
                   }}
                   title="关闭"
+                  aria-label="关闭"
                 >
                   ✕
                 </button>
@@ -584,7 +574,7 @@ export const UserPlaylistsPaper: React.FC<UserPlaylistsPaperProps> = ({
                     style={{
                       fontSize: '0.95rem',
                       fontWeight: 600,
-                      color: 'var(--status-down-text)',
+                      color: 'var(--status-error-text)',
                       marginBottom: '0.4rem',
                       fontFamily: 'var(--font-sans, system-ui, -apple-system, sans-serif)',
                     }}
@@ -605,7 +595,7 @@ export const UserPlaylistsPaper: React.FC<UserPlaylistsPaperProps> = ({
                       <li key={idx} style={{ marginBottom: '0.35rem', lineHeight: 1.4 }}>
                         <span style={{ fontWeight: 600 }}>{f.name}</span>
                         <span className="font-mono" style={{ color: 'var(--text-faint)', marginLeft: '0.35rem' }}>[ID: {f.id}]</span>
-                        <span style={{ color: 'var(--status-down-text)', marginLeft: '0.4rem' }}>
+                        <span style={{ color: 'var(--status-error-text)', marginLeft: '0.4rem' }}>
                           — {f.code ? `[${f.code}] ` : ''}{f.message}
                         </span>
                       </li>
@@ -647,19 +637,7 @@ export const UserPlaylistsPaper: React.FC<UserPlaylistsPaperProps> = ({
               <button
                 type="button"
                 onClick={handleToggleSelectAll}
-                className="font-handwriting"
-                style={{
-                  backgroundColor: 'var(--tint-strawberry-bg-soft)',
-                  border: '1.75px solid var(--line-ink)',
-                  borderRadius: '999px',
-                  boxShadow: '2px 2px 0 var(--shadow-color)',
-                  padding: '0.28rem 0.85rem',
-                  cursor: 'pointer',
-                  color: 'var(--status-down-text)',
-                  fontWeight: 700,
-                  fontSize: '1rem',
-                  transition: 'transform 0.15s ease, box-shadow 0.15s ease',
-                }}
+                className="font-handwriting user-playlists-select-all-btn"
               >
                 {selectedIds.length === userData.playlists.length
                   ? t.userPlaylists.deselectAll
@@ -684,7 +662,7 @@ export const UserPlaylistsPaper: React.FC<UserPlaylistsPaperProps> = ({
                   return (
                     <div
                       key={playlist.id}
-                      className={idx < 10 ? 'batch-row-reveal' : undefined}
+                      className={`user-playlists-row ${idx < 10 ? 'batch-row-reveal' : ''}`.trim()}
                       style={{
                         display: 'flex',
                         alignItems: 'center',
@@ -700,7 +678,7 @@ export const UserPlaylistsPaper: React.FC<UserPlaylistsPaperProps> = ({
                       }}
                     >
                       {/* Left: Checkbox + Cover + Info */}
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', flex: 1, minWidth: 0 }}>
+                      <div className="user-playlists-row-info" style={{ display: 'flex', alignItems: 'center', gap: '1rem', flex: 1, minWidth: 0 }}>
                         <input
                           type="checkbox"
                           checked={isChecked}
@@ -710,14 +688,28 @@ export const UserPlaylistsPaper: React.FC<UserPlaylistsPaperProps> = ({
                             width: '18px',
                             height: '18px',
                             cursor: 'pointer',
-                            accentColor: 'var(--accent-pink)',
+                            accentColor: 'var(--accent-strawberry)',
                           }}
                         />
 
                         {playlist.coverUrl ? (
                           <img
-                            src={playlist.coverUrl}
+                            src={resolveDisplayArtworkUrl(playlist.coverUrl, 48) || playlist.coverUrl}
                             alt=""
+                            width={48}
+                            height={48}
+                            loading="lazy"
+                            decoding="async"
+                            referrerPolicy="no-referrer"
+                            onError={(e) => {
+                              const img = e.currentTarget;
+                              if (img.dataset.fallbackTried !== '1' && img.src !== playlist.coverUrl) {
+                                img.dataset.fallbackTried = '1';
+                                img.src = playlist.coverUrl!;
+                              } else {
+                                img.style.display = 'none';
+                              }
+                            }}
                             style={{
                               width: '48px',
                               height: '48px',
@@ -785,7 +777,7 @@ export const UserPlaylistsPaper: React.FC<UserPlaylistsPaperProps> = ({
                       </div>
 
                       {/* Right: Actions */}
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', flexShrink: 0 }}>
+                      <div className="user-playlists-row-actions" style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', flexShrink: 0 }}>
                         <button
                           type="button"
                           onClick={() => {
@@ -805,18 +797,7 @@ export const UserPlaylistsPaper: React.FC<UserPlaylistsPaperProps> = ({
                               userData.platform === 'netease' ? 'netease' : (userData.platform === 'kugou' ? 'kugou' : 'qqmusic'),
                             );
                           }}
-                          className="font-handwriting"
-                          style={{
-                            padding: '0.35rem 0.85rem',
-                            fontSize: '0.98rem',
-                            borderRadius: '12px 225px 12px 255px / 255px 12px 225px 12px',
-                            border: '1.5px solid var(--line-ink)',
-                            backgroundColor: 'var(--tint-lemon-bg)',
-                            boxShadow: '2px 2px 0 var(--shadow-color)',
-                            color: 'var(--text)',
-                            cursor: 'pointer',
-                            fontWeight: 700,
-                          }}
+                          className="font-handwriting user-playlists-view-btn"
                         >
                           {t.userPlaylists.viewTracks} ↗
                         </button>

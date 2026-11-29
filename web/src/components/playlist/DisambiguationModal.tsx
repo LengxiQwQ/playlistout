@@ -82,8 +82,8 @@ export const DisambiguationModal: React.FC<DisambiguationModalProps> = ({
   const renderCandidateCard = (item: DisambiguationItem, idx: number) => {
     const isPlaylist = item.type === 'playlist';
     const isQQ = item.platform === 'qqmusic';
-    const accentColor = isQQ ? 'var(--status-free-text)' : 'var(--accent-strawberry)';
-    const accentBg = isQQ ? 'var(--status-free-bg)' : 'var(--status-down-bg)';
+    const accentColor = isQQ ? 'var(--status-normal-text)' : 'var(--accent-strawberry)';
+    const accentBg = isQQ ? 'var(--status-normal-bg)' : 'var(--status-error-bg)';
 
     return (
       <div
@@ -117,13 +117,13 @@ export const DisambiguationModal: React.FC<DisambiguationModalProps> = ({
           border: `2px solid ${accentColor}`,
           borderRadius: '8px',
           cursor: 'pointer',
-          transition: 'transform 0.15s ease, box-shadow 0.15s ease',
+          transition: 'translate 0.15s ease, box-shadow 0.15s ease, filter 0.15s ease',
           marginBottom: '0.65rem',
           textAlign: 'left',
           width: '100%',
           boxSizing: 'border-box',
         }}
-        className="disambiguation-card hand-drawn-border-subtle shadow-cutout-sm hover:scale-[1.01]"
+        className="disambiguation-card hand-drawn-border-subtle shadow-cutout-sm"
       >
         {/* Cover / Avatar */}
         <CandidateArtwork
@@ -166,7 +166,7 @@ export const DisambiguationModal: React.FC<DisambiguationModalProps> = ({
           <div
             style={{
               fontSize: '0.85rem',
-              color: 'var(--ink-secondary)',
+              color: 'var(--text-muted)',
               overflow: 'hidden',
               textOverflow: 'ellipsis',
               whiteSpace: 'nowrap',
@@ -217,11 +217,10 @@ export const DisambiguationModal: React.FC<DisambiguationModalProps> = ({
           fontSize: '0.95rem',
           border: '1.5px solid var(--line-ink)',
           borderRadius: '6px',
-          backgroundColor: 'var(--bg-surface)',
           color: 'var(--text)',
           cursor: 'pointer',
         }}
-        className="font-marker shadow-cutout-sm hover:bg-neutral-100"
+        className="font-marker shadow-cutout-sm disambiguation-cancel-btn"
       >
         {t.disambiguation.cancel}
       </button>
@@ -276,7 +275,7 @@ export const DisambiguationModal: React.FC<DisambiguationModalProps> = ({
                 style={{
                   flex: 1,
                   height: '1px',
-                  borderBottom: '1px dashed var(--ink-secondary)',
+                  borderBottom: '1px dashed var(--line-strong)',
                 }}
               />
             </div>
@@ -307,7 +306,7 @@ export const DisambiguationModal: React.FC<DisambiguationModalProps> = ({
                 style={{
                   flex: 1,
                   height: '1px',
-                  borderBottom: '1px dashed var(--ink-secondary)',
+                  borderBottom: '1px dashed var(--line-strong)',
                 }}
               />
             </div>

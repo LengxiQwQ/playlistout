@@ -144,21 +144,23 @@ export const SearchNote: React.FC<SearchNoteProps> = ({
   return (
     <section
       id="search-box"
-      className="search-note-section"
+      className={`search-note-section${inputUrl.trim().length > 0 ? ' has-input' : ''}`}
       style={{
         maxWidth: 'var(--search-note-width)',
         margin: '0 auto',
         position: 'relative',
       }}
     >
-      <StickyNote color="yellow" rotateDeg={0.35} showTapes={true} className="search-note-reveal" style={{ padding: '2.25rem 2.5rem' }}>
+      <StickyNote color="yellow" rotateDeg={0} showTapes={true} className="search-note-reveal" style={{ padding: '2.25rem 2.5rem' }}>
         <form onSubmit={handleSubmit}>
           <div
+            className="search-note-header-row"
             style={{
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
               flexWrap: 'wrap',
+              gap: '0.45rem 0.75rem',
               marginBottom: '1rem',
             }}
           >

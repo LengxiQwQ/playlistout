@@ -89,7 +89,7 @@ export const PinboardLayout: React.FC<{ slots: PinboardLayoutSlots }> = ({ slots
 
         <section className="layout-b-board" aria-label="马卡龙剪贴簿拼贴墙">
           <PushpinSvg color="var(--accent-strawberry)" rim="var(--tint-strawberry-fg)" className="is-corner-tl" />
-          <PushpinSvg color="var(--accent-mint)" rim="var(--status-free-border)" className="is-corner-tr" />
+          <PushpinSvg color="var(--accent-mint)" rim="var(--status-normal-border)" className="is-corner-tr" />
           <PushpinSvg color="var(--accent-lemon)" rim="var(--status-pay-border)" className="is-corner-bl" />
           <PushpinSvg color="var(--accent-taro)" rim="var(--accent-taro)" className="is-corner-br" />
 

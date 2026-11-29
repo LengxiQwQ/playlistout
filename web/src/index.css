@@ -727,7 +727,7 @@ a:focus-visible {
   border-radius: 16px;
   max-width: 600px;
   width: 100%;
-  max-height: 85vh;
+  max-height: min(85dvh, calc(100dvh - 2rem));
   display: flex;
   flex-direction: column;
   box-shadow: var(--shadow-modal);

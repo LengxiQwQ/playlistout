@@ -160,6 +160,11 @@ export const zhCN: Translations = {
     noAlbum: '—',
     showMore: '显示更多',
     showLess: '显示更少',
+    fullscreenPreview: '全屏预览',
+    exitFullscreen: '退出全屏',
+    searchTracksPlaceholder: '搜索歌名、歌手或专辑...',
+    filteredTracksCount: '匹配 {shown} / {total} 首',
+    noSearchResults: '没有找到匹配的歌曲 ♫',
   },
   export: {
     fileExportTitle: '本地文件导出',

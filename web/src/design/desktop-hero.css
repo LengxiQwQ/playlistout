@@ -55,9 +55,18 @@
 
 @media (hover: hover) and (pointer: fine) {
   .hv-v1-side:hover .hv-card {
-    translate: 0 -5px;
-    rotate: 0deg !important;
+    translate: 0 -4px;
     box-shadow: var(--a-sticker-shadow-hover);
+  }
+
+  .hv-v1-stat-chip,
+  .hv-file-chip {
+    transition: box-shadow 200ms ease, background-color 200ms ease;
+  }
+
+  .hv-v1-stat-chip:hover,
+  .hv-file-chip:hover {
+    box-shadow: 0 0 0 1.5px var(--line-ink), 0 4px 10px -3px color-mix(in srgb, var(--shadow-color) 25%, transparent);
   }
 }
 
@@ -217,6 +226,20 @@
 .hv-v1-tag-b { right: 4%; top: 4rem; rotate: 5deg; }
 .hv-v1-spark-1 { left: 22%; top: 0.5rem; }
 .hv-v1-spark-2 { right: 22%; top: 2rem; animation-delay: 1.2s; }
+
+@media (max-width: 1260px) and (min-width: 1101px) {
+  .hv-v1 {
+    grid-template-columns: minmax(195px, 1fr) minmax(0, 640px) minmax(195px, 1fr);
+  }
+  .hv-v1-cassette {
+    right: -4px;
+    bottom: -18px;
+  }
+  .hv-v1-vinyl {
+    left: -4px;
+    bottom: -18px;
+  }
+}
 
 @media (max-width: 1100px) {
   .hv-v1 { grid-template-columns: minmax(0, 1fr); }

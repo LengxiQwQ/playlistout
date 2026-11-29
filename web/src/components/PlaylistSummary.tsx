@@ -1,9 +1,10 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import type { Playlist } from '../api/types';
 import { useTranslation } from '../i18n';
 import { Sticker } from './ui/Sticker';
 import { KugouAuthModal } from './auth/KugouAuthModal';
 import { hasKugouAuth } from '../utils/kugouAuth';
+import { buildArtworkCandidates } from '../utils/artwork';
 import {
   getPlatformConfig,
   getPlatformName,
@@ -34,9 +35,14 @@ export const PlaylistSummary: React.FC<PlaylistSummaryProps> = ({
   onViewAllUserPlaylists,
 }) => {
   const { t, format, language } = useTranslation();
-  const [coverFailed, setCoverFailed] = useState(false);
+  const coverCandidates = useMemo(() => buildArtworkCandidates(playlist.coverUrl, 92), [playlist.coverUrl]);
+  const [coverAttempt, setCoverAttempt] = useState(0);
   const [isKugouModalOpen, setIsKugouModalOpen] = useState(false);
   const isLoggedIn = hasKugouAuth();
+
+  useEffect(() => {
+    setCoverAttempt(0);
+  }, [playlist.coverUrl]);
 
   const { mainDescription, platformNotice } = useMemo(() => {
     if (!playlist.description) return { mainDescription: null, platformNotice: null };
@@ -82,13 +88,17 @@ export const PlaylistSummary: React.FC<PlaylistSummaryProps> = ({
       <div className="playlist-summary-main">
         <div className="playlist-summary-info">
           {/* Playlist Cover Art — Polaroid Photo Frame */}
-          {playlist.coverUrl && !coverFailed ? (
+          {playlist.coverUrl && coverAttempt < coverCandidates.length ? (
             <img
-              src={playlist.coverUrl}
+              src={coverCandidates[coverAttempt]}
               alt={playlist.name}
               className="playlist-cover result-polaroid-reveal hand-drawn-border-subtle shadow-cutout-sm"
-              loading="lazy"
-              onError={() => setCoverFailed(true)}
+              width={92}
+              height={92}
+              loading="eager"
+              decoding="async"
+              referrerPolicy="no-referrer"
+              onError={() => setCoverAttempt((prev) => prev + 1)}
               style={{
                 width: '92px',
                 height: '92px',

@@ -27,10 +27,12 @@ export const Hero: React.FC = () => {
       <h2
         className="font-marker journal-hero-title hero-title-reveal"
         style={{
-          fontSize: 'clamp(2.5rem, 6vw, 4.25rem)',
-          lineHeight: 'calc(var(--ruled-line-height, 38px) * 3)',
+          fontSize: 'clamp(2.25rem, 6vw, 4.25rem)',
+          lineHeight: 1.25,
           color: 'var(--text)',
           margin: 0,
+          paddingTop: '0.4rem',
+          paddingBottom: '0.4rem',
         }}
       >
         {t.hero.titlePrefix}

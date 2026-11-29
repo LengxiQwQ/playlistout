@@ -35,15 +35,17 @@ export const ResultPaper: React.FC<ResultPaperProps> = ({
         className="font-note result-transition-hint"
         style={{
           maxWidth: 'var(--search-note-width)',
-          margin: '0 auto calc(var(--ruled-line-height, 38px) * 1.5)',
+          margin: '0 auto calc(var(--ruled-line-height, 38px) * 1.15)',
           display: 'flex',
           alignItems: 'center',
           justifyContent: onReturnToBatch ? 'flex-start' : 'center',
+          flexWrap: 'wrap',
+          textAlign: onReturnToBatch ? 'left' : 'center',
           gap: '0.65rem',
-          fontSize: '1.65rem',
+          fontSize: 'clamp(1.2rem, 2.6vw, 1.65rem)',
           color: 'var(--text-faint)',
-          height: 'var(--ruled-line-height, 38px)',
-          lineHeight: 'var(--ruled-line-height, 38px)',
+          minHeight: 'var(--ruled-line-height, 38px)',
+          lineHeight: 1.4,
         }}
       >
         {onReturnToBatch ? (
@@ -96,7 +98,7 @@ export const ResultPaper: React.FC<ResultPaperProps> = ({
             position: 'absolute',
             right: '1rem',
             top: '-2rem',
-            color: 'var(--paper-lemon)',
+            color: 'var(--accent-lemon)',
             fontSize: '2.5rem',
             userSelect: 'none',
             zIndex: 15,
@@ -204,7 +206,7 @@ export const ResultPaper: React.FC<ResultPaperProps> = ({
               isSwitchingChannel={isReloading}
               onViewAllUserPlaylists={onViewAllUserPlaylists}
             />
-            <TrackTable key={playlist.id} tracks={playlist.tracks} />
+            <TrackTable key={playlist.id} tracks={playlist.tracks} playlistName={playlist.name} />
           </div>
           <ExportToolbar playlist={playlist} />
         </Paper>

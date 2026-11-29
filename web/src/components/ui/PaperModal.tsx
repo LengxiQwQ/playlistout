@@ -77,7 +77,7 @@ export const PaperModal: React.FC<PaperModalProps> = ({
           backgroundColor: 'var(--bg-raised)',
           maxWidth: '640px',
           width: '100%',
-          maxHeight: '85vh',
+          maxHeight: 'min(85dvh, calc(100dvh - 2rem))',
           display: 'flex',
           flexDirection: 'column',
           animation: 'paperModalIn 0.22s cubic-bezier(0.16, 1, 0.3, 1) forwards',

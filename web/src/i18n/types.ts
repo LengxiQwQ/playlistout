@@ -160,6 +160,11 @@ export interface Translations {
     noAlbum: string;
     showMore: string;
     showLess: string;
+    fullscreenPreview: string;
+    exitFullscreen: string;
+    searchTracksPlaceholder: string;
+    filteredTracksCount: string;
+    noSearchResults: string;
   };
   export: {
     fileExportTitle: string;

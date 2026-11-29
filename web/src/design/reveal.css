@@ -167,9 +167,20 @@
   animation: revealPop var(--reveal-duration-fast) var(--ease-bouncy) 450ms both;
 }
 
-/* ============ Act 1: Result Paper & Track Rows (mount-driven) ============ */
+/* ============ Act 1: Result Paper & Track Rows (mount-driven, strictly level) ============ */
+@keyframes revealResultStraight {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
 .has-reveal .result-paper-card {
-  animation: revealStick 650ms var(--ease-journal) 0ms both;
+  animation: revealResultStraight 360ms var(--ease-journal) 0ms both;
 }
 
 .has-reveal .result-tape-reveal {

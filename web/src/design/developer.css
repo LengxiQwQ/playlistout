@@ -122,8 +122,7 @@
 
 @media (hover: hover) and (pointer: fine) {
   .developer-method-slot:hover > .developer-method {
-    translate: 0 -2px;
-    rotate: 0deg;
+    translate: 0 -3px;
     box-shadow: 3px 3px 0 var(--shadow-color);
     background: var(--bg-surface);
   }

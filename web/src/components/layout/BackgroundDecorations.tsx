@@ -43,7 +43,7 @@ export const BackgroundDecorations: React.FC = () => {
             <circle cx="52" cy="24" r="5.5" fill="var(--tint-mint-bg)" stroke="var(--line-ink)" strokeWidth="1.8" />
             <circle cx="52" cy="24" r="2" fill="var(--line-ink)" />
             <rect x="34" y="21" width="10" height="6" rx="1.5" fill="var(--tint-lemon-bg)" stroke="var(--line-ink)" strokeWidth="1.4" />
-            <path d="M20 49L25 39H53L58 49" fill="var(--sticker-orange)" stroke="var(--line-ink)" strokeWidth="1.8" strokeLinejoin="round" />
+            <path d="M20 49L25 39H53L58 49" fill="var(--tint-peach-bg)" stroke="var(--line-ink)" strokeWidth="1.8" strokeLinejoin="round" />
             <circle cx="31" cy="44" r="1.6" fill="var(--line-ink)" />
             <circle cx="47" cy="44" r="1.6" fill="var(--line-ink)" />
           </svg>

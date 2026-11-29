@@ -1,4 +1,5 @@
 import React from 'react';
+import { Sticker } from './ui/Sticker';
 
 export interface StatusAlertProps {
   type: 'error' | 'info';
@@ -127,12 +128,14 @@ export const StatusAlert: React.FC<StatusAlertProps> = ({
               {feedbackNotice}
             </span>
           )}
-          <span style={{ display: 'flex', gap: '0.6rem', flexShrink: 0 }}>
+          <span className="status-alert-actions" style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap', flexShrink: 0 }}>
             {onAction && actionLabel && (
-              <button
+              <Sticker
                 type="button"
+                color="blue"
+                rotateDeg={-0.6}
                 onClick={onAction}
-                className="btn-action sticker font-handwriting"
+                className="btn-action font-handwriting"
                 style={{
                   backgroundColor: 'var(--accent-sky)',
                   color: 'var(--text-on-accent)',
@@ -145,13 +148,15 @@ export const StatusAlert: React.FC<StatusAlertProps> = ({
                 }}
               >
                 {actionLabel}
-              </button>
+              </Sticker>
             )}
             {onRetry && (
-              <button
+              <Sticker
                 type="button"
+                color="white"
+                rotateDeg={0.5}
                 onClick={onRetry}
-                className="btn-retry sticker font-handwriting"
+                className="btn-retry font-handwriting"
                 style={{
                   backgroundColor: 'var(--bg-surface)',
                   padding: '0.35rem 1rem',
@@ -162,28 +167,29 @@ export const StatusAlert: React.FC<StatusAlertProps> = ({
                 }}
               >
                 {retryLabel}
-              </button>
+              </Sticker>
             )}
             {onFeedback && (
-              <button
+              <Sticker
                 type="button"
+                color="green"
+                rotateDeg={-0.5}
                 onClick={onFeedback}
                 disabled={feedbackSubmitted}
-                className="btn-feedback sticker font-handwriting"
+                className="btn-feedback font-handwriting"
                 style={{
-                  backgroundColor: feedbackSubmitted ? 'var(--status-free-border)' : 'var(--status-free-bg)',
+                  backgroundColor: feedbackSubmitted ? 'var(--status-normal-border)' : 'var(--status-normal-bg)',
                   padding: '0.35rem 1rem',
                   fontSize: '1rem',
                   fontWeight: 700,
-                  cursor: feedbackSubmitted ? 'default' : 'pointer',
+                  cursor: feedbackSubmitted ? 'not-allowed' : 'pointer',
                   whiteSpace: 'nowrap',
-                  opacity: feedbackSubmitted ? 0.85 : 1,
-                  border: '1px solid var(--status-free-border)',
-                  color: 'var(--status-free-text)',
+                  border: '1px solid var(--status-normal-border)',
+                  color: 'var(--status-normal-text)',
                 }}
               >
                 {feedbackSubmitted ? feedbackSubmittedLabel : feedbackLabel}
-              </button>
+              </Sticker>
             )}
           </span>
         </div>

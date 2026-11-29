@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest';
 // @ts-expect-error node:fs is available in the Vitest runner
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 // @ts-expect-error node:path is available in the Vitest runner
-import { resolve } from 'node:path';
+import { resolve, join } from 'node:path';
 
 const TOKENS_PATH = resolve('src/design/tokens.css');
 const tokensCss = readFileSync(TOKENS_PATH, 'utf8');
@@ -138,5 +138,47 @@ describe('design/tokens.css contract & contrast', () => {
         `${name}: --line-ink vs --bg-page`
       ).toBeGreaterThanOrEqual(2);
     }
+  });
+
+  it('has zero undefined CSS custom properties across web/src', () => {
+    function walk(dir: string): string[] {
+      const files: string[] = [];
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const full = join(dir, entry.name);
+        if (entry.isDirectory()) {
+          files.push(...walk(full));
+        } else if (/\.(css|ts|tsx)$/.test(entry.name) && !entry.name.includes('.test.')) {
+          files.push(full);
+        }
+      }
+      return files;
+    }
+
+    const srcFiles = walk(resolve('src'));
+    const defined = new Set<string>();
+    const used = new Map<string, string[]>();
+
+    for (const file of srcFiles) {
+      const content = readFileSync(file, 'utf8');
+      for (const m of content.matchAll(/(--[a-zA-Z0-9_-]+)\s*:/g)) {
+        defined.add(m[1]);
+      }
+      for (const m of content.matchAll(/['"](--[a-zA-Z0-9_-]+)['"]/g)) {
+        defined.add(m[1]);
+      }
+      for (const m of content.matchAll(/var\(\s*(--[a-zA-Z0-9_-]+)/g)) {
+        const list = used.get(m[1]) || [];
+        list.push(file);
+        used.set(m[1], list);
+      }
+    }
+
+    const missing: string[] = [];
+    for (const [varName, locs] of used.entries()) {
+      if (!defined.has(varName)) {
+        missing.push(`${varName} (${locs[0]})`);
+      }
+    }
+    expect(missing).toEqual([]);
   });
 });

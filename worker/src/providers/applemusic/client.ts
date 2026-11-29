@@ -2,7 +2,7 @@
 import { ProviderError, type Playlist, type Track } from '../../models/playlist';
 import { RequestBudget, json, requireTotal, complete, setRequestCost } from '../international/http';
 import { appleInput } from './input';
-import { normalizeAppleTrack } from './normalize';
+import { formatAppleArtworkUrl, normalizeAppleTrack } from './normalize';
 import { appleTokenPayload, createAppleTokenExtractor } from './token';
 import { reversePlaylistTracks } from '../international/order';
 
@@ -57,7 +57,7 @@ export async function fetchApplePlaylist(input: string): Promise<Playlist> {
       description: p.attributes.description?.standard ?? p.attributes.description?.short,
       sourceUrl: `https://music.apple.com/${ref.country}/playlist/${ref.id}`,
       updateTime: p.attributes.lastModifiedDate ? Date.parse(p.attributes.lastModifiedDate) : undefined,
-      coverUrl: p.attributes.artwork?.url?.replace('{w}', '600').replace('{h}', '600'),
+      coverUrl: formatAppleArtworkUrl(p.attributes.artwork?.url, 600),
       trackCount: total, tracks, retrieval: { mode: 'full' },
     };
     setRequestCost(result, budget.count);

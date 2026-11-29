@@ -160,6 +160,11 @@ export const enUS: Translations = {
     noAlbum: '—',
     showMore: 'Show more',
     showLess: 'Show less',
+    fullscreenPreview: 'Fullscreen',
+    exitFullscreen: 'Exit Fullscreen',
+    searchTracksPlaceholder: 'Filter by title, artist, or album...',
+    filteredTracksCount: 'Showing {shown} / {total}',
+    noSearchResults: 'No matching tracks found ♫',
   },
   export: {
     fileExportTitle: 'Local File Export',

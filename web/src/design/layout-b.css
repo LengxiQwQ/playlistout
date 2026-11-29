@@ -138,12 +138,6 @@
 }
 
 @media (min-width: 769px) and (hover: hover) and (pointer: fine) {
-  [data-layout-demo='b'] .journal-hero-title:hover {
-    translate: 0 -4px;
-    rotate: 0.7deg;
-    scale: 1.02;
-  }
-
   [data-layout-demo='b'] .journal-hero-title:hover .scribble-line::after {
     transform: scaleX(1.06) scaleY(1.22);
     filter: saturate(1.22);
@@ -152,14 +146,8 @@
   [data-layout-demo='b'] .plugin-ecosystem-title:hover,
   [data-layout-demo='b'] .stats-journal-title:hover,
   [data-layout-demo='b'] .developer-title:hover,
-  [data-layout-demo='b'] .layout-b-board-title:hover {
-    translate: 0 -3px;
-    rotate: -0.9deg;
-    color: var(--tint-strawberry-fg) !important;
-  }
-
+  [data-layout-demo='b'] .layout-b-board-title:hover,
   [data-layout-demo='b'] .info-notes-section .font-marker:hover {
-    translate: 4px 0;
     color: var(--tint-strawberry-fg) !important;
   }
 }
@@ -342,14 +330,7 @@
   transition: translate var(--b-spring), rotate var(--b-spring);
 }
 
-@media (min-width: 769px) and (hover: hover) and (pointer: fine) {
-  .layout-b-search-clipped:hover .layout-b-binder-clip {
-    translate: 0 -3px;
-    rotate: -2deg;
-  }
-}
-
-/* Graph-paper Butter-Milk Search Sheet (pivots gently from top binder clip on hover!) */
+/* Keep wide Search Sheet stationary on hover (zero hover displacement on main work surface) */
 [data-layout-demo='b'] .search-note-section {
   max-width: 780px !important;
   margin-left: auto;
@@ -374,9 +355,9 @@
   rotate: 0deg;
 }
 
+/* Search Sheet stays lively when empty, and anchors once user pastes a link */
 @media (min-width: 769px) and (hover: hover) and (pointer: fine) {
-  /* Keep wide Search Sheet level on hover (no crooked big sheet — only subtle lift & binder clip bounce) */
-  .layout-b-search-clipped:hover .sticky-note-card {
+  [data-layout-demo='b'] .search-note-section:not(.has-input):hover .sticky-note-card {
     translate: 0 -2px;
     rotate: 0deg;
     box-shadow: var(--b-pin-shadow-hover) !important;
@@ -775,7 +756,7 @@
 }
 
 @media (min-width: 769px) and (hover: hover) and (pointer: fine) {
-  /* Only THIS small album sleeve tilts playfully when hovering its stationary reveal slot! */
+  /* Individual player sub-cards inside the board keep lively tilt & lift */
   [data-layout-demo='b'] .plugin-app-grid > [data-reveal-item]:nth-child(odd):hover > .plugin-app-card {
     translate: 0 -5px;
     rotate: -1.4deg;
@@ -978,8 +959,8 @@
 
 @media (min-width: 769px) and (hover: hover) and (pointer: fine) {
   [data-layout-demo='b'] .info-notes-grid > .reveal:nth-child(1):hover > .journal-paper {
-    translate: 0 -5px;
-    rotate: -2deg;
+    translate: 0 -4px;
+    rotate: -1.4deg;
     box-shadow: var(--b-pin-shadow-hover) !important;
   }
 }
@@ -1016,8 +997,8 @@
 
 @media (min-width: 769px) and (hover: hover) and (pointer: fine) {
   [data-layout-demo='b'] .info-notes-grid > .reveal:nth-child(2):hover > .journal-paper {
-    translate: 0 -5px;
-    rotate: 2deg;
+    translate: 0 -4px;
+    rotate: 1.4deg;
     box-shadow: var(--b-pin-shadow-hover) !important;
   }
 }
@@ -1037,8 +1018,8 @@
 
 @media (min-width: 769px) and (hover: hover) and (pointer: fine) {
   [data-layout-demo='b'] .info-notes-grid > .reveal:nth-child(3):hover > .journal-paper {
-    translate: 0 -5px;
-    rotate: -1.6deg;
+    translate: 0 -4px;
+    rotate: -1.2deg;
     box-shadow: var(--b-pin-shadow-hover) !important;
   }
 }
@@ -1138,15 +1119,7 @@
 }
 
 @media (min-width: 769px) and (hover: hover) and (pointer: fine) {
-  [data-layout-demo='b'] .stats-main-grid > .reveal:nth-child(1):hover > .journal-paper {
-    translate: 0 -6px;
-    rotate: -2deg;
-    box-shadow: var(--b-pin-shadow-hover) !important;
-  }
-
-  [data-layout-demo='b'] .stats-main-grid > .reveal:nth-child(2):hover > .journal-paper {
-    translate: 0 -6px;
-    rotate: 2deg;
+  [data-layout-demo='b'] .stats-main-grid > .reveal:hover > .journal-paper {
     box-shadow: var(--b-pin-shadow-hover) !important;
   }
 }
@@ -1181,13 +1154,11 @@
 
 @media (min-width: 769px) and (hover: hover) and (pointer: fine) {
   [data-layout-demo='b'] .stats-main-grid > .reveal:nth-child(3):hover > .journal-paper {
-    translate: 0 -5px;
-    rotate: -0.9deg;
     box-shadow: var(--b-pin-shadow-hover) !important;
   }
 
   [data-layout-demo='b'] .stats-main-grid > .reveal:hover .font-num {
-    scale: 1.07;
+    scale: 1.05;
     color: var(--tint-strawberry-fg);
   }
 }
@@ -1228,8 +1199,6 @@
 
 @media (min-width: 769px) and (hover: hover) and (pointer: fine) {
   [data-layout-demo='b'] .stats-journal-section > .reveal:last-of-type:hover > .journal-paper {
-    translate: 0 -4px;
-    rotate: 0.9deg;
     box-shadow: var(--b-pin-shadow-hover) !important;
   }
 
@@ -1302,14 +1271,14 @@
 
 @media (min-width: 769px) and (hover: hover) and (pointer: fine) {
   [data-layout-demo='b'] .developer-method-slot:nth-child(odd):hover > .developer-method {
-    translate: 0 -6px;
-    rotate: -2deg;
+    translate: 0 -5px;
+    rotate: -1.6deg;
     box-shadow: var(--b-pin-shadow-hover) !important;
   }
 
   [data-layout-demo='b'] .developer-method-slot:nth-child(even):hover > .developer-method {
-    translate: 0 -6px;
-    rotate: 2deg;
+    translate: 0 -5px;
+    rotate: 1.6deg;
     box-shadow: var(--b-pin-shadow-hover) !important;
   }
 

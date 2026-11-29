@@ -58,6 +58,12 @@ describe('ExportToolbar Component (Phase 4)', () => {
 
     render(<ExportToolbar playlist={mockPlaylist} />);
 
+    const xlsxBtn = screen.getByRole('button', { name: 'Excel (.xlsx)' });
+    expect(xlsxBtn.querySelector('.hand-drawn-checkbox svg')).toHaveAttribute(
+      'stroke',
+      'var(--status-normal-text)',
+    );
+
     const exportBtn = screen.getByRole('button', { name: /导出/ });
     expect(exportBtn).not.toBeDisabled();
 

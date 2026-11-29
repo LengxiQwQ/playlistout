@@ -83,16 +83,7 @@ export const KugouApiCredentials: React.FC = () => {
           type="button"
           data-testid="copy-kugou-token-btn"
           onClick={() => handleCopy('token', currentAuth.token)}
-          style={{
-            fontSize: '0.75rem',
-            padding: '0.2rem 0.55rem',
-            borderRadius: '4px',
-            border: '1px solid var(--line)',
-            backgroundColor: copiedKey === 'token' ? 'var(--tint-mint-bg)' : 'var(--bg-surface)',
-            color: copiedKey === 'token' ? 'var(--tint-mint-fg)' : 'var(--text)',
-            cursor: 'pointer',
-            fontWeight: 500,
-          }}
+          className={`kugou-credential-copy-btn ${copiedKey === 'token' ? 'is-copied' : ''}`}
         >
           {copiedKey === 'token' ? t.kugouAuth.copied : t.kugouAuth.copyToken}
         </button>
@@ -119,16 +110,7 @@ export const KugouApiCredentials: React.FC = () => {
           type="button"
           data-testid="copy-kugou-userid-btn"
           onClick={() => handleCopy('userid', currentAuth.userid)}
-          style={{
-            fontSize: '0.75rem',
-            padding: '0.2rem 0.55rem',
-            borderRadius: '4px',
-            border: '1px solid var(--line)',
-            backgroundColor: copiedKey === 'userid' ? 'var(--tint-mint-bg)' : 'var(--bg-surface)',
-            color: copiedKey === 'userid' ? 'var(--tint-mint-fg)' : 'var(--text)',
-            cursor: 'pointer',
-            fontWeight: 500,
-          }}
+          className={`kugou-credential-copy-btn ${copiedKey === 'userid' ? 'is-copied' : ''}`}
         >
           {copiedKey === 'userid' ? t.kugouAuth.copied : t.kugouAuth.copyUserId}
         </button>

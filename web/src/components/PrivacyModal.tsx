@@ -102,21 +102,29 @@ export const PrivacyModal: React.FC<PrivacyModalProps> = ({ isOpen, onClose }) =
           <button
             type="button"
             ref={closeButtonRef}
-            className="btn-modal-close font-mono sticker"
+            className="ui-hitbox btn-modal-close font-mono sticker-hitbox"
             onClick={onClose}
             aria-label={t.privacy.closeLabel}
             style={{
               width: '2rem',
               height: '2rem',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
               cursor: 'pointer',
-              borderRadius: '50%',
-              backgroundColor: 'var(--bg-surface)',
             }}
           >
-            ✕
+            <span
+              className="ui-face sticker sticker-face btn-modal-close-face"
+              style={{
+                width: '100%',
+                height: '100%',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                borderRadius: '50%',
+                backgroundColor: 'var(--bg-surface)',
+              }}
+            >
+              ✕
+            </span>
           </button>
         </div>
 

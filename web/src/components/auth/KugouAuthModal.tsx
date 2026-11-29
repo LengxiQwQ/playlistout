@@ -364,6 +364,7 @@ export const KugouAuthModal: React.FC<KugouAuthModalProps> = ({
           onClick={handleModalClose}
           aria-label="关闭"
           data-testid="kugou-modal-close-btn"
+          className="kugou-modal-close-btn"
           style={{
             position: 'absolute',
             top: '0.75rem',
@@ -371,25 +372,15 @@ export const KugouAuthModal: React.FC<KugouAuthModalProps> = ({
             width: '2.1rem',
             height: '2.1rem',
             borderRadius: '50%',
-            background: 'transparent',
             border: 'none',
             fontSize: '1.25rem',
             lineHeight: 1,
-            color: 'var(--text-faint)',
             cursor: 'pointer',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
             transition: 'all 0.15s ease',
             zIndex: 30,
-          }}
-          onMouseOver={(e) => {
-            e.currentTarget.style.color = 'var(--text)';
-            e.currentTarget.style.backgroundColor = 'var(--code-bg)';
-          }}
-          onMouseOut={(e) => {
-            e.currentTarget.style.color = 'var(--text-faint)';
-            e.currentTarget.style.backgroundColor = 'transparent';
           }}
         >
           ✕
@@ -603,6 +594,7 @@ export const KugouAuthModal: React.FC<KugouAuthModalProps> = ({
                   target="_blank"
                   rel="noopener noreferrer"
                   data-testid="kugou-jump-app-btn"
+                  className="kugou-jump-app-btn"
                   style={{
                     display: 'inline-flex',
                     alignItems: 'center',
@@ -610,21 +602,14 @@ export const KugouAuthModal: React.FC<KugouAuthModalProps> = ({
                     width: '100%',
                     maxWidth: '300px',
                     padding: '0.6rem 1rem',
-                    backgroundColor: 'var(--primary)',
                     color: 'var(--text-on-accent)',
                     borderRadius: '6px',
                     fontSize: '0.95rem',
                     fontWeight: 600,
                     textDecoration: 'none',
                     boxShadow: '0 2px 4px color-mix(in srgb, var(--hue-sky) 25%, transparent)',
-                    transition: 'all 0.15s ease',
+                    transition: 'background-color 0.15s ease, translate 0.15s ease, box-shadow 0.15s ease',
                     margin: '0 auto',
-                  }}
-                  onMouseOver={(e) => {
-                    e.currentTarget.style.backgroundColor = 'var(--tint-sky-fg)';
-                  }}
-                  onMouseOut={(e) => {
-                    e.currentTarget.style.backgroundColor = 'var(--primary)';
                   }}
                 >
                   {t.kugouAuth.jumpToAppBtn}

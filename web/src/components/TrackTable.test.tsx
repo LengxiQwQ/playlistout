@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import '@testing-library/jest-dom/vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, within } from '@testing-library/react';
 import { TrackTable } from './TrackTable';
 import { LanguageProvider } from '../i18n';
 import type { Track } from '../api/types';
@@ -120,5 +120,46 @@ describe('TrackTable Component (Mobile view modes)', () => {
 
     expect(screen.getByText('视频原声')).toBeInTheDocument();
     expect(screen.getByText('视频')).toBeInTheDocument();
+  });
+
+  it('opens fullscreen preview mode, filters tracks, syncs mobile view toggle, and exits via button or Escape', () => {
+    render(
+      <LanguageProvider defaultLanguage="zh-CN">
+        <TrackTable tracks={mockTracks} playlistName="我最爱的华语歌单" />
+      </LanguageProvider>
+    );
+
+    const openBtn = screen.getByTestId('track-table-fullscreen-btn');
+    fireEvent.click(openBtn);
+
+    const dialog = screen.getByTestId('track-table-fullscreen');
+    expect(dialog).toBeInTheDocument();
+    expect(dialog).toHaveAttribute('data-clarity-mask', 'true');
+    expect(document.body.style.overflow).toBe('hidden');
+    expect(within(dialog).getByText('我最爱的华语歌单')).toBeInTheDocument();
+    expect(within(dialog).getByText('晴天')).toBeInTheDocument();
+    expect(within(dialog).getByText('夜曲')).toBeInTheDocument();
+
+    // Filter tracks inside fullscreen preview
+    const searchInput = within(dialog).getByPlaceholderText('搜索歌名、歌手或专辑...');
+    fireEvent.change(searchInput, { target: { value: '夜曲' } });
+    expect(within(dialog).queryByText('晴天')).not.toBeInTheDocument();
+    expect(within(dialog).getByText('夜曲')).toBeInTheDocument();
+    expect(within(dialog).getByText('匹配 1 / 2 首')).toBeInTheDocument();
+
+    // No match state
+    fireEvent.change(searchInput, { target: { value: '不存在的歌曲' } });
+    expect(within(dialog).getByText('没有找到匹配的歌曲 ♫')).toBeInTheDocument();
+
+    // Close via Escape key
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByTestId('track-table-fullscreen')).not.toBeInTheDocument();
+    expect(document.body.style.overflow).toBe('');
+
+    // Reopen and close via exit button
+    fireEvent.click(screen.getByTestId('track-table-fullscreen-btn'));
+    expect(screen.getByTestId('track-table-fullscreen')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('track-table-exit-fullscreen'));
+    expect(screen.queryByTestId('track-table-fullscreen')).not.toBeInTheDocument();
   });
 });

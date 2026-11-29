@@ -50,9 +50,9 @@ const MiniCassetteSvg: React.FC = () => (
       <circle cx="33" cy="28" r="2.2" fill="var(--bg-surface)" />
     </g>
     <g className="cassette-reel-r">
-      <circle cx="63" cy="28" r="6.5" fill="var(--tint-mint-bg)" stroke="var(--status-free-border)" strokeWidth="1.6" />
-      <line x1="63" y1="22.5" x2="63" y2="33.5" stroke="var(--status-free-border)" strokeWidth="1.2" />
-      <line x1="57.5" y1="28" x2="68.5" y2="28" stroke="var(--status-free-border)" strokeWidth="1.2" />
+      <circle cx="63" cy="28" r="6.5" fill="var(--tint-mint-bg)" stroke="var(--status-normal-border)" strokeWidth="1.6" />
+      <line x1="63" y1="22.5" x2="63" y2="33.5" stroke="var(--status-normal-border)" strokeWidth="1.2" />
+      <line x1="57.5" y1="28" x2="68.5" y2="28" stroke="var(--status-normal-border)" strokeWidth="1.2" />
       <circle cx="63" cy="28" r="2.2" fill="var(--bg-surface)" />
     </g>
     <line x1="40" y1="28" x2="56" y2="28" stroke="var(--text-muted)" strokeWidth="1.6" strokeDasharray="3 2.5" />
@@ -66,7 +66,7 @@ const MiniVinylSvg: React.FC = () => (
       <circle cx="38" cy="38" r="32" fill="var(--text)" stroke="var(--line-ink)" strokeWidth="2" />
       <circle cx="38" cy="38" r="24" stroke="var(--text-muted)" strokeWidth="1.3" strokeDasharray="6 4" />
       <circle cx="38" cy="38" r="18" stroke="var(--text-faint)" strokeWidth="1" strokeDasharray="3 5" opacity="0.75" />
-      <circle cx="38" cy="38" r="12.5" fill="var(--tint-mint-bg)" stroke="var(--status-free-border)" strokeWidth="1.6" />
+      <circle cx="38" cy="38" r="12.5" fill="var(--tint-mint-bg)" stroke="var(--status-normal-border)" strokeWidth="1.6" />
       <circle cx="38" cy="38" r="3.6" fill="var(--bg-surface)" />
       <path d="M18 22C22 17 28 14 34 13" stroke="var(--bg-surface)" strokeWidth="2.2" strokeLinecap="round" opacity="0.34" />
       <path d="M56 54C52 59 46 62 40 63" stroke="var(--bg-surface)" strokeWidth="1.8" strokeLinecap="round" opacity="0.22" />
@@ -92,7 +92,7 @@ const DieCutHeadphonesSvg: React.FC = () => (
     <rect x="6" y="29" width="13" height="22" rx="6.5" fill="var(--tint-strawberry-bg)" stroke="var(--bg-surface)" strokeWidth="3.5" />
     <rect x="45" y="29" width="13" height="22" rx="6.5" fill="var(--tint-mint-bg)" stroke="var(--bg-surface)" strokeWidth="3.5" />
     <rect x="8" y="31" width="9" height="18" rx="4.5" fill="var(--tint-strawberry-bg)" stroke="var(--accent-strawberry)" strokeWidth="1.6" />
-    <rect x="47" y="31" width="9" height="18" rx="4.5" fill="var(--tint-mint-bg)" stroke="var(--status-free-border)" strokeWidth="1.6" />
+    <rect x="47" y="31" width="9" height="18" rx="4.5" fill="var(--tint-mint-bg)" stroke="var(--status-normal-border)" strokeWidth="1.6" />
   </svg>
 );
 
@@ -140,7 +140,7 @@ const HeroCassetteDoodle: React.FC<{ className?: string }> = ({ className = '' }
       <circle cx="33" cy="26" r="6.5" fill="var(--tint-lemon-bg)" stroke="var(--accent-lemon)" strokeWidth="1.6" />
     </g>
     <g className="hv-spin">
-      <circle cx="63" cy="26" r="6.5" fill="var(--tint-mint-bg)" stroke="var(--status-free-border)" strokeWidth="1.6" />
+      <circle cx="63" cy="26" r="6.5" fill="var(--tint-mint-bg)" stroke="var(--status-normal-border)" strokeWidth="1.6" />
     </g>
     <line x1="40" y1="26" x2="56" y2="26" stroke="var(--text-muted)" strokeWidth="1.6" strokeDasharray="3 2.5" />
     <path d="M24 58L29 45H67L72 58" fill="var(--tint-strawberry-bg-soft)" stroke="var(--accent-strawberry)" strokeWidth="1.6" />

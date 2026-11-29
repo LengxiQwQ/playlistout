@@ -255,4 +255,13 @@
   --scrollbar-thumb: linear-gradient(180deg, var(--tint-strawberry-bg), var(--tint-mint-bg));
   --scrollbar-thumb-hover: linear-gradient(180deg, var(--tint-strawberry-line), var(--tint-mint-line));
   --toast-accent: var(--hue-mint);
+
+  /* Ambient Pastel Glows & Binder Shadows (derived for both themes) */
+  --ambient-glow-1: color-mix(in srgb, var(--hue-strawberry) 10%, transparent);
+  --ambient-glow-2: color-mix(in srgb, var(--hue-mint) 10%, transparent);
+  --ambient-glow-3: color-mix(in srgb, var(--hue-lemon) 10%, transparent);
+  --ambient-glow-4: color-mix(in srgb, var(--hue-taro) 9%, transparent);
+  --binder-shadow-inset-1: color-mix(in srgb, var(--shadow-color) 42%, transparent);
+  --binder-shadow-inset-2: color-mix(in srgb, var(--gloss) 75%, transparent);
+  --binder-shadow-rim: color-mix(in srgb, var(--gloss) 85%, transparent);
 }

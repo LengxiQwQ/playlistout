@@ -69,6 +69,7 @@ const HelpTooltip: React.FC<HelpTooltipProps> = ({ label, text }) => {
     >
       <button
         type="button"
+        className="migration-help-btn"
         aria-label={label}
         aria-describedby={open ? tooltipId : undefined}
         aria-expanded={open}
@@ -352,7 +353,7 @@ export const MigrationPanel: React.FC<MigrationPanelProps> = ({ playlist }) => {
           style={{
             marginTop: '0.55rem',
             fontSize: '0.9rem',
-            color: 'var(--status-down-text)',
+            color: 'var(--status-error-text)',
           }}
         >
           {errorMessage}

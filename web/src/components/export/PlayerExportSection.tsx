@@ -107,7 +107,7 @@ export const PlayerExportSection: React.FC<PlayerExportSectionProps> = ({
               }
             }
           }}
-          className="font-handwriting"
+          className="font-handwriting player-ecosystem-guide-link"
           style={{
             fontSize: '1.05rem',
             color: 'var(--accent-sky)',
@@ -121,16 +121,19 @@ export const PlayerExportSection: React.FC<PlayerExportSectionProps> = ({
             borderRadius: '6px',
             border: '1.5px dashed var(--accent-sky)',
             transition: 'background-color 0.15s ease, border-color 0.15s ease',
+            maxWidth: '100%',
+            lineHeight: 1.35,
           }}
         >
-          {t.export.viewEcosystemGuide} ↘
+          {t.export.viewEcosystemGuide} ↓
         </a>
       </div>
 
       <div
+        className="player-export-grid"
         style={{
           display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 260px), 1fr))',
           gap: '1rem',
         }}
       >
