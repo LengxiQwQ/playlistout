@@ -55,7 +55,8 @@
 
 @media (hover: hover) and (pointer: fine) {
   .hv-v1-side:hover .hv-card {
-    translate: 0 -4px;
+    translate: 0 -5px;
+    rotate: 0deg !important;
     box-shadow: var(--a-sticker-shadow-hover);
   }
 
