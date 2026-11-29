@@ -43,17 +43,24 @@ export const AppContent: React.FC = () => {
 
   const scrollToElement = useCallback((elementId: string) => {
     if (typeof window === 'undefined' || typeof document === 'undefined') return;
-    const el = document.getElementById(elementId);
-    if (el && typeof el.scrollIntoView === 'function') {
-      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    } else {
-      requestAnimationFrame(() => {
-        const lazyEl = document.getElementById(elementId);
-        if (lazyEl && typeof lazyEl.scrollIntoView === 'function') {
-          lazyEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        }
-      });
-    }
+    const performScroll = () => {
+      const el = document.getElementById(elementId);
+      if (el && typeof el.scrollIntoView === 'function') {
+        el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        return true;
+      }
+      return false;
+    };
+
+    // Wait for React to commit the newly parsed ResultPaper / UserPlaylistsPaper
+    // and ensure smooth scroll occurs after any initial scrollToTop call.
+    requestAnimationFrame(() => {
+      if (!performScroll()) {
+        setTimeout(performScroll, 60);
+      } else {
+        setTimeout(performScroll, 80);
+      }
+    });
   }, []);
 
   const {

@@ -165,6 +165,23 @@ export interface Translations {
     searchTracksPlaceholder: string;
     filteredTracksCount: string;
     noSearchResults: string;
+    totalTracksHero: string;
+    totalDurationLabel: string;
+    filterAll: string;
+    filterPlayable: string;
+    filterVip: string;
+    filterUnplayable: string;
+    sortDefault: string;
+    sortDurationDesc: string;
+    sortDurationAsc: string;
+    sortTitleAsc: string;
+    copyCurrentList: string;
+    exportCurrentList: string;
+    copySingleTrack: string;
+    copiedSingleTrack: string;
+    backToTop: string;
+    browsingRange: string;
+    openOriginalLink: string;
   };
   export: {
     fileExportTitle: string;

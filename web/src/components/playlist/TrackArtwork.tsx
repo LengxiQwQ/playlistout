@@ -9,6 +9,18 @@ export interface TrackArtworkProps {
   deferLoad?: boolean;
 }
 
+const MAX_LOADED_CACHE = 2000;
+const loadedSrcCache = new Set<string>();
+
+function rememberLoadedSrc(src?: string): void {
+  if (!src) return;
+  if (loadedSrcCache.size >= MAX_LOADED_CACHE) {
+    const first = loadedSrcCache.values().next().value;
+    if (first) loadedSrcCache.delete(first);
+  }
+  loadedSrcCache.add(src);
+}
+
 export const TrackArtwork: React.FC<TrackArtworkProps> = ({
   coverUrl,
   title,
@@ -18,7 +30,8 @@ export const TrackArtwork: React.FC<TrackArtworkProps> = ({
 }) => {
   const candidates = useMemo(() => buildArtworkCandidates(coverUrl, size), [coverUrl, size]);
   const [attemptIndex, setAttemptIndex] = useState(0);
-  const [isLoaded, setIsLoaded] = useState(false);
+  const currentSrc = candidates[attemptIndex];
+  const [isLoaded, setIsLoaded] = useState(() => Boolean(currentSrc && loadedSrcCache.has(currentSrc)));
 
   const canObserve = deferLoad && typeof IntersectionObserver !== 'undefined';
   const [isInView, setIsInView] = useState(() => !canObserve);
@@ -26,8 +39,9 @@ export const TrackArtwork: React.FC<TrackArtworkProps> = ({
 
   useEffect(() => {
     setAttemptIndex(0);
-    setIsLoaded(false);
-  }, [coverUrl]);
+    const firstSrc = candidates[0];
+    setIsLoaded(Boolean(firstSrc && loadedSrcCache.has(firstSrc)));
+  }, [coverUrl, candidates]);
 
   useEffect(() => {
     if (!canObserve) {
@@ -54,7 +68,6 @@ export const TrackArtwork: React.FC<TrackArtworkProps> = ({
     return () => observer.disconnect();
   }, [canObserve, isInView, scrollRoot]);
 
-  const currentSrc = candidates[attemptIndex];
   const showPlaceholder = !coverUrl || candidates.length === 0 || attemptIndex >= candidates.length;
 
   if (showPlaceholder) {
@@ -124,7 +137,10 @@ export const TrackArtwork: React.FC<TrackArtworkProps> = ({
           loading="lazy"
           decoding="async"
           referrerPolicy="no-referrer"
-          onLoad={() => setIsLoaded(true)}
+          onLoad={() => {
+            rememberLoadedSrc(currentSrc);
+            setIsLoaded(true);
+          }}
           onError={() => {
             setIsLoaded(false);
             setAttemptIndex((prev) => prev + 1);
@@ -135,8 +151,6 @@ export const TrackArtwork: React.FC<TrackArtworkProps> = ({
             height: '100%',
             objectFit: 'cover',
             display: 'block',
-            opacity: isLoaded ? 1 : 0.99,
-            transition: 'opacity 180ms ease',
           }}
         />
       ) : null}

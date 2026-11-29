@@ -206,7 +206,7 @@ export const ResultPaper: React.FC<ResultPaperProps> = ({
               isSwitchingChannel={isReloading}
               onViewAllUserPlaylists={onViewAllUserPlaylists}
             />
-            <TrackTable key={playlist.id} tracks={playlist.tracks} playlistName={playlist.name} />
+            <TrackTable key={playlist.id} tracks={playlist.tracks} playlistName={playlist.name} playlist={playlist} />
           </div>
           <ExportToolbar playlist={playlist} />
         </Paper>

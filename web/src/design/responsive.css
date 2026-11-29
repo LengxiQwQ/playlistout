@@ -1034,6 +1034,14 @@
     padding-bottom: 0.45rem !important;
   }
 
+  .track-table-container .song-row {
+    height: 46px;
+  }
+
+  .track-table-container .track-title-main {
+    flex-wrap: nowrap !important;
+  }
+
   /* Expanded Mobile Mode: compact, dense, sleek table for comfortable horizontal & vertical scrolling */
   .track-table-container.is-expanded-mobile .table-responsive {
     overflow-x: auto !important;

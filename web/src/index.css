@@ -37,6 +37,10 @@ html {
   padding: 0;
 }
 
+.result-paper-section {
+  scroll-margin-top: 5.25rem;
+}
+
 .container {
   max-width: 860px;
   margin: 0 auto;

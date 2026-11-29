@@ -1,9 +1,9 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import '@testing-library/jest-dom/vitest';
-import { render, screen, fireEvent, within } from '@testing-library/react';
+import { render, screen, fireEvent, within, act } from '@testing-library/react';
 import { TrackTable } from './TrackTable';
 import { LanguageProvider } from '../i18n';
-import type { Track } from '../api/types';
+import type { Playlist, Track } from '../api/types';
 
 const mockTracks: Track[] = [
   {
@@ -123,43 +123,117 @@ describe('TrackTable Component (Mobile view modes)', () => {
   });
 
   it('opens fullscreen preview mode, filters tracks, syncs mobile view toggle, and exits via button or Escape', () => {
+    vi.useFakeTimers();
+    try {
+      render(
+        <LanguageProvider defaultLanguage="zh-CN">
+          <TrackTable tracks={mockTracks} playlistName="我最爱的华语歌单" />
+        </LanguageProvider>
+      );
+
+      const openBtn = screen.getByTestId('track-table-fullscreen-btn');
+      fireEvent.click(openBtn);
+
+      const dialog = screen.getByTestId('track-table-fullscreen');
+      expect(dialog).toBeInTheDocument();
+      expect(dialog).toHaveAttribute('data-clarity-mask', 'true');
+      expect(document.body.style.overflow).toBe('hidden');
+      expect(document.body).toHaveClass('has-fullscreen-table');
+      expect(within(dialog).getByText('我最爱的华语歌单')).toBeInTheDocument();
+      expect(within(dialog).getByText('晴天')).toBeInTheDocument();
+      expect(within(dialog).getByText('夜曲')).toBeInTheDocument();
+
+      // Filter tracks inside fullscreen preview
+      const searchInput = within(dialog).getByPlaceholderText('搜索歌名、歌手或专辑...');
+      fireEvent.change(searchInput, { target: { value: '夜曲' } });
+      expect(within(dialog).queryByText('晴天')).not.toBeInTheDocument();
+      expect(within(dialog).getByText('夜曲')).toBeInTheDocument();
+      expect(within(dialog).getByText('匹配 1 / 2 首')).toBeInTheDocument();
+
+      // No match state
+      fireEvent.change(searchInput, { target: { value: '不存在的歌曲' } });
+      expect(within(dialog).getByText('没有找到匹配的歌曲 ♫')).toBeInTheDocument();
+
+      // Close via Escape key: plays exit animation first, then unmounts
+      fireEvent.keyDown(document, { key: 'Escape' });
+      expect(screen.getByTestId('track-table-fullscreen')).toHaveClass('is-exiting');
+      act(() => {
+        vi.advanceTimersByTime(250);
+      });
+      expect(screen.queryByTestId('track-table-fullscreen')).not.toBeInTheDocument();
+      expect(document.body.style.overflow).toBe('');
+      expect(document.body).not.toHaveClass('has-fullscreen-table');
+
+      // Reopen and close via exit button
+      fireEvent.click(screen.getByTestId('track-table-fullscreen-btn'));
+      expect(screen.getByTestId('track-table-fullscreen')).toBeInTheDocument();
+      fireEvent.click(screen.getByTestId('track-table-exit-fullscreen'));
+      expect(screen.getByTestId('track-table-fullscreen')).toHaveClass('is-exiting');
+      act(() => {
+        vi.advanceTimersByTime(250);
+      });
+      expect(screen.queryByTestId('track-table-fullscreen')).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('supports fullscreen workbench status filters, sorting, playlist metadata, and export menu', () => {
+    const richTracks: Track[] = [
+      ...mockTracks,
+      {
+        id: 'track-3',
+        index: 3,
+        title: '失落沙洲',
+        artist: '徐佳莹',
+        album: 'LaLa 首张创作专辑',
+        durationMs: 298000,
+        status: 'unplayable',
+        isAvailable: false,
+      },
+    ];
+    const richPlaylist: Playlist = {
+      platform: 'qqmusic',
+      id: 'pl-1',
+      name: '深夜循环精选',
+      creator: '冷汐',
+      trackCount: 3,
+      tracks: richTracks,
+    };
+
     render(
       <LanguageProvider defaultLanguage="zh-CN">
-        <TrackTable tracks={mockTracks} playlistName="我最爱的华语歌单" />
-      </LanguageProvider>
+        <TrackTable tracks={richTracks} playlistName={richPlaylist.name} playlist={richPlaylist} />
+      </LanguageProvider>,
     );
 
-    const openBtn = screen.getByTestId('track-table-fullscreen-btn');
-    fireEvent.click(openBtn);
-
-    const dialog = screen.getByTestId('track-table-fullscreen');
-    expect(dialog).toBeInTheDocument();
-    expect(dialog).toHaveAttribute('data-clarity-mask', 'true');
-    expect(document.body.style.overflow).toBe('hidden');
-    expect(within(dialog).getByText('我最爱的华语歌单')).toBeInTheDocument();
-    expect(within(dialog).getByText('晴天')).toBeInTheDocument();
-    expect(within(dialog).getByText('夜曲')).toBeInTheDocument();
-
-    // Filter tracks inside fullscreen preview
-    const searchInput = within(dialog).getByPlaceholderText('搜索歌名、歌手或专辑...');
-    fireEvent.change(searchInput, { target: { value: '夜曲' } });
-    expect(within(dialog).queryByText('晴天')).not.toBeInTheDocument();
-    expect(within(dialog).getByText('夜曲')).toBeInTheDocument();
-    expect(within(dialog).getByText('匹配 1 / 2 首')).toBeInTheDocument();
-
-    // No match state
-    fireEvent.change(searchInput, { target: { value: '不存在的歌曲' } });
-    expect(within(dialog).getByText('没有找到匹配的歌曲 ♫')).toBeInTheDocument();
-
-    // Close via Escape key
-    fireEvent.keyDown(document, { key: 'Escape' });
-    expect(screen.queryByTestId('track-table-fullscreen')).not.toBeInTheDocument();
-    expect(document.body.style.overflow).toBe('');
-
-    // Reopen and close via exit button
     fireEvent.click(screen.getByTestId('track-table-fullscreen-btn'));
-    expect(screen.getByTestId('track-table-fullscreen')).toBeInTheDocument();
-    fireEvent.click(screen.getByTestId('track-table-exit-fullscreen'));
-    expect(screen.queryByTestId('track-table-fullscreen')).not.toBeInTheDocument();
+    const dialog = screen.getByTestId('track-table-fullscreen');
+
+    expect(within(dialog).getByTestId('fullscreen-total-badge')).toHaveTextContent('3 首');
+    expect(within(dialog).getByText('QQ 音乐')).toBeInTheDocument();
+    expect(within(dialog).getByText('by 冷汐')).toBeInTheDocument();
+
+    // Filter to VIP only
+    fireEvent.click(within(dialog).getByTestId('fullscreen-filter-vip'));
+    expect(within(dialog).getByText('夜曲')).toBeInTheDocument();
+    expect(within(dialog).queryByText('晴天')).not.toBeInTheDocument();
+    expect(within(dialog).getByTestId('fullscreen-match-badge')).toHaveTextContent('匹配 1 / 3 首');
+
+    // Filter to unplayable only
+    fireEvent.click(within(dialog).getByTestId('fullscreen-filter-unplayable'));
+    expect(within(dialog).getByText('失落沙洲')).toBeInTheDocument();
+    expect(within(dialog).queryByText('夜曲')).not.toBeInTheDocument();
+
+    // Reset to all & cycle sort
+    fireEvent.click(within(dialog).getByTestId('fullscreen-filter-all'));
+    const sortBtn = within(dialog).getByTestId('fullscreen-sort-btn');
+    fireEvent.click(sortBtn);
+    expect(sortBtn).toHaveTextContent('时长 ↓');
+
+    // Open export menu
+    fireEvent.click(within(dialog).getByTestId('fullscreen-export-menu-btn'));
+    expect(within(dialog).getByTestId('fullscreen-export-popover')).toBeInTheDocument();
+    expect(within(dialog).getByRole('menuitem', { name: 'Excel (.xlsx)' })).toBeInTheDocument();
   });
 });

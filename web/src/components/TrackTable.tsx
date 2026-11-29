@@ -1,14 +1,39 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import type { Track } from '../api/types';
-import { formatDuration } from '../utils/format';
+import type { Playlist, Track } from '../api/types';
+import { formatDuration, formatTotalDuration } from '../utils/format';
 import { useTranslation } from '../i18n';
 import { TrackArtwork } from './playlist/TrackArtwork';
+import { useVirtualRows } from '../hooks/useVirtualRows';
+import { buildArtworkCandidates } from '../utils/artwork';
+import { getPlatformConfig, getPlatformName } from '../utils/platform';
+import { copyToClipboard, formatTracksForClipboard } from '../utils/clipboard';
+import { exportPlaylist } from '../utils/export';
+import { recordClipboardEvent, recordExportFormats } from '../api/client';
+import type { ExportFormat } from './ExportToolbar';
 
 export interface TrackTableProps {
   tracks: Track[];
   playlistName?: string;
+  playlist?: Playlist;
 }
+
+type StatusFilter = 'all' | 'playable' | 'vip' | 'unplayable';
+type SortMode = 'default' | 'duration-desc' | 'duration-asc' | 'title-asc';
+
+const FULLSCREEN_EXPORT_FORMATS: { id: ExportFormat; label: string }[] = [
+  { id: 'xlsx', label: 'Excel (.xlsx)' },
+  { id: 'csv', label: 'CSV' },
+  { id: 'json', label: 'JSON' },
+  { id: 'txt', label: 'TXT' },
+  { id: 'm3u8', label: 'M3U8' },
+  { id: 'markdown', label: 'Markdown' },
+];
+
+const isTrackUnplayable = (track: Track): boolean =>
+  track.status === 'unplayable' || (track.isAvailable === false && track.status !== 'geo_blocked');
+
+const isTrackVip = (track: Track): boolean => Boolean(track.isVip || track.status === 'vip');
 
 const FullscreenExpandIcon: React.FC<{ size?: number }> = ({ size = 14 }) => (
   <svg
@@ -29,11 +54,317 @@ const FullscreenExpandIcon: React.FC<{ size?: number }> = ({ size = 14 }) => (
   </svg>
 );
 
+const CopyIcon: React.FC<{ size?: number }> = ({ size = 13 }) => (
+  <svg
+    width={size}
+    height={size}
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2.1"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    <rect x="9" y="9" width="13" height="13" rx="2.5" />
+    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+  </svg>
+);
+
+const DownloadIcon: React.FC<{ size?: number }> = ({ size = 13 }) => (
+  <svg
+    width={size}
+    height={size}
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2.2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+    <polyline points="7 10 12 15 17 10" />
+    <line x1="12" y1="15" x2="12" y2="3" />
+  </svg>
+);
+
+interface TrackRowProps {
+  track: Track;
+  rowIndex: number;
+  indexDigits: number;
+  scrollRoot: HTMLDivElement | null;
+  isVirtualized: boolean;
+  isFullscreen: boolean;
+  isCopied: boolean;
+  rowRef?: (el: HTMLElement | null) => void;
+  onCopyTrack?: (track: Track, key: string) => void;
+}
+
+const TrackRow: React.FC<TrackRowProps> = memo(
+  ({
+    track,
+    rowIndex,
+    indexDigits,
+    scrollRoot,
+    isVirtualized,
+    isFullscreen,
+    isCopied,
+    rowRef,
+    onCopyTrack,
+  }) => {
+    const { t } = useTranslation();
+    const formattedIndex = String(track.index).padStart(indexDigits, '0');
+    const artistsText = track.artist?.trim() ? track.artist : t.table.noArtist;
+    const albumText = track.album?.trim() ? track.album : t.table.noAlbum;
+    const durationText = formatDuration(track.durationMs);
+    const isUnplayable = isTrackUnplayable(track);
+    const isGreyedOut = isUnplayable;
+    const isVipTrack = isTrackVip(track);
+    const rowKey = `${track.id || track.title}-${track.index}-${rowIndex}`;
+
+    let statusLabel = track.status === 'unknown' ? t.search.statusUnknown : t.table.statusPlayable;
+    let statusBg = track.status === 'unknown' ? 'var(--status-unknown-bg)' : 'var(--status-normal-bg)';
+    let statusColor = track.status === 'unknown' ? 'var(--status-unknown-text)' : 'var(--status-normal-text)';
+    let statusBorder = track.status === 'unknown' ? 'var(--status-unknown-border)' : 'var(--status-normal-border)';
+
+    if (isUnplayable) {
+      statusLabel = t.table.statusUnplayable;
+      statusBg = 'var(--status-error-bg)';
+      statusColor = 'var(--status-error-text)';
+      statusBorder = 'var(--status-error-border)';
+    } else if (track.status === 'paid') {
+      statusLabel = t.table.statusPaid;
+      statusBg = 'var(--status-vip-bg)';
+      statusColor = 'var(--status-vip-text)';
+      statusBorder = 'var(--status-vip-border)';
+    }
+
+    return (
+      <tr
+        ref={rowRef}
+        className={`song-row track-row ${rowIndex < 12 && !isFullscreen && !isVirtualized ? 'song-row-reveal' : ''} ${rowIndex % 2 === 1 ? 'is-even-row' : ''} ${isGreyedOut ? 'track-greyed-out' : ''}`}
+        style={{
+          borderBottom: '1px solid var(--line)',
+          opacity: isGreyedOut ? 0.65 : 1,
+          backgroundColor: isGreyedOut ? 'var(--bg-sunken)' : 'transparent',
+          ...(rowIndex < 12 && !isFullscreen && !isVirtualized ? { ['--i' as any]: rowIndex } : {}),
+        }}
+      >
+        <td
+          className="col-index"
+          style={{
+            textAlign: 'center',
+            color: 'var(--text-faint)',
+            padding: '0.55rem 0.5rem',
+            fontFamily: 'var(--font-mono, monospace)',
+            fontSize: '0.84rem',
+            width: 'var(--index-width)',
+            whiteSpace: 'nowrap',
+          }}
+        >
+          {formattedIndex}
+        </td>
+        <td className="col-cover" style={{ padding: '0.5rem 0.5rem' }}>
+          <TrackArtwork
+            coverUrl={track.coverUrl}
+            title={track.title}
+            size={36}
+            scrollRoot={scrollRoot}
+            deferLoad={false}
+          />
+        </td>
+        <td
+          className="col-title"
+          style={{ padding: '0.55rem 0.75rem', color: isGreyedOut ? 'var(--text-faint)' : 'var(--text)' }}
+        >
+          <div className="track-title-cell">
+            <div className="track-title-main">
+              <span
+                className="track-title-text"
+                title={track.title}
+                style={{
+                  fontWeight: 600,
+                  fontSize: '0.94rem',
+                  fontFamily: 'var(--font-sans, sans-serif)',
+                  color: isGreyedOut ? 'var(--text-faint)' : 'inherit',
+                }}
+              >
+                {track.title}
+              </span>
+              {track.isOriginalSound ? (
+                <span
+                  className="track-badge-original-sound"
+                  style={{
+                    fontSize: '0.7rem',
+                    fontWeight: 600,
+                    padding: '0.1rem 0.35rem',
+                    borderRadius: '4px',
+                    backgroundColor: 'var(--tint-sky-bg-soft)',
+                    color: 'var(--accent-sky)',
+                    border: '1px solid var(--accent-sky)',
+                    display: 'inline-block',
+                    lineHeight: '1.2',
+                    whiteSpace: 'nowrap',
+                    flexShrink: 0,
+                  }}
+                >
+                  {t.table.typeOriginalSound}
+                </span>
+              ) : track.statusText === '视频' ? (
+                <span
+                  className="track-badge-video"
+                  style={{
+                    fontSize: '0.7rem',
+                    fontWeight: 600,
+                    padding: '0.1rem 0.35rem',
+                    borderRadius: '4px',
+                    backgroundColor: 'var(--status-pay-bg)',
+                    color: 'var(--status-pay-text)',
+                    border: '1px solid var(--status-pay-border)',
+                    display: 'inline-block',
+                    lineHeight: '1.2',
+                    whiteSpace: 'nowrap',
+                    flexShrink: 0,
+                  }}
+                >
+                  {t.table.typeVideo}
+                </span>
+              ) : null}
+            </div>
+
+            {isFullscreen && onCopyTrack && (
+              <div className="track-row-quick-actions">
+                <button
+                  type="button"
+                  onClick={() => onCopyTrack(track, rowKey)}
+                  className={`track-row-quick-btn font-mono ${isCopied ? 'is-copied' : ''}`}
+                  aria-label={`${t.table.copySingleTrack}: ${track.title}`}
+                  title={t.table.copySingleTrack}
+                >
+                  {isCopied ? `✓ ${t.table.copiedSingleTrack}` : <CopyIcon size={12} />}
+                </button>
+                {track.sourceUrl && (
+                  <a
+                    href={track.sourceUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="track-row-quick-btn font-mono"
+                    aria-label={`${t.table.openOriginalLink}: ${track.title}`}
+                    title={t.table.openOriginalLink}
+                  >
+                    ↗
+                  </a>
+                )}
+              </div>
+            )}
+          </div>
+        </td>
+        <td
+          className="col-artist"
+          style={{
+            color: isGreyedOut ? 'var(--text-faint)' : 'var(--text)',
+            padding: '0.55rem 0.75rem',
+            fontSize: '0.915rem',
+            fontFamily: 'var(--font-sans, sans-serif)',
+          }}
+          title={artistsText}
+        >
+          {artistsText}
+        </td>
+        <td
+          className="col-album hide-mobile"
+          style={{
+            color: isGreyedOut ? 'var(--text-faint)' : 'var(--text-muted)',
+            padding: '0.55rem 0.75rem',
+            fontSize: '0.89rem',
+            fontFamily: 'var(--font-sans, sans-serif)',
+          }}
+          title={albumText}
+        >
+          {albumText}
+        </td>
+        <td
+          className="col-vip"
+          style={{
+            textAlign: 'center',
+            padding: '0.55rem 0.5rem',
+          }}
+        >
+          {isVipTrack ? (
+            <span
+              style={{
+                fontSize: '0.725rem',
+                fontWeight: 700,
+                padding: '0.15rem 0.55rem',
+                borderRadius: '999px',
+                backgroundColor: 'var(--status-pay-bg)',
+                color: 'var(--status-pay-text)',
+                border: '1px solid var(--status-pay-border)',
+                display: 'inline-block',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              VIP
+            </span>
+          ) : null}
+        </td>
+        <td
+          className="col-status"
+          style={{
+            textAlign: 'center',
+            padding: '0.55rem 0.5rem',
+          }}
+        >
+          <span
+            style={{
+              fontSize: '0.725rem',
+              fontWeight: 600,
+              padding: '0.15rem 0.55rem',
+              borderRadius: '999px',
+              backgroundColor: statusBg,
+              color: statusColor,
+              border: `1px solid ${statusBorder}`,
+              display: 'inline-block',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            {statusLabel}
+          </span>
+        </td>
+        <td
+          className="col-duration hide-mobile"
+          style={{
+            textAlign: 'right',
+            color: 'var(--text-faint)',
+            fontVariantNumeric: 'tabular-nums',
+            fontFamily: 'var(--font-mono, monospace)',
+            fontSize: '0.84rem',
+            padding: '0.55rem 0.75rem',
+          }}
+        >
+          {durationText}
+        </td>
+      </tr>
+    );
+  },
+);
+TrackRow.displayName = 'TrackRow';
+
 interface TrackTableGridProps {
   tracks: Track[];
   indexDigits: number;
   scrollRoot: HTMLDivElement | null;
   ariaLabel: string;
+  isFullscreen?: boolean;
+  copiedRowKey?: string | null;
+  onCopyTrack?: (track: Track, key: string) => void;
+  onScrollMetrics?: (metrics: {
+    visibleStart: number;
+    visibleEnd: number;
+    showBackToTop: boolean;
+    isVirtualized: boolean;
+  }) => void;
 }
 
 const TrackTableGrid: React.FC<TrackTableGridProps> = ({
@@ -41,9 +372,41 @@ const TrackTableGrid: React.FC<TrackTableGridProps> = ({
   indexDigits,
   scrollRoot,
   ariaLabel,
+  isFullscreen = false,
+  copiedRowKey = null,
+  onCopyTrack,
+  onScrollMetrics,
 }) => {
   const { t } = useTranslation();
-  const formatTrackIndex = (index: number) => String(index).padStart(indexDigits, '0');
+  const {
+    isVirtualized,
+    startIndex,
+    endIndex,
+    visibleStart,
+    visibleEnd,
+    scrollTop,
+    topSpacerHeight,
+    bottomSpacerHeight,
+    measureRow,
+  } = useVirtualRows({
+    count: tracks.length,
+    scrollRoot,
+    estimateHeight: 54,
+    overscan: 60,
+    minVirtualCount: 100000,
+    fixedRowHeight: true,
+  });
+
+  const showBackToTop = scrollTop > 180;
+
+  useEffect(() => {
+    onScrollMetrics?.({ visibleStart, visibleEnd, showBackToTop, isVirtualized });
+  }, [onScrollMetrics, visibleStart, visibleEnd, showBackToTop, isVirtualized]);
+
+  const visibleTracks = useMemo(
+    () => (isVirtualized ? tracks.slice(startIndex, endIndex + 1) : tracks),
+    [isVirtualized, tracks, startIndex, endIndex],
+  );
 
   return (
     <table
@@ -73,7 +436,7 @@ const TrackTableGrid: React.FC<TrackTableGridProps> = ({
             style={{
               width: 'var(--index-width)',
               minWidth: 'var(--index-width)',
-              padding: '0.75rem 0.5rem',
+              padding: '0.7rem 0.5rem',
               color: 'var(--text-muted)',
               fontWeight: 600,
               fontFamily: 'var(--font-sans, sans-serif)',
@@ -87,7 +450,7 @@ const TrackTableGrid: React.FC<TrackTableGridProps> = ({
             className="col-cover"
             style={{
               width: '52px',
-              padding: '0.75rem 0.5rem',
+              padding: '0.7rem 0.5rem',
               color: 'var(--text-muted)',
               fontWeight: 600,
               fontFamily: 'var(--font-sans, sans-serif)',
@@ -99,7 +462,7 @@ const TrackTableGrid: React.FC<TrackTableGridProps> = ({
             scope="col"
             className="col-title"
             style={{
-              padding: '0.75rem 0.75rem',
+              padding: '0.7rem 0.75rem',
               color: 'var(--text-muted)',
               fontWeight: 600,
               fontFamily: 'var(--font-sans, sans-serif)',
@@ -111,7 +474,7 @@ const TrackTableGrid: React.FC<TrackTableGridProps> = ({
             scope="col"
             className="col-artist"
             style={{
-              padding: '0.75rem 0.75rem',
+              padding: '0.7rem 0.75rem',
               color: 'var(--text-muted)',
               fontWeight: 600,
               fontFamily: 'var(--font-sans, sans-serif)',
@@ -123,7 +486,7 @@ const TrackTableGrid: React.FC<TrackTableGridProps> = ({
             scope="col"
             className="col-album hide-mobile"
             style={{
-              padding: '0.75rem 0.75rem',
+              padding: '0.7rem 0.75rem',
               color: 'var(--text-muted)',
               fontWeight: 600,
               fontFamily: 'var(--font-sans, sans-serif)',
@@ -137,7 +500,7 @@ const TrackTableGrid: React.FC<TrackTableGridProps> = ({
             style={{
               width: '64px',
               textAlign: 'center',
-              padding: '0.75rem 0.5rem',
+              padding: '0.7rem 0.5rem',
               color: 'var(--text-muted)',
               fontWeight: 600,
               fontFamily: 'var(--font-sans, sans-serif)',
@@ -151,7 +514,7 @@ const TrackTableGrid: React.FC<TrackTableGridProps> = ({
             style={{
               width: '95px',
               textAlign: 'center',
-              padding: '0.75rem 0.5rem',
+              padding: '0.7rem 0.5rem',
               color: 'var(--text-muted)',
               fontWeight: 600,
               fontFamily: 'var(--font-sans, sans-serif)',
@@ -165,7 +528,7 @@ const TrackTableGrid: React.FC<TrackTableGridProps> = ({
             style={{
               width: '70px',
               textAlign: 'right',
-              padding: '0.75rem 0.75rem',
+              padding: '0.7rem 0.75rem',
               color: 'var(--text-muted)',
               fontWeight: 600,
               fontFamily: 'var(--font-sans, sans-serif)',
@@ -176,270 +539,367 @@ const TrackTableGrid: React.FC<TrackTableGridProps> = ({
         </tr>
       </thead>
       <tbody>
-        {tracks.map((track, i) => {
-          const artistsText = track.artist?.trim() ? track.artist : t.table.noArtist;
-          const albumText = track.album?.trim() ? track.album : t.table.noAlbum;
-          const durationText = formatDuration(track.durationMs);
-          const isUnplayable =
-            track.status === 'unplayable' || (track.isAvailable === false && track.status !== 'geo_blocked');
-          const isGreyedOut = isUnplayable;
-          const isVipTrack = Boolean(track.isVip || track.status === 'vip');
-
-          let statusLabel = track.status === 'unknown' ? t.search.statusUnknown : t.table.statusPlayable;
-          let statusBg = track.status === 'unknown' ? 'var(--status-unknown-bg)' : 'var(--status-normal-bg)';
-          let statusColor = track.status === 'unknown' ? 'var(--status-unknown-text)' : 'var(--status-normal-text)';
-          let statusBorder = track.status === 'unknown' ? 'var(--status-unknown-border)' : 'var(--status-normal-border)';
-
-          if (isUnplayable) {
-            statusLabel = t.table.statusUnplayable;
-            statusBg = 'var(--status-error-bg)';
-            statusColor = 'var(--status-error-text)';
-            statusBorder = 'var(--status-error-border)';
-          } else if (track.status === 'paid') {
-            statusLabel = t.table.statusPaid;
-            statusBg = 'var(--status-vip-bg)';
-            statusColor = 'var(--status-vip-text)';
-            statusBorder = 'var(--status-vip-border)';
-          }
-
+        {isVirtualized && topSpacerHeight > 0 && (
+          <tr aria-hidden="true" className="virtual-spacer-row">
+            <td colSpan={8} style={{ height: `${topSpacerHeight}px`, padding: 0, border: 'none' }} />
+          </tr>
+        )}
+        {visibleTracks.map((track, localIdx) => {
+          const i = isVirtualized ? startIndex + localIdx : localIdx;
+          const rowKey = `${track.id || track.title}-${track.index}-${i}`;
           return (
-            <tr
-              key={`${track.id || track.title}-${track.index}-${i}`}
-              className={`song-row track-row ${i < 12 ? 'song-row-reveal' : ''} ${isGreyedOut ? 'track-greyed-out' : ''}`}
-              style={{
-                borderBottom: '1px solid var(--line)',
-                opacity: isGreyedOut ? 0.65 : 1,
-                backgroundColor: isGreyedOut ? 'var(--bg-sunken)' : 'transparent',
-                transition: 'background-color 0.15s ease',
-                ...(i < 12 ? { ['--i' as any]: i } : {}),
-              }}
-            >
-              <td
-                className="col-index"
-                style={{
-                  textAlign: 'center',
-                  color: 'var(--text-faint)',
-                  padding: '0.65rem 0.5rem',
-                  fontFamily: 'var(--font-mono, monospace)',
-                  fontSize: '0.85rem',
-                  width: 'var(--index-width)',
-                  whiteSpace: 'nowrap',
-                }}
-              >
-                {formatTrackIndex(track.index)}
-              </td>
-              <td className="col-cover" style={{ padding: '0.65rem 0.5rem' }}>
-                <TrackArtwork
-                  coverUrl={track.coverUrl}
-                  title={track.title}
-                  size={38}
-                  scrollRoot={scrollRoot}
-                  deferLoad={i >= 12}
-                />
-              </td>
-              <td
-                className="col-title"
-                style={{ padding: '0.65rem 0.75rem', color: isGreyedOut ? 'var(--text-faint)' : 'var(--text)' }}
-              >
-                <div style={{ display: 'inline-flex', alignItems: 'center', flexWrap: 'wrap', gap: '0.35rem' }}>
-                  <span
-                    className="track-title-text"
-                    title={track.title}
-                    style={{
-                      fontWeight: 600,
-                      fontSize: '0.95rem',
-                      display: 'inline-block',
-                      fontFamily: 'var(--font-sans, sans-serif)',
-                      color: isGreyedOut ? 'var(--text-faint)' : 'inherit',
-                    }}
-                  >
-                    {track.title}
-                  </span>
-                  {track.isOriginalSound ? (
-                    <span
-                      className="track-badge-original-sound"
-                      style={{
-                        fontSize: '0.7rem',
-                        fontWeight: 600,
-                        padding: '0.1rem 0.35rem',
-                        borderRadius: '4px',
-                        backgroundColor: 'var(--tint-sky-bg-soft)',
-                        color: 'var(--accent-sky)',
-                        border: '1px solid var(--accent-sky)',
-                        display: 'inline-block',
-                        lineHeight: '1.2',
-                        whiteSpace: 'nowrap',
-                      }}
-                    >
-                      {t.table.typeOriginalSound}
-                    </span>
-                  ) : track.statusText === '视频' ? (
-                    <span
-                      className="track-badge-video"
-                      style={{
-                        fontSize: '0.7rem',
-                        fontWeight: 600,
-                        padding: '0.1rem 0.35rem',
-                        borderRadius: '4px',
-                        backgroundColor: 'var(--status-pay-bg)',
-                        color: 'var(--status-pay-text)',
-                        border: '1px solid var(--status-pay-border)',
-                        display: 'inline-block',
-                        lineHeight: '1.2',
-                        whiteSpace: 'nowrap',
-                      }}
-                    >
-                      {t.table.typeVideo}
-                    </span>
-                  ) : null}
-                </div>
-              </td>
-              <td
-                className="col-artist"
-                style={{
-                  color: isGreyedOut ? 'var(--text-faint)' : 'var(--text)',
-                  padding: '0.65rem 0.75rem',
-                  fontSize: '0.925rem',
-                  fontFamily: 'var(--font-sans, sans-serif)',
-                }}
-                title={artistsText}
-              >
-                {artistsText}
-              </td>
-              <td
-                className="col-album hide-mobile"
-                style={{
-                  color: isGreyedOut ? 'var(--text-faint)' : 'var(--text-muted)',
-                  padding: '0.65rem 0.75rem',
-                  fontSize: '0.9rem',
-                  fontFamily: 'var(--font-sans, sans-serif)',
-                }}
-                title={albumText}
-              >
-                {albumText}
-              </td>
-              <td
-                className="col-vip"
-                style={{
-                  textAlign: 'center',
-                  padding: '0.65rem 0.5rem',
-                }}
-              >
-                {isVipTrack ? (
-                  <span
-                    style={{
-                      fontSize: '0.725rem',
-                      fontWeight: 700,
-                      padding: '0.15rem 0.55rem',
-                      borderRadius: '999px',
-                      backgroundColor: 'var(--status-pay-bg)',
-                      color: 'var(--status-pay-text)',
-                      border: '1px solid var(--status-pay-border)',
-                      display: 'inline-block',
-                      whiteSpace: 'nowrap',
-                    }}
-                  >
-                    VIP
-                  </span>
-                ) : null}
-              </td>
-              <td
-                className="col-status"
-                style={{
-                  textAlign: 'center',
-                  padding: '0.65rem 0.5rem',
-                }}
-              >
-                <span
-                  style={{
-                    fontSize: '0.725rem',
-                    fontWeight: 600,
-                    padding: '0.15rem 0.55rem',
-                    borderRadius: '999px',
-                    backgroundColor: statusBg,
-                    color: statusColor,
-                    border: `1px solid ${statusBorder}`,
-                    display: 'inline-block',
-                    whiteSpace: 'nowrap',
-                  }}
-                >
-                  {statusLabel}
-                </span>
-              </td>
-              <td
-                className="col-duration hide-mobile"
-                style={{
-                  textAlign: 'right',
-                  color: 'var(--text-faint)',
-                  fontVariantNumeric: 'tabular-nums',
-                  fontFamily: 'var(--font-mono, monospace)',
-                  fontSize: '0.85rem',
-                  padding: '0.65rem 0.75rem',
-                }}
-              >
-                {durationText}
-              </td>
-            </tr>
+            <TrackRow
+              key={rowKey}
+              track={track}
+              rowIndex={i}
+              indexDigits={indexDigits}
+              scrollRoot={scrollRoot}
+              isVirtualized={isVirtualized}
+              isFullscreen={isFullscreen}
+              isCopied={copiedRowKey === rowKey}
+              rowRef={isVirtualized ? measureRow(i) : undefined}
+              onCopyTrack={onCopyTrack}
+            />
           );
         })}
+        {isVirtualized && bottomSpacerHeight > 0 && (
+          <tr aria-hidden="true" className="virtual-spacer-row">
+            <td colSpan={8} style={{ height: `${bottomSpacerHeight}px`, padding: 0, border: 'none' }} />
+          </tr>
+        )}
       </tbody>
     </table>
   );
 };
 
-export const TrackTable: React.FC<TrackTableProps> = ({ tracks, playlistName }) => {
-  const { t, format } = useTranslation();
+export const TrackTable: React.FC<TrackTableProps> = ({ tracks, playlistName, playlist }) => {
+  const { t, format, language } = useTranslation();
   const [showMoreMobile, setShowMoreMobile] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [isClosingFullscreen, setIsClosingFullscreen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
+  const [sortMode, setSortMode] = useState<SortMode>('default');
+  const [isExportMenuOpen, setIsExportMenuOpen] = useState(false);
+  const [copiedRowKey, setCopiedRowKey] = useState<string | null>(null);
+  const [fullscreenToast, setFullscreenToast] = useState<string | null>(null);
+  const [coverAttempt, setCoverAttempt] = useState(0);
   const [scrollRoot, setScrollRoot] = useState<HTMLDivElement | null>(null);
   const [fullscreenScrollRoot, setFullscreenScrollRoot] = useState<HTMLDivElement | null>(null);
+  const [scrollMetrics, setScrollMetrics] = useState({
+    visibleStart: 0,
+    visibleEnd: 0,
+    showBackToTop: false,
+    isVirtualized: false,
+  });
+
+  const handleScrollMetrics = useCallback(
+    (next: { visibleStart: number; visibleEnd: number; showBackToTop: boolean; isVirtualized: boolean }) => {
+      setScrollMetrics((prev) => {
+        if (
+          prev.visibleStart === next.visibleStart &&
+          prev.visibleEnd === next.visibleEnd &&
+          prev.showBackToTop === next.showBackToTop &&
+          prev.isVirtualized === next.isVirtualized
+        ) {
+          return prev;
+        }
+        return next;
+      });
+    },
+    [],
+  );
+
   const fullscreenBtnRef = useRef<HTMLButtonElement>(null);
   const exitFullscreenBtnRef = useRef<HTMLButtonElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const exportMenuRef = useRef<HTMLDivElement>(null);
+  const closeTimerRef = useRef<number | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+  const rowCopyTimerRef = useRef<number | null>(null);
 
   const totalTracks = tracks.length;
   const indexDigits = Math.max(2, String(totalTracks).length);
   const indexColWidth = `${Math.max(28, 28 + (indexDigits - 2) * 8)}px`;
   const listTitle = format(t.table.listTitle, { count: tracks.length });
 
+  const coverCandidates = useMemo(
+    () => buildArtworkCandidates(playlist?.coverUrl, 48),
+    [playlist?.coverUrl],
+  );
+
+  useEffect(() => {
+    setCoverAttempt(0);
+  }, [playlist?.coverUrl]);
+
+  // Aggregate status & duration stats once per track list
+  const trackStats = useMemo(() => {
+    let playable = 0;
+    let vip = 0;
+    let unplayable = 0;
+    let totalDurationMs = 0;
+
+    for (const track of tracks) {
+      if (track.durationMs && track.durationMs > 0) {
+        totalDurationMs += track.durationMs;
+      }
+      if (isTrackUnplayable(track)) {
+        unplayable++;
+      } else if (isTrackVip(track)) {
+        vip++;
+      } else {
+        playable++;
+      }
+    }
+
+    return { playable, vip, unplayable, totalDurationMs };
+  }, [tracks]);
+
   const filteredTracks = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    if (!q) return tracks;
-    return tracks.filter((track) => {
-      const title = track.title?.toLowerCase() ?? '';
-      const artist = track.artist?.toLowerCase() ?? '';
-      const album = track.album?.toLowerCase() ?? '';
-      return title.includes(q) || artist.includes(q) || album.includes(q);
-    });
-  }, [tracks, searchQuery]);
+    let result = tracks;
 
-  const closeFullscreen = () => {
+    if (statusFilter !== 'all') {
+      result = result.filter((track) => {
+        if (statusFilter === 'unplayable') return isTrackUnplayable(track);
+        if (statusFilter === 'vip') return !isTrackUnplayable(track) && isTrackVip(track);
+        return !isTrackUnplayable(track) && !isTrackVip(track);
+      });
+    }
+
+    if (q) {
+      result = result.filter((track) => {
+        const title = track.title?.toLowerCase() ?? '';
+        const artist = track.artist?.toLowerCase() ?? '';
+        const album = track.album?.toLowerCase() ?? '';
+        return title.includes(q) || artist.includes(q) || album.includes(q);
+      });
+    }
+
+    if (sortMode !== 'default') {
+      result = [...result].sort((a, b) => {
+        if (sortMode === 'duration-desc') {
+          return (b.durationMs ?? 0) - (a.durationMs ?? 0);
+        }
+        if (sortMode === 'duration-asc') {
+          return (a.durationMs ?? 0) - (b.durationMs ?? 0);
+        }
+        return (a.title || '').localeCompare(b.title || '', language === 'zh-CN' ? 'zh-Hans-CN' : 'en');
+      });
+    }
+
+    return result;
+  }, [tracks, statusFilter, searchQuery, sortMode, language]);
+
+  const showToast = useCallback((message: string) => {
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    setFullscreenToast(message);
+    toastTimerRef.current = window.setTimeout(() => {
+      setFullscreenToast(null);
+      toastTimerRef.current = null;
+    }, 2200);
+  }, []);
+
+  const finishCloseFullscreen = useCallback(() => {
+    if (closeTimerRef.current !== null) {
+      window.clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+    setIsClosingFullscreen(false);
     setIsFullscreen(false);
+    setIsExportMenuOpen(false);
     setSearchQuery('');
+    setStatusFilter('all');
+    setSortMode('default');
     requestAnimationFrame(() => {
       fullscreenBtnRef.current?.focus({ preventScroll: true });
     });
+  }, []);
+
+  const openFullscreen = () => {
+    if (closeTimerRef.current !== null) {
+      window.clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+    setIsClosingFullscreen(false);
+    setIsFullscreen(true);
   };
+
+  const closeFullscreen = useCallback(() => {
+    if (!isFullscreen || isClosingFullscreen) return;
+    const prefersReducedMotion =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (prefersReducedMotion) {
+      finishCloseFullscreen();
+      return;
+    }
+    setIsExportMenuOpen(false);
+    setIsClosingFullscreen(true);
+    closeTimerRef.current = window.setTimeout(finishCloseFullscreen, 220);
+  }, [isFullscreen, isClosingFullscreen, finishCloseFullscreen]);
+
+  useEffect(() => {
+    return () => {
+      if (closeTimerRef.current !== null) window.clearTimeout(closeTimerRef.current);
+      if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+      if (rowCopyTimerRef.current !== null) window.clearTimeout(rowCopyTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     if (!isFullscreen) return;
 
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
+    document.body.classList.add('has-fullscreen-table');
     exitFullscreenBtnRef.current?.focus({ preventScroll: true });
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        if (isExportMenuOpen) {
+          setIsExportMenuOpen(false);
+          return;
+        }
         closeFullscreen();
+        return;
+      }
+
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+        searchInputRef.current?.select();
+        return;
+      }
+
+      if (
+        e.key === '/' &&
+        document.activeElement &&
+        !['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)
+      ) {
+        e.preventDefault();
+        searchInputRef.current?.focus();
       }
     };
     document.addEventListener('keydown', handleKeyDown);
 
     return () => {
       document.removeEventListener('keydown', handleKeyDown);
+      document.body.classList.remove('has-fullscreen-table');
       document.body.style.overflow = prevOverflow;
     };
-  }, [isFullscreen]);
+  }, [isFullscreen, isExportMenuOpen, closeFullscreen]);
+
+  useEffect(() => {
+    if (!isExportMenuOpen) return;
+    const handleOutsideClick = (e: MouseEvent) => {
+      if (exportMenuRef.current && !exportMenuRef.current.contains(e.target as Node)) {
+        setIsExportMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutsideClick);
+    return () => document.removeEventListener('mousedown', handleOutsideClick);
+  }, [isExportMenuOpen]);
+
+  const buildScopedPlaylist = useCallback((): Playlist => {
+    if (playlist) {
+      return {
+        ...playlist,
+        trackCount: filteredTracks.length,
+        tracks: filteredTracks,
+      };
+    }
+    return {
+      platform: 'playlistout',
+      id: 'preview',
+      name: playlistName || listTitle,
+      trackCount: filteredTracks.length,
+      tracks: filteredTracks,
+    };
+  }, [playlist, playlistName, listTitle, filteredTracks]);
+
+  const handleCopyFilteredList = async () => {
+    if (filteredTracks.length === 0) return;
+    const scoped = buildScopedPlaylist();
+    const text = formatTracksForClipboard(scoped, 'title-artist');
+    const ok = await copyToClipboard(text);
+    if (ok) {
+      recordClipboardEvent('title-artist', filteredTracks.length, scoped.platform || 'qqmusic');
+      showToast(
+        format(t.export.toastCopySuccess, {
+          count: filteredTracks.length,
+          mode: t.export.copyTitleArtist,
+        }),
+      );
+    } else {
+      showToast(t.export.toastCopyFailed);
+    }
+  };
+
+  const handleExportFormat = (fmt: ExportFormat) => {
+    if (filteredTracks.length === 0) return;
+    setIsExportMenuOpen(false);
+    try {
+      const scoped = buildScopedPlaylist();
+      const { filename } = exportPlaylist(scoped, fmt);
+      recordExportFormats([fmt], filteredTracks.length, scoped.platform || 'qqmusic');
+      showToast(format(t.export.toastExportSuccess, { filename }));
+    } catch {
+      showToast(t.export.toastExportFailed);
+    }
+  };
+
+  const handleCopySingleTrack = useCallback(
+    async (track: Track, key: string) => {
+      const line = track.artist?.trim() ? `${track.title} - ${track.artist}` : track.title;
+      const ok = await copyToClipboard(line);
+      if (ok) {
+        if (rowCopyTimerRef.current !== null) window.clearTimeout(rowCopyTimerRef.current);
+        setCopiedRowKey(key);
+        rowCopyTimerRef.current = window.setTimeout(() => {
+          setCopiedRowKey(null);
+          rowCopyTimerRef.current = null;
+        }, 1400);
+      }
+    },
+    [],
+  );
+
+  const cycleSortMode = () => {
+    setSortMode((prev) => {
+      if (prev === 'default') return 'duration-desc';
+      if (prev === 'duration-desc') return 'duration-asc';
+      if (prev === 'duration-asc') return 'title-asc';
+      return 'default';
+    });
+  };
+
+  const sortLabel =
+    sortMode === 'duration-desc'
+      ? t.table.sortDurationDesc
+      : sortMode === 'duration-asc'
+        ? t.table.sortDurationAsc
+        : sortMode === 'title-asc'
+          ? t.table.sortTitleAsc
+          : t.table.sortDefault;
+
+  const platformConfig = playlist ? getPlatformConfig(playlist.platform) : null;
+  const platformName = playlist
+    ? playlist.platform === 'qishui' && playlist.channel === 'douyin'
+      ? language === 'zh-CN'
+        ? '抖音 · 汽水歌单'
+        : 'Douyin · Soda'
+      : getPlatformName(playlist.platform, language)
+    : null;
+
+  const isFiltered = searchQuery.trim().length > 0 || statusFilter !== 'all';
+  const totalCount = Math.max(1, tracks.length);
+  const playablePct = (trackStats.playable / totalCount) * 100;
+  const vipPct = (trackStats.vip / totalCount) * 100;
+  const unplayablePct = (trackStats.unplayable / totalCount) * 100;
 
   const mobileViewToggle = (
     <button
@@ -460,7 +920,7 @@ export const TrackTable: React.FC<TrackTableProps> = ({ tracks, playlistName }) 
 
   const fullscreenOverlay = isFullscreen && (
     <div
-      className="table-fullscreen-overlay"
+      className={`table-fullscreen-overlay${isClosingFullscreen ? ' is-exiting' : ''}`}
       role="dialog"
       aria-modal="true"
       aria-label={playlistName || listTitle}
@@ -469,31 +929,76 @@ export const TrackTable: React.FC<TrackTableProps> = ({ tracks, playlistName }) 
     >
       <div className="table-fullscreen-header">
         <div className="table-fullscreen-top-row">
-          <div className="table-fullscreen-title-wrap">
-            <h3 className="table-fullscreen-title">{playlistName || listTitle}</h3>
-            <span className="table-fullscreen-count-badge font-mono">
-              {searchQuery.trim()
-                ? format(t.table.filteredTracksCount, {
-                    shown: filteredTracks.length,
-                    total: tracks.length,
-                  })
-                : listTitle}
-            </span>
+          <div className="table-fullscreen-identity">
+            {playlist?.coverUrl && coverAttempt < coverCandidates.length ? (
+              <img
+                src={coverCandidates[coverAttempt]}
+                alt={playlistName || listTitle}
+                className="table-fullscreen-mini-cover"
+                width={46}
+                height={46}
+                referrerPolicy="no-referrer"
+                onError={() => setCoverAttempt((prev) => prev + 1)}
+              />
+            ) : (
+              <div className="table-fullscreen-mini-cover is-placeholder" aria-hidden="true">
+                ♫
+              </div>
+            )}
+
+            <div className="table-fullscreen-title-block">
+              <div className="table-fullscreen-meta-row">
+                {platformName && platformConfig && (
+                  <span
+                    className="table-fullscreen-platform-tag font-handwriting"
+                    data-color={playlist?.channel === 'douyin' ? 'pink' : platformConfig.color}
+                  >
+                    {platformName}
+                  </span>
+                )}
+                {playlist?.creator && (
+                  <span className="table-fullscreen-creator" title={playlist.creator}>
+                    by {playlist.creator}
+                  </span>
+                )}
+              </div>
+              <h3 className="table-fullscreen-title">{playlistName || listTitle}</h3>
+            </div>
           </div>
 
-          <div className="table-fullscreen-controls">
-            {mobileViewToggle}
-            <button
-              ref={exitFullscreenBtnRef}
-              type="button"
-              onClick={closeFullscreen}
-              className="table-action-pill table-fullscreen-close font-handwriting"
-              aria-label={t.table.exitFullscreen}
-              data-testid="track-table-exit-fullscreen"
-            >
-              <span aria-hidden="true">✕</span>
-              <span>{t.table.exitFullscreen}</span>
-            </button>
+          <div className="table-fullscreen-hero-actions">
+            <div className="table-fullscreen-hero-stats">
+              <span className="table-fullscreen-hero-count font-mono" data-testid="fullscreen-total-badge">
+                {format(t.table.totalTracksHero, { count: tracks.length })}
+              </span>
+              {trackStats.totalDurationMs > 0 && (
+                <span className="table-fullscreen-duration-pill font-mono">
+                  {format(t.table.totalDurationLabel, {
+                    duration: formatTotalDuration(trackStats.totalDurationMs, language),
+                  })}
+                </span>
+              )}
+            </div>
+
+            <div className="table-fullscreen-controls">
+              {mobileViewToggle}
+              <button
+                ref={exitFullscreenBtnRef}
+                type="button"
+                onClick={closeFullscreen}
+                className="table-fullscreen-close-btn font-handwriting"
+                aria-label={t.table.exitFullscreen}
+                data-testid="track-table-exit-fullscreen"
+              >
+                <span className="table-fullscreen-close-x" aria-hidden="true">
+                  ✕
+                </span>
+                <span>{t.table.exitFullscreen}</span>
+                <kbd className="table-fullscreen-kbd font-mono" aria-hidden="true">
+                  ESC
+                </kbd>
+              </button>
+            </div>
           </div>
         </div>
 
@@ -503,6 +1008,7 @@ export const TrackTable: React.FC<TrackTableProps> = ({ tracks, playlistName }) 
               🔍
             </span>
             <input
+              ref={searchInputRef}
               type="search"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
@@ -510,7 +1016,7 @@ export const TrackTable: React.FC<TrackTableProps> = ({ tracks, playlistName }) 
               aria-label={t.table.searchTracksPlaceholder}
               className="table-fullscreen-search-input"
             />
-            {searchQuery && (
+            {searchQuery ? (
               <button
                 type="button"
                 onClick={() => setSearchQuery('')}
@@ -519,40 +1025,227 @@ export const TrackTable: React.FC<TrackTableProps> = ({ tracks, playlistName }) 
               >
                 ✕
               </button>
+            ) : (
+              <kbd className="table-fullscreen-search-shortcut font-mono" aria-hidden="true">
+                /
+              </kbd>
             )}
+          </div>
+
+          <div className="table-fullscreen-filter-group" role="group" aria-label={t.table.colStatus}>
+            <button
+              type="button"
+              onClick={() => setStatusFilter('all')}
+              className={`table-filter-pill ${statusFilter === 'all' ? 'is-active' : ''}`}
+              data-testid="fullscreen-filter-all"
+            >
+              <span>{t.table.filterAll}</span>
+              <span className="table-filter-count font-mono">{tracks.length}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setStatusFilter('playable')}
+              className={`table-filter-pill is-playable ${statusFilter === 'playable' ? 'is-active' : ''}`}
+              data-testid="fullscreen-filter-playable"
+            >
+              <span>{t.table.filterPlayable}</span>
+              <span className="table-filter-count font-mono">{trackStats.playable}</span>
+            </button>
+            {trackStats.vip > 0 && (
+              <button
+                type="button"
+                onClick={() => setStatusFilter('vip')}
+                className={`table-filter-pill is-vip ${statusFilter === 'vip' ? 'is-active' : ''}`}
+                data-testid="fullscreen-filter-vip"
+              >
+                <span>{t.table.filterVip}</span>
+                <span className="table-filter-count font-mono">{trackStats.vip}</span>
+              </button>
+            )}
+            {trackStats.unplayable > 0 && (
+              <button
+                type="button"
+                onClick={() => setStatusFilter('unplayable')}
+                className={`table-filter-pill is-unplayable ${statusFilter === 'unplayable' ? 'is-active' : ''}`}
+                data-testid="fullscreen-filter-unplayable"
+              >
+                <span>{t.table.filterUnplayable}</span>
+                <span className="table-filter-count font-mono">{trackStats.unplayable}</span>
+              </button>
+            )}
+          </div>
+
+          <div className="table-fullscreen-workbench-actions">
+            {isFiltered && (
+              <span className="table-fullscreen-match-badge font-mono" data-testid="fullscreen-match-badge">
+                {format(t.table.filteredTracksCount, {
+                  shown: filteredTracks.length,
+                  total: tracks.length,
+                })}
+              </span>
+            )}
+
+            <button
+              type="button"
+              onClick={cycleSortMode}
+              className={`table-workbench-btn font-mono ${sortMode !== 'default' ? 'is-active' : ''}`}
+              data-testid="fullscreen-sort-btn"
+              title={sortLabel}
+            >
+              <span>⇅</span>
+              <span>{sortLabel}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleCopyFilteredList}
+              disabled={filteredTracks.length === 0}
+              className="table-workbench-btn"
+              data-testid="fullscreen-copy-list-btn"
+            >
+              <CopyIcon size={13} />
+              <span>{t.table.copyCurrentList}</span>
+            </button>
+
+            <div className="table-export-dropdown" ref={exportMenuRef}>
+              <button
+                type="button"
+                onClick={() => setIsExportMenuOpen((prev) => !prev)}
+                disabled={filteredTracks.length === 0}
+                className="table-workbench-btn is-primary"
+                aria-expanded={isExportMenuOpen}
+                data-testid="fullscreen-export-menu-btn"
+              >
+                <DownloadIcon size={13} />
+                <span>{t.table.exportCurrentList}</span>
+                <span aria-hidden="true" style={{ fontSize: '0.72rem' }}>
+                  ▾
+                </span>
+              </button>
+
+              {isExportMenuOpen && (
+                <div className="table-export-popover" role="menu" data-testid="fullscreen-export-popover">
+                  {FULLSCREEN_EXPORT_FORMATS.map((fmt) => (
+                    <button
+                      key={fmt.id}
+                      type="button"
+                      role="menuitem"
+                      onClick={() => handleExportFormat(fmt.id)}
+                      className="table-export-popover-item font-mono"
+                    >
+                      {fmt.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
         </div>
       </div>
 
       <div className="table-fullscreen-body">
-        <div
-          className={`track-table-container ${showMoreMobile ? 'is-expanded-mobile' : 'is-compact-mobile'} table-fullscreen-paper`}
-          style={{ ['--index-width' as any]: indexColWidth }}
-        >
-          <div ref={setFullscreenScrollRoot} className="table-responsive table-fullscreen-scroll">
-            {filteredTracks.length > 0 ? (
-              <TrackTableGrid
-                tracks={filteredTracks}
-                indexDigits={indexDigits}
-                scrollRoot={fullscreenScrollRoot}
-                ariaLabel={listTitle}
-              />
-            ) : (
-              <div
-                className="font-handwriting"
-                style={{
-                  padding: '3rem 1.25rem',
-                  textAlign: 'center',
-                  fontSize: '1.25rem',
-                  color: 'var(--text-faint)',
-                }}
-              >
-                {t.table.noSearchResults}
+        <div className="table-fullscreen-stage">
+          {/* Symmetric corner washi tapes pinning the journal sheet (thin 18px strips, zero text overlap) */}
+          <div className="table-fullscreen-decor table-fullscreen-tape-tl" aria-hidden="true">
+            <div
+              className="journal-washi-tape is-green"
+              style={{ width: '5.5rem', height: '1.15rem', transform: 'rotate(-4deg)' }}
+            />
+          </div>
+          <div className="table-fullscreen-decor table-fullscreen-tape-tr" aria-hidden="true">
+            <div
+              className="journal-washi-tape is-pink"
+              style={{ width: '5.5rem', height: '1.15rem', transform: 'rotate(4deg)' }}
+            />
+          </div>
+
+          <div
+            className={`track-table-container ${showMoreMobile ? 'is-expanded-mobile' : 'is-compact-mobile'} table-fullscreen-paper`}
+            style={{ ['--index-width' as any]: indexColWidth }}
+          >
+            {/* Thin 3-color playlist availability meter along top edge of paper */}
+            <div className="table-fullscreen-health-bar" aria-hidden="true">
+              {playablePct > 0 && <span className="health-seg-playable" style={{ width: `${playablePct}%` }} />}
+              {vipPct > 0 && <span className="health-seg-vip" style={{ width: `${vipPct}%` }} />}
+              {unplayablePct > 0 && <span className="health-seg-unplayable" style={{ width: `${unplayablePct}%` }} />}
+            </div>
+
+            {/* Subtle left notebook margin line */}
+            <div className="table-fullscreen-notebook-margin" aria-hidden="true" />
+
+            <div ref={setFullscreenScrollRoot} className="table-responsive table-fullscreen-scroll">
+              {filteredTracks.length > 0 ? (
+                <TrackTableGrid
+                  tracks={filteredTracks}
+                  indexDigits={indexDigits}
+                  scrollRoot={fullscreenScrollRoot}
+                  ariaLabel={listTitle}
+                  isFullscreen
+                  copiedRowKey={copiedRowKey}
+                  onCopyTrack={handleCopySingleTrack}
+                  onScrollMetrics={handleScrollMetrics}
+                />
+              ) : (
+                <div
+                  className="font-handwriting"
+                  style={{
+                    padding: '3.5rem 1.25rem',
+                    textAlign: 'center',
+                    fontSize: '1.3rem',
+                    color: 'var(--text-faint)',
+                  }}
+                >
+                  {t.table.noSearchResults}
+                </div>
+              )}
+            </div>
+
+            {/* Structured journal footer bar: left stationery pill, center range, right back-to-top / stamp */}
+            {filteredTracks.length > 0 && (
+              <div className="table-fullscreen-paper-footer font-mono">
+                <div className="table-fullscreen-footer-left" aria-hidden="true">
+                  <span className="table-fullscreen-footer-sticker font-handwriting">
+                    ♥ keep your mixtape
+                  </span>
+                </div>
+
+                <div className="table-fullscreen-footer-center">
+                  <span className="table-fullscreen-range-text">
+                    {scrollMetrics.isVirtualized
+                      ? format(t.table.browsingRange, {
+                          start: scrollMetrics.visibleStart + 1,
+                          end: Math.min(filteredTracks.length, scrollMetrics.visibleEnd + 1),
+                          total: filteredTracks.length,
+                        })
+                      : format(t.table.totalTracksHero, { count: filteredTracks.length })}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => fullscreenScrollRoot?.scrollTo({ top: 0, behavior: 'smooth' })}
+                    className={`table-fullscreen-top-btn${scrollMetrics.showBackToTop ? '' : ' is-hidden'}`}
+                    tabIndex={scrollMetrics.showBackToTop ? 0 : -1}
+                    aria-hidden={!scrollMetrics.showBackToTop}
+                  >
+                    ↑ {t.table.backToTop}
+                  </button>
+                </div>
+
+                <div className="table-fullscreen-footer-right" aria-hidden="true">
+                  <span className="table-fullscreen-footer-stamp">
+                    ♫ PLAYLISTOUT
+                  </span>
+                </div>
               </div>
             )}
           </div>
         </div>
       </div>
+
+      {fullscreenToast && (
+        <div className="table-fullscreen-toast font-handwriting" role="status" aria-live="polite">
+          {fullscreenToast}
+        </div>
+      )}
     </div>
   );
 
@@ -594,12 +1287,12 @@ export const TrackTable: React.FC<TrackTableProps> = ({ tracks, playlistName }) 
           <button
             ref={fullscreenBtnRef}
             type="button"
-            onClick={() => setIsFullscreen(true)}
+            onClick={openFullscreen}
             className="table-action-pill table-fullscreen-btn font-handwriting"
             aria-label={t.table.fullscreenPreview}
             data-testid="track-table-fullscreen-btn"
           >
-            <FullscreenExpandIcon size={14} />
+            <FullscreenExpandIcon size={17} />
             <span>{t.table.fullscreenPreview}</span>
           </button>
         </div>
