@@ -56,11 +56,34 @@
 }
 
 .playlist-summary-info {
-  display: flex;
-  gap: 1.25rem;
-  align-items: flex-start;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 1.25rem;
+  row-gap: 0.35rem;
+  align-items: start;
   flex: 1 1 auto;
   min-width: 0;
+}
+
+.playlist-summary-info > .playlist-cover,
+.playlist-summary-info > .cover-placeholder {
+  grid-column: 1;
+  grid-row: 1 / span 3;
+}
+
+.playlist-summary-sticker-row {
+  grid-column: 2;
+  grid-row: 1;
+}
+
+.playlist-summary-title-col {
+  grid-column: 2;
+  grid-row: 2;
+}
+
+.playlist-summary-details-col {
+  grid-column: 2;
+  grid-row: 3;
 }
 
 .playlist-summary-actions {
@@ -921,19 +944,28 @@
   .playlist-summary-main {
     flex-direction: column !important;
     align-items: stretch !important;
-    gap: 1.25rem !important;
+    gap: 0.9rem !important;
   }
 
   .playlist-summary-actions {
     align-items: flex-start !important;
     width: 100% !important;
-    margin-top: 0.25rem !important;
+    margin-top: 0 !important;
   }
 
   .playlist-summary-actions-row {
-    align-items: flex-start !important;
+    flex-direction: row !important;
+    flex-wrap: wrap !important;
+    align-items: center !important;
     justify-content: flex-start !important;
+    gap: 0.55rem !important;
     width: 100% !important;
+  }
+
+  .playlist-summary-actions-row .sticker-hitbox > .sticker-face,
+  .playlist-summary-actions-row .sticker {
+    padding: 0.36rem 0.78rem !important;
+    font-size: 0.96rem !important;
   }
 
   .qishui-channel-banner {
@@ -1213,26 +1245,60 @@
     top: -0.55rem !important;
   }
 
-  /* Playlist summary: reclaim horizontal space while keeping artwork visible. */
+  /* Playlist summary mobile 3-row layout:
+     1. Top-left full-width platform sticker
+     2. Cover art on left + playlist title on right
+     3. Full-width metadata (count, creator, created date, tags, description) flush-left with 0 indentation */
   .playlist-summary-info {
-    gap: 0.85rem !important;
+    display: grid !important;
+    grid-template-columns: auto minmax(0, 1fr) !important;
+    column-gap: 0.75rem !important;
+    row-gap: 0.55rem !important;
+    align-items: center !important;
   }
 
-  .playlist-summary-info .playlist-cover,
-  .playlist-summary-info .cover-placeholder {
-    width: 72px !important;
-    height: 72px !important;
-    min-width: 72px !important;
+  .playlist-summary-sticker-row {
+    grid-column: 1 / -1 !important;
+    grid-row: 1 !important;
+    display: flex;
+    justify-content: flex-start;
+  }
+
+  .playlist-summary-info > .playlist-cover,
+  .playlist-summary-info > .cover-placeholder {
+    grid-column: 1 !important;
+    grid-row: 2 !important;
+    width: 68px !important;
+    height: 68px !important;
+    min-width: 68px !important;
+    padding: 4px 4px 10px 4px !important;
+  }
+
+  .playlist-summary-title-col {
+    grid-column: 2 !important;
+    grid-row: 2 !important;
+    align-self: center;
+  }
+
+  .playlist-summary-details-col {
+    grid-column: 1 / -1 !important;
+    grid-row: 3 !important;
+    width: 100%;
   }
 
   .playlist-title {
-    font-size: 1.35rem !important;
-    line-height: 1.25 !important;
+    font-size: 1.12rem !important;
+    line-height: 1.32 !important;
+    white-space: normal !important;
+    overflow: visible !important;
+    text-overflow: clip !important;
+    word-break: break-word;
+    margin: 0 !important;
   }
 
   .playlist-meta-row {
     font-size: 0.85rem !important;
-    gap: 0.2rem 0.4rem !important;
+    gap: 0.25rem 0.45rem !important;
   }
 
   .playlist-creator {
@@ -1338,20 +1404,31 @@
     gap: 0.5rem !important;
   }
 
-  /* Clipboard copy: labels become their own rows and every copy action gets
-     a dedicated row instead of competing for horizontal space. */
+  /* Clipboard copy: keep text copy pills flowing inline on the same row to save vertical space on mobile */
   .clipboard-text-row,
   .clipboard-json-row {
-    flex-direction: column !important;
-    align-items: flex-start !important;
-    flex-wrap: nowrap !important;
-    gap: 0.55rem !important;
+    flex-direction: row !important;
+    align-items: center !important;
+    flex-wrap: wrap !important;
+    gap: 0.45rem !important;
     width: 100% !important;
+  }
+
+  .clipboard-text-row > span:first-child,
+  .clipboard-json-row > span:first-child {
+    flex-basis: 100%;
+    margin-bottom: 0.05rem;
   }
 
   .clipboard-copy-button {
     width: fit-content !important;
     max-width: 100% !important;
+  }
+
+  .clipboard-copy-button .sticker-face,
+  button.clipboard-copy-button {
+    font-size: 0.92rem !important;
+    padding: 0.28rem 0.65rem !important;
   }
 
   .export-toast,

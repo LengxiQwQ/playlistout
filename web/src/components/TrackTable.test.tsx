@@ -29,7 +29,7 @@ const mockTracks: Track[] = [
 ];
 
 describe('TrackTable Component (Mobile view modes)', () => {
-  it('renders track list title and defaults to compact mode', () => {
+  it('renders track list title, defaults inline view to compact mode, and exposes fullscreen preview button', () => {
     render(
       <LanguageProvider defaultLanguage="zh-CN">
         <TrackTable tracks={mockTracks} />
@@ -44,33 +44,27 @@ describe('TrackTable Component (Mobile view modes)', () => {
     expect(screen.getByText('01')).toBeInTheDocument();
     expect(screen.getByAltText('晴天 cover')).toBeInTheDocument();
 
-    // Toggle button should display "显示更多" by default
-    const toggleBtn = screen.getByRole('button', { name: '显示更多' });
-    expect(toggleBtn).toBeInTheDocument();
-    expect(toggleBtn).toHaveTextContent('+显示更多');
+    // Inline mobile view no longer renders a redundant "显示更多" button (fullscreen handles expanded view)
+    expect(screen.queryByRole('button', { name: '显示更多' })).not.toBeInTheDocument();
+    expect(screen.getByTestId('track-table-fullscreen-btn')).toBeInTheDocument();
   });
 
-  it('toggles to expanded mode on button click and back to compact mode', () => {
+  it('defaults fullscreen preview table to expanded columns and supports mobile search drawer toggle', () => {
     render(
       <LanguageProvider defaultLanguage="zh-CN">
         <TrackTable tracks={mockTracks} />
       </LanguageProvider>
     );
 
-    const container = screen.getByTestId('track-table-container');
-    const toggleBtn = screen.getByRole('button', { name: '显示更多' });
+    fireEvent.click(screen.getByTestId('track-table-fullscreen-btn'));
+    const dialog = screen.getByTestId('track-table-fullscreen');
+    const paper = dialog.querySelector('.table-fullscreen-paper');
+    expect(paper).toHaveClass('is-expanded-mobile');
 
-    // Click to expand
-    fireEvent.click(toggleBtn);
-    expect(container).toHaveClass('is-expanded-mobile');
-    expect(container).not.toHaveClass('is-compact-mobile');
-    expect(screen.getByRole('button', { name: '显示更少' })).toHaveTextContent('−显示更少');
-
-    // Click to collapse
-    fireEvent.click(screen.getByRole('button', { name: '显示更少' }));
-    expect(container).toHaveClass('is-compact-mobile');
-    expect(container).not.toHaveClass('is-expanded-mobile');
-    expect(screen.getByRole('button', { name: '显示更多' })).toHaveTextContent('+显示更多');
+    const searchToggle = within(dialog).getByTestId('fullscreen-mobile-search-toggle');
+    expect(searchToggle).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(searchToggle);
+    expect(searchToggle).toHaveAttribute('aria-expanded', 'true');
   });
 
   it('automatically pads indices and reserves width for large playlists with 3 or 4 digits', { timeout: 60000 }, () => {

@@ -87,6 +87,30 @@ export const PlaylistSummary: React.FC<PlaylistSummaryProps> = ({
     >
       <div className="playlist-summary-main">
         <div className="playlist-summary-info">
+          <div className="playlist-summary-sticker-row">
+            <Sticker
+              as="span"
+              color={playlist.channel === 'douyin' ? 'pink' : getPlatformConfig(playlist.platform).color}
+              rotateDeg={-2}
+              className="font-handwriting playlist-platform-sticker"
+              style={{
+                display: 'inline-block',
+                padding: '0.25rem 0.75rem',
+                fontSize: '1rem',
+                fontFamily: 'var(--font-handwriting, cursive)',
+                fontWeight: 700,
+                userSelect: 'none',
+                lineHeight: 1.2,
+              }}
+            >
+              {playlist.platform === 'qishui'
+                ? playlist.channel === 'douyin'
+                  ? (language === 'zh-CN' ? '汽水音乐 · 包含视频原声' : 'Soda Music · Video Sounds')
+                  : (language === 'zh-CN' ? '汽水音乐 · 官方歌曲' : 'Soda Music · Official')
+                : getPlatformPlaylistSticker(playlist.platform, language)}
+            </Sticker>
+          </div>
+
           {/* Playlist Cover Art — Polaroid Photo Frame */}
           {playlist.coverUrl && coverAttempt < coverCandidates.length ? (
             <img
@@ -138,30 +162,7 @@ export const PlaylistSummary: React.FC<PlaylistSummaryProps> = ({
             </div>
           )}
 
-          <div style={{ flex: '1 1 auto', minWidth: 0 }}>
-            <Sticker
-              as="span"
-              color={playlist.channel === 'douyin' ? 'pink' : getPlatformConfig(playlist.platform).color}
-              rotateDeg={-2}
-              className="font-handwriting"
-              style={{
-                display: 'inline-block',
-                padding: '0.25rem 0.75rem',
-                fontSize: '1rem',
-                fontFamily: 'var(--font-handwriting, cursive)',
-                fontWeight: 700,
-                marginBottom: '0.5rem',
-                userSelect: 'none',
-                lineHeight: 1.2,
-              }}
-            >
-              {playlist.platform === 'qishui'
-                ? playlist.channel === 'douyin'
-                  ? (language === 'zh-CN' ? '汽水音乐 · 包含视频原声' : 'Soda Music · Video Sounds')
-                  : (language === 'zh-CN' ? '汽水音乐 · 官方歌曲' : 'Soda Music · Official')
-                : getPlatformPlaylistSticker(playlist.platform, language)}
-            </Sticker>
-
+          <div className="playlist-summary-title-col" style={{ minWidth: 0 }}>
             <h2
               className="playlist-title"
               title={playlist.name}
@@ -171,14 +172,16 @@ export const PlaylistSummary: React.FC<PlaylistSummaryProps> = ({
                 fontSize: 'clamp(1.5rem, 3vw, 2.25rem)',
                 lineHeight: 1.25,
                 color: 'var(--text)',
-                margin: '0.25rem 0',
+                margin: 0,
                 wordBreak: 'break-word',
                 overflowWrap: 'break-word',
               }}
             >
               {playlist.name}
             </h2>
+          </div>
 
+          <div className="playlist-summary-details-col" style={{ minWidth: 0 }}>
             <div
               className="playlist-meta-row"
               style={{
@@ -190,7 +193,6 @@ export const PlaylistSummary: React.FC<PlaylistSummaryProps> = ({
                 alignItems: 'center',
                 flexWrap: 'wrap',
                 gap: '0.25rem 0.5rem',
-                marginTop: '0.35rem',
               }}
             >
               <span style={{ display: 'inline-flex', alignItems: 'center', flexShrink: 0 }}>

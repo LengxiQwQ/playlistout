@@ -2995,22 +2995,137 @@ body.has-fullscreen-table .sticky-note-card::before {
 }
 
 @media (max-width: 768px) {
+  /* 1. Inline TrackTable Header on Mobile: Single flush row, harmonized pill sizes */
+  .track-table-container > .table-header-info {
+    padding: 0.7rem 0.85rem !important;
+    flex-wrap: nowrap !important;
+    gap: 0.4rem !important;
+  }
+
+  .track-table-container > .table-header-info h3 {
+    font-size: 0.98rem !important;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
+  }
+
+  .table-header-actions {
+    gap: 0.35rem !important;
+    flex-wrap: nowrap !important;
+  }
+
+  .table-action-pill,
+  .table-fullscreen-btn {
+    padding: 0.28rem 0.62rem !important;
+    font-size: 0.82rem !important;
+    font-weight: 700 !important;
+    border-radius: 7px !important;
+    gap: 0.25rem !important;
+    border-width: 1.5px !important;
+    box-shadow: 1.5px 1.5px 0 var(--shadow-color) !important;
+  }
+
+  .table-fullscreen-btn svg {
+    width: 13px !important;
+    height: 13px !important;
+  }
+
+  /* 2. Fullscreen Header on Mobile: Ultra-compact 3-row app bar (~125px total height) */
   .table-fullscreen-header {
     padding:
-      max(0.6rem, env(safe-area-inset-top, 0px))
-      max(0.75rem, env(safe-area-inset-right, 0px))
-      0.6rem
-      max(0.75rem, env(safe-area-inset-left, 0px));
-    gap: 0.5rem;
+      max(0.45rem, env(safe-area-inset-top, 0px))
+      max(0.65rem, env(safe-area-inset-right, 0px))
+      0.45rem
+      max(0.65rem, env(safe-area-inset-left, 0px));
+    gap: 0.38rem;
+  }
+
+  /* Row 1: Identity on left, controls on right — strictly 1 line */
+  .table-fullscreen-top-row {
+    flex-wrap: nowrap;
+    gap: 0.45rem;
+    align-items: center;
   }
 
   .table-fullscreen-identity {
-    flex: 1 1 100%;
+    flex: 1 1 auto;
+    min-width: 0;
+    gap: 0.48rem;
+  }
+
+  .table-fullscreen-mini-cover {
+    width: 34px;
+    height: 34px;
+    min-width: 34px;
+    padding: 1.5px 1.5px 4px 1.5px;
+    transform: none;
+    box-shadow: 1.5px 1.5px 0 var(--shadow-color);
+  }
+
+  .table-fullscreen-mini-cover.is-placeholder {
+    font-size: 1rem;
+  }
+
+  .table-fullscreen-title-block {
+    gap: 0.06rem;
+  }
+
+  .table-fullscreen-meta-row {
+    gap: 0.35rem;
+    flex-wrap: nowrap;
+  }
+
+  .table-fullscreen-platform-tag {
+    font-size: 0.68rem;
+    padding: 0.04rem 0.38rem;
+    box-shadow: 1px 1px 0 var(--shadow-color);
+  }
+
+  .table-fullscreen-creator {
+    font-size: 0.72rem;
+    max-width: 110px;
+  }
+
+  .table-fullscreen-title {
+    font-size: 0.94rem;
+    line-height: 1.2;
   }
 
   .table-fullscreen-hero-actions {
-    width: 100%;
-    justify-content: space-between;
+    width: auto;
+    flex: 0 0 auto;
+    gap: 0.35rem;
+    flex-wrap: nowrap;
+  }
+
+  /* Hide redundant count/duration hero pills on mobile row 1 (count is already in "全部 620" chip & footer) */
+  .table-fullscreen-hero-stats {
+    display: none;
+  }
+
+  .table-fullscreen-controls {
+    gap: 0.32rem;
+  }
+
+  .table-fullscreen-controls .table-view-toggle {
+    padding: 0.26rem 0.52rem !important;
+    font-size: 0.78rem !important;
+    min-height: 31px;
+  }
+
+  .table-fullscreen-close-btn {
+    min-height: 31px;
+    padding: 0.26rem 0.62rem;
+    font-size: 0.82rem;
+    border-radius: 8px;
+    border-width: 1.5px;
+    box-shadow: 1.5px 1.5px 0 var(--shadow-color);
+    gap: 0.28rem;
+  }
+
+  .table-fullscreen-close-x {
+    font-size: 0.82rem;
   }
 
   .table-fullscreen-kbd,
@@ -3019,35 +3134,98 @@ body.has-fullscreen-table .sticky-note-card::before {
     display: none;
   }
 
+  /* Row 2: Single horizontal filter/sort strip; search box is collapsed behind 🔍 toggle by default */
+  .table-fullscreen-toolbar-row {
+    gap: 0.34rem;
+  }
+
   .table-fullscreen-search-box {
+    display: none;
     max-width: 100%;
     flex: 1 1 100%;
+    order: 3;
+    padding: 0.22rem 0.55rem;
+    border-radius: 8px;
+  }
+
+  .table-fullscreen-toolbar-row.is-search-open .table-fullscreen-search-box {
+    display: flex;
+  }
+
+  .table-mobile-search-toggle {
+    padding: 0.18rem 0.42rem;
+    font-size: 0.76rem;
+    line-height: 1;
+  }
+
+  .table-fullscreen-search-input {
+    font-size: 14px !important;
+    line-height: 1.3 !important;
+  }
+
+  .table-fullscreen-filter-group {
+    flex: 1 1 0;
+    min-width: 0;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+    gap: 0.24rem;
+  }
+
+  .table-fullscreen-filter-group::-webkit-scrollbar {
+    display: none;
+  }
+
+  .table-filter-pill {
+    padding: 0.18rem 0.42rem;
+    font-size: 0.72rem;
+    gap: 0.18rem;
+  }
+
+  .table-filter-pill .table-filter-count {
+    font-size: 0.68rem;
   }
 
   .table-fullscreen-workbench-actions {
-    margin-left: 0;
+    margin-left: auto;
+    flex: 0 0 auto;
+    gap: 0.25rem;
+    flex-wrap: nowrap;
+  }
+
+  .table-fullscreen-match-badge {
+    display: none;
+  }
+
+  .table-workbench-btn {
+    padding: 0.18rem 0.42rem;
+    font-size: 0.72rem;
+    border-radius: 7px;
+    gap: 0.2rem;
+    box-shadow: 1px 1px 0 var(--shadow-color);
+  }
+
+  /* Hide secondary "Copy current list" & "Export current view" on mobile toolbar (ExportToolbar is already right below on the main page) so filters + sort stay strictly on 1 single row */
+  [data-testid='fullscreen-copy-list-btn'],
+  .table-export-dropdown {
+    display: none;
   }
 
   .table-fullscreen-body {
     padding:
-      0.75rem
-      max(0.55rem, env(safe-area-inset-right, 0px))
-      max(0.75rem, env(safe-area-inset-bottom, 0px))
-      max(0.55rem, env(safe-area-inset-left, 0px));
+      0.4rem
+      max(0.4rem, env(safe-area-inset-right, 0px))
+      max(0.45rem, env(safe-area-inset-bottom, 0px))
+      max(0.4rem, env(safe-area-inset-left, 0px));
   }
 
   .table-fullscreen-paper {
-    border-radius: 12px;
+    border-radius: 11px;
     box-shadow: var(--shadow-cutout-sm);
   }
 
-  .table-fullscreen-tape-tl {
-    top: -0.5rem;
-    left: 0.85rem;
-    transform: scale(0.82);
-    transform-origin: left center;
-  }
-
+  .table-fullscreen-tape-tl,
   .table-fullscreen-tape-tr,
   .table-fullscreen-gutter-left,
   .table-fullscreen-gutter-left-bottom,
@@ -3061,6 +3239,9 @@ body.has-fullscreen-table .sticky-note-card::before {
   .table-fullscreen-paper-footer {
     grid-template-columns: 1fr;
     justify-items: center;
+    min-height: 30px;
+    padding: 0.22rem 0.75rem;
+    font-size: 0.72rem;
   }
 
   .track-row-quick-actions {

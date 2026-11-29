@@ -574,10 +574,10 @@ const TrackTableGrid: React.FC<TrackTableGridProps> = ({
 
 export const TrackTable: React.FC<TrackTableProps> = ({ tracks, playlistName, playlist }) => {
   const { t, format, language } = useTranslation();
-  const [showMoreMobile, setShowMoreMobile] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isClosingFullscreen, setIsClosingFullscreen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const [isMobileSearchOpen, setIsMobileSearchOpen] = useState(false);
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [sortMode, setSortMode] = useState<SortMode>('default');
   const [isExportMenuOpen, setIsExportMenuOpen] = useState(false);
@@ -710,6 +710,7 @@ export const TrackTable: React.FC<TrackTableProps> = ({ tracks, playlistName, pl
     setIsClosingFullscreen(false);
     setIsFullscreen(false);
     setIsExportMenuOpen(false);
+    setIsMobileSearchOpen(false);
     setSearchQuery('');
     setStatusFilter('all');
     setSortMode('default');
@@ -896,27 +897,23 @@ export const TrackTable: React.FC<TrackTableProps> = ({ tracks, playlistName, pl
     : null;
 
   const isFiltered = searchQuery.trim().length > 0 || statusFilter !== 'all';
+  const isSearchDrawerActive = isMobileSearchOpen || searchQuery.trim().length > 0;
   const totalCount = Math.max(1, tracks.length);
   const playablePct = (trackStats.playable / totalCount) * 100;
   const vipPct = (trackStats.vip / totalCount) * 100;
   const unplayablePct = (trackStats.unplayable / totalCount) * 100;
 
-  const mobileViewToggle = (
-    <button
-      type="button"
-      onClick={() => setShowMoreMobile(!showMoreMobile)}
-      className="table-action-pill table-view-toggle mobile-only font-handwriting"
-      style={{
-        backgroundColor: showMoreMobile ? 'var(--status-pay-bg)' : 'var(--status-normal-bg)',
-        color: showMoreMobile ? 'var(--status-pay-text)' : 'var(--status-normal-text)',
-        border: `1.5px solid ${showMoreMobile ? 'var(--status-pay-border)' : 'var(--status-normal-border)'}`,
-      }}
-      aria-label={showMoreMobile ? t.table.showLess : t.table.showMore}
-    >
-      <span>{showMoreMobile ? '−' : '+'}</span>
-      <span>{showMoreMobile ? t.table.showLess : t.table.showMore}</span>
-    </button>
-  );
+  const handleToggleMobileSearch = () => {
+    if (isSearchDrawerActive) {
+      setIsMobileSearchOpen(false);
+      setSearchQuery('');
+    } else {
+      setIsMobileSearchOpen(true);
+      requestAnimationFrame(() => {
+        searchInputRef.current?.focus();
+      });
+    }
+  };
 
   const fullscreenOverlay = isFullscreen && (
     <div
@@ -981,7 +978,6 @@ export const TrackTable: React.FC<TrackTableProps> = ({ tracks, playlistName, pl
             </div>
 
             <div className="table-fullscreen-controls">
-              {mobileViewToggle}
               <button
                 ref={exitFullscreenBtnRef}
                 type="button"
@@ -1002,7 +998,7 @@ export const TrackTable: React.FC<TrackTableProps> = ({ tracks, playlistName, pl
           </div>
         </div>
 
-        <div className="table-fullscreen-toolbar-row">
+        <div className={`table-fullscreen-toolbar-row${isSearchDrawerActive ? ' is-search-open' : ''}`}>
           <div className="table-fullscreen-search-box">
             <span aria-hidden="true" style={{ fontSize: '0.9rem', opacity: 0.7 }}>
               🔍
@@ -1087,6 +1083,17 @@ export const TrackTable: React.FC<TrackTableProps> = ({ tracks, playlistName, pl
 
             <button
               type="button"
+              onClick={handleToggleMobileSearch}
+              className={`table-workbench-btn table-mobile-search-toggle mobile-only ${isSearchDrawerActive ? 'is-active' : ''}`}
+              aria-label={t.table.searchTracksPlaceholder}
+              aria-expanded={isSearchDrawerActive}
+              data-testid="fullscreen-mobile-search-toggle"
+            >
+              <span aria-hidden="true">🔍</span>
+            </button>
+
+            <button
+              type="button"
               onClick={cycleSortMode}
               className={`table-workbench-btn font-mono ${sortMode !== 'default' ? 'is-active' : ''}`}
               data-testid="fullscreen-sort-btn"
@@ -1160,7 +1167,7 @@ export const TrackTable: React.FC<TrackTableProps> = ({ tracks, playlistName, pl
           </div>
 
           <div
-            className={`track-table-container ${showMoreMobile ? 'is-expanded-mobile' : 'is-compact-mobile'} table-fullscreen-paper`}
+            className="track-table-container is-expanded-mobile table-fullscreen-paper"
             style={{ ['--index-width' as any]: indexColWidth }}
           >
             {/* Thin 3-color playlist availability meter along top edge of paper */}
@@ -1251,7 +1258,7 @@ export const TrackTable: React.FC<TrackTableProps> = ({ tracks, playlistName, pl
 
   return (
     <div
-      className={`track-table-container ${showMoreMobile ? 'is-expanded-mobile' : 'is-compact-mobile'}`}
+      className="track-table-container is-compact-mobile"
       data-testid="track-table-container"
       style={{
         marginTop: '1.5rem',
@@ -1283,7 +1290,6 @@ export const TrackTable: React.FC<TrackTableProps> = ({ tracks, playlistName, pl
         </h3>
 
         <div className="table-header-actions">
-          {mobileViewToggle}
           <button
             ref={fullscreenBtnRef}
             type="button"
