@@ -7,6 +7,7 @@ import {
   reconcileClientEnv,
   reconcileDailyCore,
 } from '../engine';
+import { safeHttpUrl } from '../main';
 import type { AnalyticsSnapshot, FeedbackRow } from '../types';
 
 describe('Analytics Dashboard In-Memory Slice Engine', () => {
@@ -503,5 +504,37 @@ describe('Analytics Dashboard In-Memory Slice Engine', () => {
     const slice = buildFeedbackSlice(customSnapshot, { from: '2026-10-05', to: '2026-10-05' });
     expect(slice.total).toBe(1);
     expect(slice.entries[0].id).toBe(101);
+  });
+
+  it('validates safeHttpUrl strictly to http/https schemes', () => {
+    expect(safeHttpUrl('https://y.qq.com/n/ryqq/playlist/123')).toBe('https://y.qq.com/n/ryqq/playlist/123');
+    expect(safeHttpUrl('http://localhost:5173/test')).toBe('http://localhost:5173/test');
+    expect(safeHttpUrl('javascript:alert(document.domain)')).toBeNull();
+    expect(safeHttpUrl('data:text/html,<script>alert(1)</script>')).toBeNull();
+    expect(safeHttpUrl('vbscript:msgbox(1)')).toBeNull();
+    expect(safeHttpUrl('not a url')).toBeNull();
+  });
+
+  it('does not fabricate bbplayer 2.7.0/android breakdown on dates >= 2026-10-15', () => {
+    const modernSnapshot: AnalyticsSnapshot = {
+      ...mockSnapshot,
+      dailyCore: [
+        {
+          date: '2026-10-20',
+          channel: 'plugin',
+          client_id: 'bbplayer',
+          platform: 'qqmusic',
+          metric: 'resolve_request',
+          count: 15,
+        },
+      ],
+      breakdowns: [],
+    };
+    const slice = buildAnalyticsSlice(modernSnapshot, {
+      from: '2026-10-20',
+      to: '2026-10-20',
+    });
+    expect(slice.breakdowns.bbplayer_version).toBeUndefined();
+    expect(slice.breakdowns.bbplayer_host).toBeUndefined();
   });
 });

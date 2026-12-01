@@ -2,6 +2,7 @@ import { PLAYLISTOUT_USER_AGENT } from '../version';
 import { isOriginAllowed } from '../cors';
 import { checkDualTrackRateLimit, getClientIp } from '../security/rate-limit';
 import { recordProductEventV2 } from '../analytics/v2-recorder';
+import { getAnalyticsHashSalt, getSessionSigningSecret } from '../env';
 
 const SOUNDIIZ_ENDPOINT = 'https://soundiiz.com/go/import-playlist';
 const SOUNDIIZ_MAX_TRACKS = 200;
@@ -12,6 +13,8 @@ const ALLOWED_DESTINATIONS = new Set(['spotify', 'apple', 'youtube', 'deezer', '
 interface MigrationEnv {
   DB?: D1Database;
   INSIGHTS_ADMIN_TOKEN?: string;
+  SESSION_SIGNING_SECRET?: string;
+  ANALYTICS_HASH_SALT?: string;
 }
 
 interface MigrationTrackInput {
@@ -146,7 +149,7 @@ export async function handleSoundiizMigration(
     request,
     clientIp,
     'migration_soundiiz',
-    env.INSIGHTS_ADMIN_TOKEN || '',
+    getSessionSigningSecret(env),
   );
   if (!rate.allowed) {
     return jsonResponse(
@@ -312,6 +315,7 @@ export async function handleSoundiizMigration(
       destination: destination || 'other',
       provider: 'soundiiz',
       endpoint: 'migration_soundiiz',
+      hashSalt: getAnalyticsHashSalt(env),
     });
     if (ctx && typeof ctx.waitUntil === 'function') {
       ctx.waitUntil(statsTask);

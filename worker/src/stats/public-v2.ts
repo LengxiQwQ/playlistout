@@ -255,12 +255,13 @@ export async function getPublicStatsV2Cutover(
   const exportFormatsBreakdown: Record<string, number> = {};
   for (const format of EXPORT_FORMATS) {
     const row = formatMap.get(format);
-    if (format === 'markdown') {
+    const baseline = baselines.get(`export_format:${format}`);
+    if (!baseline) {
       exportFormatsBreakdown[format] = Number(row?.total || 0);
       continue;
     }
     const bridged = bridgedValue(
-      baselines.get(`export_format:${format}`)!,
+      baseline,
       Number(row?.total || 0),
       today === state.baseline_date ? Number(row?.baseline_day || 0) : Number(row?.today || 0),
       today,

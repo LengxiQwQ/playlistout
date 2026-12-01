@@ -64,6 +64,14 @@ export function parsePluginBrowserFamily(rawUA: string | null): string | null {
   return match ? `plugin:${match[1].toLowerCase()}` : null;
 }
 
+function isPlausibleBrowserToken(token: string): boolean {
+  if (!/^[a-z][a-z0-9_-]{2,24}$/.test(token)) return false;
+  const digitCount = (token.match(/\d/g) || []).length;
+  if (digitCount > 2) return false;
+  if (/^[0-9a-f]{8,}$/.test(token)) return false;
+  return true;
+}
+
 /**
  * Classifies the browser family with comprehensive domestic/global detection
  * and dynamic fallback for unlisted browsers.
@@ -125,7 +133,7 @@ export function classifyBrowser(rawUA: string): BrowserFamily {
   const explicitBrowserMatch = ua.match(/\b([a-z0-9_-]+(?:browser|explorer))[\/\s]?\d*/i);
   if (explicitBrowserMatch && explicitBrowserMatch[1]) {
     const rawName = explicitBrowserMatch[1].toLowerCase().replace(/[-_]+/g, '_');
-    if (rawName !== 'browser' && rawName !== 'explorer' && rawName.length <= 30) {
+    if (rawName !== 'browser' && rawName !== 'explorer' && isPlausibleBrowserToken(rawName)) {
       return rawName;
     }
   }
@@ -147,7 +155,7 @@ export function classifyBrowser(rawUA: string): BrowserFamily {
       'chrome',
       'webkit',
     ]);
-    if (!IGNORE_TRAIL.has(candidate) && candidate.length >= 3 && candidate.length <= 25) {
+    if (!IGNORE_TRAIL.has(candidate) && isPlausibleBrowserToken(candidate)) {
       return candidate;
     }
   }
@@ -157,7 +165,7 @@ export function classifyBrowser(rawUA: string): BrowserFamily {
   if (standaloneMatch && standaloneMatch[1]) {
     const cand = standaloneMatch[1].toLowerCase().replace(/[-_]+/g, '_');
     const IGNORE_STANDALONE = new Set(['mozilla', 'opera', 'dalvik']);
-    if (!IGNORE_STANDALONE.has(cand) && cand.length >= 3 && cand.length <= 25) {
+    if (!IGNORE_STANDALONE.has(cand) && isPlausibleBrowserToken(cand)) {
       return cand;
     }
   }

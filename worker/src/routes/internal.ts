@@ -1,10 +1,18 @@
 import { Hono } from 'hono';
-import { verifyMaintainerAuth } from '../auth';
+import { authenticateMaintainerRequest } from '../auth';
 import { getAnalyticsV2, getAnalyticsV2Snapshot, parseAnalyticsV2Filters } from '../stats/v2';
 import { getStandardResponseHeaders, methodNotAllowed } from '../utils/response';
 import type { Env } from '../env';
 
 export const internalRoutes = new Hono<{ Bindings: Env }>();
+
+function getExecutionContextSafe(c: any): ExecutionContext | undefined {
+  try {
+    return c.executionCtx;
+  } catch {
+    return undefined;
+  }
+}
 
 // GET /api/internal/auth/verify
 internalRoutes.all('/internal/auth/verify', async (c) => {
@@ -17,38 +25,11 @@ internalRoutes.all('/internal/auth/verify', async (c) => {
   }
 
   const env: Env = c.env;
-  const hasConfiguredSecret = Boolean(env.INSIGHTS_ADMIN_TOKEN?.trim() || env.DASHBOARD_PASSWORD?.trim());
-  if (!hasConfiguredSecret) {
-    return new Response(
-      JSON.stringify({ success: false, error: { code: 'SERVICE_UNAVAILABLE', message: 'Maintainer authentication secret is not configured on server.' } }),
-      {
-        status: 503,
-        headers: {
-          'Content-Type': 'application/json',
-          'Cache-Control': 'no-store, no-cache, must-revalidate',
-          Pragma: 'no-cache',
-          ...responseHeaders,
-        },
-      },
-    );
-  }
-
-  const rawAuth = request.headers.get('authorization') || '';
-  const bearerMatch = rawAuth.match(/^Bearer\s+(.+)$/i);
-  const providedToken = bearerMatch ? bearerMatch[1].trim() : '';
-  if (!providedToken || !(await verifyMaintainerAuth(providedToken, env))) {
-    return new Response(
-      JSON.stringify({ success: false, error: { code: 'UNAUTHORIZED', message: 'Missing or invalid maintainer authorization token.' } }),
-      {
-        status: 401,
-        headers: {
-          'Content-Type': 'application/json',
-          'Cache-Control': 'no-store, no-cache, must-revalidate',
-          Pragma: 'no-cache',
-          ...responseHeaders,
-        },
-      },
-    );
+  const authError = await authenticateMaintainerRequest(request, env, responseHeaders, {
+    ctx: getExecutionContextSafe(c),
+  });
+  if (authError) {
+    return authError;
   }
 
   return new Response(
@@ -76,38 +57,11 @@ const handleAnalytics = async (c: any) => {
   }
 
   const env: Env = c.env;
-  const hasConfiguredSecret = Boolean(env.INSIGHTS_ADMIN_TOKEN?.trim() || env.DASHBOARD_PASSWORD?.trim());
-  if (!hasConfiguredSecret) {
-    return new Response(
-      JSON.stringify({ success: false, error: { code: 'SERVICE_UNAVAILABLE', message: 'Maintainer authentication secret is not configured on server.' } }),
-      {
-        status: 503,
-        headers: {
-          'Content-Type': 'application/json',
-          'Cache-Control': 'no-store, no-cache, must-revalidate',
-          Pragma: 'no-cache',
-          ...responseHeaders,
-        },
-      },
-    );
-  }
-
-  const rawAuth = request.headers.get('authorization') || '';
-  const bearerMatch = rawAuth.match(/^Bearer\s+(.+)$/i);
-  const providedToken = bearerMatch ? bearerMatch[1].trim() : '';
-  if (!providedToken || !(await verifyMaintainerAuth(providedToken, env))) {
-    return new Response(
-      JSON.stringify({ success: false, error: { code: 'UNAUTHORIZED', message: 'Missing or invalid maintainer authorization token.' } }),
-      {
-        status: 401,
-        headers: {
-          'Content-Type': 'application/json',
-          'Cache-Control': 'no-store, no-cache, must-revalidate',
-          Pragma: 'no-cache',
-          ...responseHeaders,
-        },
-      },
-    );
+  const authError = await authenticateMaintainerRequest(request, env, responseHeaders, {
+    ctx: getExecutionContextSafe(c),
+  });
+  if (authError) {
+    return authError;
   }
 
   if (url.pathname.endsWith('/snapshot')) {
@@ -124,7 +78,7 @@ const handleAnalytics = async (c: any) => {
             ).first();
             if (!table) return [];
             const rows = await env.DB!.prepare(
-              'SELECT * FROM quarantined_stats ORDER BY incident_date DESC, id DESC',
+              'SELECT * FROM quarantined_stats ORDER BY incident_date DESC, id DESC LIMIT 1000',
             ).all();
             return rows.results || [];
           } catch {
@@ -138,7 +92,7 @@ const handleAnalytics = async (c: any) => {
             ).first();
             if (!table) return [];
             const rows = await env.DB!.prepare(
-              'SELECT * FROM parse_feedback ORDER BY last_reported_at DESC, id DESC',
+              'SELECT * FROM parse_feedback ORDER BY last_reported_at DESC, id DESC LIMIT 1000',
             ).all();
             return rows.results || [];
           } catch {

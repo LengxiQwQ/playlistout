@@ -6,6 +6,7 @@
  */
 
 import type { Env } from '../index';
+import { authenticateMaintainerRequest } from '../auth';
 
 function jsonResponse(
   body: unknown,
@@ -23,6 +24,7 @@ export async function handleInternalQuarantine(
   env: Env,
   responseHeaders: Record<string, string>,
   constantTimeCompare: (a: string, b: string) => Promise<boolean>,
+  ctx?: ExecutionContext,
 ): Promise<Response> {
   const noAuthHeaders = {
     'Content-Type': 'application/json',
@@ -31,42 +33,13 @@ export async function handleInternalQuarantine(
     ...responseHeaders,
   };
 
-  // 1. Token authentication
-  const configuredSecrets = [env.DASHBOARD_PASSWORD?.trim(), env.INSIGHTS_ADMIN_TOKEN?.trim()].filter(
-    (s): s is string => Boolean(s),
-  );
-  if (configuredSecrets.length === 0) {
-    return jsonResponse(
-      { success: false, error: { code: 'SERVICE_UNAVAILABLE', message: 'Maintainer authentication secret is not configured.' } },
-      503,
-      noAuthHeaders,
-    );
-  }
-
-  const rawAuth = request.headers.get('authorization') || '';
-  const bearerMatch = rawAuth.match(/^Bearer\s+(.+)$/i);
-  const providedToken = bearerMatch ? bearerMatch[1].trim() : '';
-  if (!providedToken) {
-    return jsonResponse(
-      { success: false, error: { code: 'UNAUTHORIZED', message: 'Missing Authorization Bearer token.' } },
-      401,
-      noAuthHeaders,
-    );
-  }
-
-  let isValid = false;
-  for (const secret of configuredSecrets) {
-    if (await constantTimeCompare(providedToken, secret)) {
-      isValid = true;
-      break;
-    }
-  }
-  if (!isValid) {
-    return jsonResponse(
-      { success: false, error: { code: 'UNAUTHORIZED', message: 'Invalid maintainer authorization token.' } },
-      401,
-      noAuthHeaders,
-    );
+  // 1. Token authentication with brute-force lockout
+  const authError = await authenticateMaintainerRequest(request, env, responseHeaders, {
+    ctx,
+    compareFn: constantTimeCompare,
+  });
+  if (authError) {
+    return authError;
   }
 
   if (request.method !== 'GET') {

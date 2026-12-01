@@ -306,4 +306,43 @@ describe('Daily active (DAU) recording', () => {
 
     expect(captured.some((entry) => entry.sql.includes('daily_active_hashes'))).toBe(false);
   });
+
+  it('aggregates repeated automated security events into existing daily quarantine row', async () => {
+    const captured: CapturedStatement[] = [];
+    const db = {
+      prepare(sql: string) {
+        const entry: CapturedStatement = { sql, binds: [] };
+        captured.push(entry);
+        const statement: any = {
+          bind(...args: unknown[]) {
+            entry.binds = args;
+            return statement;
+          },
+          async all() {
+            if (sql.includes('SELECT id FROM quarantined_stats')) {
+              return { results: [{ id: 42 }] };
+            }
+            return { results: [] };
+          },
+          async run() {
+            return { meta: { changes: 1 } };
+          },
+        };
+        return statement;
+      },
+      async batch() {
+        return { results: [] };
+      },
+    } as unknown as D1Database;
+
+    await recordResolveV2(db, {
+      request: apiRequest({ 'User-Agent': 'Googlebot/2.1' }),
+      outcome: 'failure',
+      platform: 'qqmusic',
+      failureCode: 'rate_limited',
+    });
+
+    expect(captured.some((e) => e.sql.includes('UPDATE quarantined_stats'))).toBe(true);
+    expect(captured.some((e) => e.sql.includes('INSERT INTO quarantined_stats'))).toBe(false);
+  });
 });

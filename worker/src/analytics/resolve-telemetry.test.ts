@@ -485,4 +485,71 @@ describe('PlaylistOut Insights R7 — Resolve Failure Telemetry (Deterministic T
     expect(mockDb._v2BreakdownMap.get(`${today}::qqmusic::failure_stage::finalization`)).toBe(1);
     expect(mockDb._allBinds.some((bind) => bind.sql.includes('daily_performance_stats'))).toBe(false);
   });
+
+  it('redacts secret key values properly and skips automated or javascript: payloads in auto-feedback', async () => {
+    const captured: Array<{ sql: string; params: unknown[] }> = [];
+    const db = {
+      prepare(sql: string) {
+        const stmt: any = {
+          _params: [] as unknown[],
+          bind(...args: unknown[]) {
+            this._params = args;
+            captured.push({ sql, params: args });
+            return this;
+          },
+          async first() {
+            return null;
+          },
+          async run() {
+            return { meta: { changes: 1 } };
+          },
+          async all() {
+            return { results: [] };
+          },
+        };
+        return stmt;
+      },
+      async batch(stmts: any[]) {
+        for (const s of stmts) await s.run();
+        return [];
+      },
+    } as unknown as D1Database;
+
+    // 1. Secret query param must preserve key and redact secret value
+    const ctx1 = createMockCtx();
+    await worker.fetch(
+      new Request('https://playlistout-api.lengxiqwq.com/api/v1/resolve?q=' + encodeURIComponent('https://unknown.example.com/list?token=SUPER_SECRET_VALUE&foo=1')),
+      { DB: db },
+      ctx1,
+    );
+    await Promise.all(ctx1._promises);
+    const insertCall = captured.find((c) => c.sql.includes('INSERT INTO parse_feedback'));
+    expect(insertCall).toBeDefined();
+    expect(String(insertCall!.params[0])).toContain('token=[REDACTED]');
+    expect(String(insertCall!.params[0])).not.toContain('SUPER_SECRET_VALUE');
+
+    // 2. Automated UA must not trigger auto-feedback insertion
+    captured.length = 0;
+    const ctx2 = createMockCtx();
+    await worker.fetch(
+      new Request('https://playlistout-api.lengxiqwq.com/api/v1/resolve?q=https://unknown.example.com/bot-probe', {
+        headers: { 'User-Agent': 'Googlebot/2.1' },
+      }),
+      { DB: db },
+      ctx2,
+    );
+    await Promise.all(ctx2._promises);
+    expect(captured.some((c) => c.sql.includes('parse_feedback'))).toBe(false);
+
+    // 3. javascript: URI must not enter parse_feedback
+    captured.length = 0;
+    const ctx3 = createMockCtx();
+    await worker.fetch(
+      new Request('https://playlistout-api.lengxiqwq.com/api/v1/resolve?q=' + encodeURIComponent('javascript:alert(1)')),
+      { DB: db },
+      ctx3,
+    );
+    await Promise.all(ctx3._promises);
+    expect(captured.some((c) => c.sql.includes('parse_feedback'))).toBe(false);
+  });
 });

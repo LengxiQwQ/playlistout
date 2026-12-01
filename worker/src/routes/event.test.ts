@@ -1212,5 +1212,27 @@ describe('POST /api/event — Frontend Event Ingestion (Adversarial & Acceptance
       await Promise.allSettled(ctx._promises);
       expect(mockEnv.DB._statements.some((s) => s.includes('daily_active_hashes'))).toBe(true);
     });
+
+    it('rejects resolve telemetry with unlisted failureCode values', async () => {
+      const request = new Request(baseUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-PlaylistOut-Client-Type': 'cli',
+          'X-PlaylistOut-Client-Id': 'official_cli',
+        },
+        body: JSON.stringify({
+          type: 'resolve',
+          platform: 'qqmusic',
+          outcome: 'failure',
+          failureCode: 'arbitrary_unbounded_code',
+        }),
+      });
+
+      const response = await worker.fetch(request, createMockEnv(), createMockCtx());
+      expect(response.status).toBe(400);
+      const data = (await response.json()) as any;
+      expect(data.error.code).toBe('INVALID_INPUT');
+    });
   });
 });

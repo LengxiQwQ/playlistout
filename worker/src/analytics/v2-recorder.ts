@@ -1,4 +1,4 @@
-import { classifyLatency } from './dimensions';
+import { classifyLatency, classifyResolveFailureClass, classifyResolveFailureCode } from './dimensions';
 import { getClientIp } from '../security/rate-limit';
 import {
   createAnalyticsRequestContextV2,
@@ -22,7 +22,8 @@ export interface ResolveV2Input {
   failureClass?: string;
   failureStage?: string;
   providerFailurePath?: string;
-  endpoint?: 'resolve' | 'playlist';
+  endpoint?: 'resolve' | 'playlist' | 'user';
+  hashSalt?: string;
 }
 
 export interface ProductEventV2Input {
@@ -35,12 +36,20 @@ export interface ProductEventV2Input {
   endpoint?: string;
   destination?: string;
   provider?: string;
+  hashSalt?: string;
 }
 
-async function computeDailyVisitorHash(request: Request, date: string): Promise<string> {
+const VISITOR_HASH_SALT = 'playlistout_v_salt_2026';
+
+async function computeDailyVisitorHash(
+  request: Request,
+  date: string,
+  hashSalt?: string,
+): Promise<string> {
   const ip = getClientIp(request);
   const ua = (request.headers.get('user-agent') || '').trim().slice(0, 128);
-  const payload = new TextEncoder().encode(`${date}:${ip}:${ua}:playlistout_v_salt_2026`);
+  const salt = hashSalt || VISITOR_HASH_SALT;
+  const payload = new TextEncoder().encode(`${date}:${ip}:${ua}:${salt}`);
   const digest = await crypto.subtle.digest('SHA-256', payload);
   return Array.from(new Uint8Array(digest))
     .map((byte) => byte.toString(16).padStart(2, '0'))
@@ -65,10 +74,12 @@ async function computeDailyActiveHash(
   request: Request,
   date: string,
   scope: string,
+  hashSalt?: string,
 ): Promise<string> {
   const ip = getClientIp(request);
   const ua = normalizeActiveUserAgent(request.headers.get('user-agent') || '');
-  const payload = new TextEncoder().encode(`${date}:${scope}:${ip}:${ua}:${ACTIVE_HASH_SALT}`);
+  const salt = hashSalt || ACTIVE_HASH_SALT;
+  const payload = new TextEncoder().encode(`${date}:${scope}:${ip}:${ua}:${salt}`);
   const digest = await crypto.subtle.digest('SHA-256', payload);
   return Array.from(new Uint8Array(digest))
     .map((byte) => byte.toString(16).padStart(2, '0'))
@@ -101,13 +112,14 @@ export async function maybeRecordDailyActiveV2(
   db: D1Database,
   request: Request,
   ctx?: AnalyticsRequestContextV2,
+  hashSalt?: string,
 ): Promise<boolean> {
   const context = ctx || createAnalyticsRequestContextV2(request);
   if (context.isAutomated) return false;
   if (!isDailyActiveEligible(context)) return false;
 
   const scope = dailyActiveScope(context);
-  const hash = await computeDailyActiveHash(request, context.date, scope);
+  const hash = await computeDailyActiveHash(request, context.date, scope, hashSalt);
 
   let isNewActive = true;
   try {
@@ -139,6 +151,7 @@ async function recordAutomatedSecurityEvent(
   platform: AnalyticsPlatformV2,
   input: ResolveV2Input,
 ): Promise<void> {
+  const batchId = `v2_auto_${ctx.date.replace(/-/g, '')}`;
   const details = JSON.stringify({
     channel: ctx.channel,
     clientId: ctx.clientId,
@@ -146,6 +159,29 @@ async function recordAutomatedSecurityEvent(
     endpoint: input.endpoint || 'resolve',
     failureCode: input.failureCode || undefined,
   });
+
+  const existingRes = await db.prepare(`
+    SELECT id FROM quarantined_stats
+    WHERE incident_date = ?1
+      AND batch_id = ?2
+      AND reason = 'auto_quarantined_bot_ua'
+      AND source_table = 'analytics_v2_security'
+      AND platform = ?3
+      AND country = ?4
+      AND region = ?5
+      AND client_info = 'automated'
+    LIMIT 1
+  `).bind(ctx.date, batchId, platform, ctx.country, ctx.region).all<{ id: number }>();
+
+  const existing = existingRes?.results?.[0];
+  if (existing && typeof existing.id === 'number') {
+    await db.prepare(`
+      UPDATE quarantined_stats
+      SET count = count + 1, details_json = ?1
+      WHERE id = ?2
+    `).bind(details, existing.id).run();
+    return;
+  }
 
   await db.prepare(`
     INSERT INTO quarantined_stats (
@@ -155,7 +191,7 @@ async function recordAutomatedSecurityEvent(
       ?3, 'resolve_request', ?4, ?5, 'UNKNOWN', 'automated', 1, ?6)
   `).bind(
     ctx.date,
-    `v2_auto_${ctx.date.replace(/-/g, '')}`,
+    batchId,
     platform,
     ctx.country,
     ctx.region,
@@ -363,7 +399,7 @@ export async function recordResolveV2(
 
     const statements = buildResolveStatementsV2(db, ctx, input);
     await db.batch(statements);
-    await maybeRecordDailyActiveV2(db, input.request, ctx);
+    await maybeRecordDailyActiveV2(db, input.request, ctx, input.hashSalt);
   } catch (err: unknown) {
     console.error('Failed to record Analytics V2 resolve event:', err);
   }
@@ -381,7 +417,7 @@ export async function recordProductEventV2(
 
     const statements = buildProductEventStatementsV2(db, ctx, input);
     await db.batch(statements);
-    await maybeRecordDailyActiveV2(db, input.request, ctx);
+    await maybeRecordDailyActiveV2(db, input.request, ctx, input.hashSalt);
   } catch (err: unknown) {
     console.error('Failed to record Analytics V2 product event:', err);
   }
@@ -391,6 +427,7 @@ export async function recordBatchEventsV2(
   db: D1Database | undefined,
   request: Request,
   events: SingleEventPayload[],
+  hashSalt?: string,
 ): Promise<void> {
   if (!db || !events.length) return;
 
@@ -407,12 +444,20 @@ export async function recordBatchEventsV2(
         continue;
       }
       if (ev.type === 'resolve') {
+        const normalizedFailureCode =
+          ev.outcome === 'failure' && ev.failureCode
+            ? classifyResolveFailureCode(ev.failureCode)
+            : undefined;
+        const normalizedFailureClass = normalizedFailureCode
+          ? classifyResolveFailureClass(normalizedFailureCode)
+          : undefined;
         allStatements.push(...buildResolveStatementsV2(db, ctx, {
           platform: ev.platform,
           outcome: ev.outcome,
           trackCount: ev.trackCount,
           latencyMs: ev.latencyMs,
-          failureCode: ev.failureCode,
+          failureCode: normalizedFailureCode,
+          failureClass: normalizedFailureClass,
           endpoint: 'resolve',
         }));
       } else if (ev.type === 'export') {
@@ -447,7 +492,7 @@ export async function recordBatchEventsV2(
     // Derived daily-active coverage (DAU plan §5.6): any eligible plugin / CLI
     // telemetry marks the client as active for today, covering old client
     // versions without a heartbeat.
-    await maybeRecordDailyActiveV2(db, request, ctx);
+    await maybeRecordDailyActiveV2(db, request, ctx, hashSalt);
   } catch (err: unknown) {
     console.error('Failed to record Analytics V2 batch events:', err);
   }
@@ -456,11 +501,12 @@ export async function recordBatchEventsV2(
 export async function recordActiveEventV2(
   db: D1Database | undefined,
   request: Request,
+  hashSalt?: string,
 ): Promise<void> {
   if (!db) return;
   try {
     const ctx = createAnalyticsRequestContextV2(request);
-    await maybeRecordDailyActiveV2(db, request, ctx);
+    await maybeRecordDailyActiveV2(db, request, ctx, hashSalt);
   } catch (err: unknown) {
     console.error('Failed to record Analytics V2 active event:', err);
   }
@@ -485,6 +531,7 @@ export async function recordVisitEventV2(
   db: D1Database | undefined,
   request: Request,
   referrerSource: string = 'direct',
+  hashSalt?: string,
 ): Promise<void> {
   if (!db) return;
 
@@ -492,7 +539,7 @@ export async function recordVisitEventV2(
     const ctx = createAnalyticsRequestContextV2(request);
     if (ctx.isAutomated) return;
 
-    const hash = await computeDailyVisitorHash(request, ctx.date);
+    const hash = await computeDailyVisitorHash(request, ctx.date, hashSalt);
     let isNewVisitor = true;
     try {
       const result = await db.prepare(`
@@ -506,15 +553,20 @@ export async function recordVisitEventV2(
       isNewVisitor = true;
     }
 
-    await recordProductEventV2(db, {
-      request,
+    const statements = buildProductEventStatementsV2(db, ctx, {
       type: 'visit',
       referrerSource,
     });
-    await recordDailyUniqueV2(db, request, isNewVisitor);
+    if (isNewVisitor) {
+      statements.push(...coreUpsert(db, ctx, 'none', 'visitor_unique', 1));
+    }
+    await db.batch(statements);
+    await maybeRecordDailyActiveV2(db, request, ctx, hashSalt);
 
-    const cutoff = new Date(Date.now() - 7 * 86400 * 1000).toISOString().slice(0, 10);
-    await db.prepare('DELETE FROM daily_visitor_hashes WHERE date < ?1').bind(cutoff).run();
+    if (isNewVisitor && Math.random() < 0.05) {
+      const cutoff = new Date(Date.now() - 7 * 86400 * 1000).toISOString().slice(0, 10);
+      await db.prepare('DELETE FROM daily_visitor_hashes WHERE date < ?1').bind(cutoff).run();
+    }
   } catch (err: unknown) {
     console.error('Failed to record Analytics V2 visit event:', err);
   }
@@ -525,12 +577,14 @@ export async function recordRateLimitEventV2(
   request: Request,
   endpoint: string,
   platform?: string,
+  hashSalt?: string,
 ): Promise<void> {
   await recordProductEventV2(db, {
     request,
     type: 'rate_limited',
     endpoint,
     platform,
+    hashSalt,
   });
 }
 

@@ -1,14 +1,21 @@
 import { Hono } from 'hono';
 import { type ApiResponse, type UserPlaylistsData, ProviderError } from '../models/playlist';
 import { checkDualTrackRateLimit, checkRateLimit } from '../security/rate-limit';
-import { recordRateLimitEventV2 } from '../analytics/v2-recorder';
+import { recordRateLimitEventV2, recordResolveV2 } from '../analytics/v2-recorder';
+import {
+  classifyAnalyticsPlatform,
+  classifyInputType,
+  classifyResolveFailureClass,
+  classifyResolveFailureCode,
+  classifyResolveRequestedPlatform,
+} from '../analytics/dimensions';
 import { fetchUserPlaylistsService } from '../services/user-service';
 import { buildResponseMetadata } from '../analytics/context';
 import { PLAYLISTOUT_VERSION } from '../version';
 import { getStandardResponseHeaders, methodNotAllowed } from '../utils/response';
 import { getClientIp, extractClientAuth } from '../security/client-auth';
 import { generateBatchTicket } from '../security/batch-ticket';
-import type { Env } from '../env';
+import { getAnalyticsHashSalt, getBatchTicketSecret, getSessionSigningSecret, type Env } from '../env';
 
 export const userRoutes = new Hono<{ Bindings: Env }>();
 
@@ -31,11 +38,14 @@ const handleUserPlaylists = async (c: any) => {
   }
 
   // Rate limit check: dual-track rate limit (Web front: 30 req/min, Direct API: 6 req/min)
-  const rateCheck = await checkDualTrackRateLimit(request, clientIp, 'user_playlists', env.INSIGHTS_ADMIN_TOKEN || '');
+  const sessionSecret = getSessionSigningSecret(env);
+  const batchSecret = getBatchTicketSecret(env);
+  const hashSalt = getAnalyticsHashSalt(env);
+  const rateCheck = await checkDualTrackRateLimit(request, clientIp, 'user_playlists', sessionSecret);
   if (!rateCheck.allowed) {
     const userPlatformParam = url.searchParams.get('platform') || 'all';
     if (ctx && typeof ctx.waitUntil === 'function') {
-      ctx.waitUntil(recordRateLimitEventV2(env.DB, request, 'user_playlists', userPlatformParam));
+      ctx.waitUntil(recordRateLimitEventV2(env.DB, request, 'user_playlists', userPlatformParam, hashSalt));
     }
 
     return new Response(
@@ -82,6 +92,8 @@ const handleUserPlaylists = async (c: any) => {
 
   const platformParam = url.searchParams.get('platform');
   const auth = extractClientAuth(request);
+  const isSampleRequest = request.headers.get('x-sample-request') === '1';
+  const startTime = Date.now();
 
   try {
     const { userData } = await fetchUserPlaylistsService({
@@ -89,6 +101,22 @@ const handleUserPlaylists = async (c: any) => {
       platformParam,
       auth,
     });
+
+    if (!isSampleRequest && ctx && typeof ctx.waitUntil === 'function') {
+      ctx.waitUntil(
+        recordResolveV2(env.DB, {
+          request,
+          platform: userData.platform,
+          outcome: 'success_user',
+          latencyMs: Date.now() - startTime,
+          inputType: classifyInputType(rawUserInputParam),
+          requestedType: 'user',
+          requestedPlatform: classifyResolveRequestedPlatform(platformParam),
+          endpoint: 'user',
+          hashSalt,
+        }),
+      );
+    }
 
     const playlistIds = (userData.playlists || [])
       .map((p) => p.id)
@@ -105,7 +133,7 @@ const handleUserPlaylists = async (c: any) => {
           clientIp,
           platform: userData.platform,
           playlistIds,
-          secret: env.INSIGHTS_ADMIN_TOKEN || '',
+          secret: batchSecret,
         });
       } else {
         batchCooldownSeconds = issueCheck.resetSeconds;
@@ -141,6 +169,30 @@ const handleUserPlaylists = async (c: any) => {
       },
     });
   } catch (err: unknown) {
+    if (!isSampleRequest && ctx && typeof ctx.waitUntil === 'function') {
+      const rawCode = err instanceof ProviderError ? err.code : 'INTERNAL_ERROR';
+      const failureCode = classifyResolveFailureCode(rawCode);
+      const failureClass = classifyResolveFailureClass(failureCode);
+      const failurePlatform = classifyAnalyticsPlatform(
+        err instanceof ProviderError && err.telemetry?.platform ? err.telemetry.platform : platformParam,
+      );
+      ctx.waitUntil(
+        recordResolveV2(env.DB, {
+          request,
+          platform: failurePlatform,
+          outcome: 'failure',
+          latencyMs: Date.now() - startTime,
+          inputType: classifyInputType(rawUserInputParam),
+          requestedType: 'user',
+          requestedPlatform: classifyResolveRequestedPlatform(platformParam),
+          failureCode,
+          failureClass,
+          failureStage: 'user_resolution',
+          endpoint: 'user',
+          hashSalt,
+        }),
+      );
+    }
     if (err instanceof ProviderError) {
       const errorResponse: ApiResponse<never> = {
         success: false,

@@ -61,7 +61,8 @@ export function classifyInputType(input: string): InputType {
     /music\.douyin\.com/i.test(trimmed) ||
     /kuwo\.cn/i.test(trimmed) ||
     /migu\.cn/i.test(trimmed) ||
-    /https:\/\/(?:open\.spotify\.com|music\.apple\.com)\//i.test(trimmed)
+    /https:\/\/(?:open\.spotify\.com|music\.apple\.com|music\.youtube\.com)\//i.test(trimmed) ||
+    /https:\/\/(?:www\.)?youtube\.com\/playlist/i.test(trimmed)
   ) {
     return 'web_url';
   }

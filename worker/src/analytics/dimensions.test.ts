@@ -26,6 +26,8 @@ describe('Analytics Dimension Classifiers', () => {
       expect(classifyInputType('https://y.qq.com/n/ryqq_v2/playlist/9044196528')).toBe('web_url');
       expect(classifyInputType('y.qq.com/n/ryqq/playlist/12345')).toBe('web_url');
       expect(classifyInputType('https://music.migu.cn/v5/#/playlist/236858196')).toBe('web_url');
+      expect(classifyInputType('https://music.youtube.com/playlist?list=PL123456')).toBe('web_url');
+      expect(classifyInputType('https://www.youtube.com/playlist?list=PL123456')).toBe('web_url');
     });
 
     it('classifies mobile share links', () => {

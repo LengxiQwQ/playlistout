@@ -8,7 +8,7 @@ import { buildResponseMetadata } from '../analytics/context';
 import { PLAYLISTOUT_VERSION } from '../version';
 import { getStandardResponseHeaders, methodNotAllowed } from '../utils/response';
 import { getClientIp, extractClientAuth } from '../security/client-auth';
-import type { Env } from '../env';
+import { getAnalyticsHashSalt, getBatchTicketSecret, getSessionSigningSecret, type Env } from '../env';
 
 export const playlistRoutes = new Hono<{ Bindings: Env }>();
 
@@ -51,6 +51,9 @@ const handlePlaylist = async (c: any) => {
 
   // Rate limit check: Scoped Batch Ticket support with fallback to dual-track rate limit
   const batchTicketHeader = request.headers.get('x-playlistout-batch')?.trim();
+  const sessionSecret = getSessionSigningSecret(env);
+  const batchSecret = getBatchTicketSecret(env);
+  const hashSalt = getAnalyticsHashSalt(env);
   let rateCheck: RateLimitResult;
 
   if (batchTicketHeader) {
@@ -58,7 +61,7 @@ const handlePlaylist = async (c: any) => {
       batchTicketHeader,
       clientIp,
       rawPlaylistParam,
-      env.INSIGHTS_ADMIN_TOKEN || '',
+      batchSecret,
     );
 
     if (ticketResult.valid && ticketResult.claims) {
@@ -74,17 +77,17 @@ const handlePlaylist = async (c: any) => {
       );
     } else {
       // Invalid/expired ticket or target playlist not in ticket -> fallback to standard dual-track rate limiter
-      rateCheck = await checkDualTrackRateLimit(request, clientIp, 'playlist', env.INSIGHTS_ADMIN_TOKEN || '');
+      rateCheck = await checkDualTrackRateLimit(request, clientIp, 'playlist', sessionSecret);
     }
   } else {
-    rateCheck = await checkDualTrackRateLimit(request, clientIp, 'playlist', env.INSIGHTS_ADMIN_TOKEN || '');
+    rateCheck = await checkDualTrackRateLimit(request, clientIp, 'playlist', sessionSecret);
   }
 
   if (!rateCheck.allowed) {
     const rawPlatformParam = url.searchParams.get('platform') || 'all';
 
     if (ctx && typeof ctx.waitUntil === 'function') {
-      ctx.waitUntil(recordRateLimitEventV2(env.DB, request, 'playlist', rawPlatformParam));
+      ctx.waitUntil(recordRateLimitEventV2(env.DB, request, 'playlist', rawPlatformParam, hashSalt));
     }
 
     return new Response(
@@ -119,6 +122,7 @@ const handlePlaylist = async (c: any) => {
       request,
       db: env.DB,
       ctx,
+      hashSalt,
     });
 
     const meta = buildResponseMetadata(request, {

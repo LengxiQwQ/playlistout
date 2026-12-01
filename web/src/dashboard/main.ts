@@ -29,6 +29,33 @@ import { PAGE_FILTER_CAPABILITIES } from './types';
 const esc = (s: unknown): string =>
   String(s ?? '').replace(/[&<>"']/g, (m) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m] || m));
 
+export function safeHttpUrl(raw: unknown): string | null {
+  const trimmed = String(raw ?? '').trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      return parsed.toString();
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+function attachLogoFallback(root: HTMLElement): void {
+  root.querySelectorAll<HTMLImageElement>('img[data-fallback-src]').forEach((img) => {
+    if (img.dataset.fallbackBound === '1') return;
+    img.dataset.fallbackBound = '1';
+    img.addEventListener('error', () => {
+      const fallback = img.dataset.fallbackSrc;
+      if (fallback && img.getAttribute('src') !== fallback) {
+        img.setAttribute('src', fallback);
+      }
+    });
+  });
+}
+
 const fmt = (n: unknown): string => Number(n || 0).toLocaleString();
 const pct = (n: unknown): string => Number(n || 0).toFixed(1) + '%';
 const countNamed = (arr: CountItem[] | undefined, name: string): number => Number(arr?.find((x) => x.name === name)?.count || 0);
@@ -535,16 +562,37 @@ export function formatHumanLabel(val: string | null | undefined): string {
     client: '上游网络请求',
     normalize: '数据清洗归一',
     upstream: '上游服务限制',
+    input_validation: '参数输入校验',
+    routing: '路由识别分发',
+    short_link_resolution: '短链重定向解析',
+    playlist_resolution: '歌单详情解析',
+    user_resolution: '用户歌单解析',
+    disambiguation_probe: '跨平台消歧探测',
+    provider_fetch: '上游平台请求',
+    finalization: '结果收尾处理',
 
     // 失败错误代码 Failure Code
     UNSUPPORTED_URL: '不支持的链接格式',
+    unsupported_url: '不支持的链接格式',
+    unsupported_platform: '不支持的音乐平台',
     INCOMPLETE_PLAYLIST: '部分曲目需登录或受限',
+    incomplete_playlist: '部分曲目需登录或受限',
     PLAYLIST_NOT_FOUND: '歌单不存在或已删除',
+    playlist_not_found: '歌单不存在或已删除',
+    user_not_found: '用户主页或歌单不存在',
     INVALID_INPUT: '输入参数非法',
+    invalid_input: '输入参数非法',
     PARSE_ERROR: '上游协议解析异常',
+    parse_error: '上游协议解析异常',
+    upstream_error: '上游平台响应异常',
     UPSTREAM_TIMEOUT: '上游响应超时',
+    upstream_timeout: '上游响应超时',
     RATE_LIMITED: '触发访问频控',
+    rate_limited: '触发访问频控',
     FORBIDDEN: '上游访问被拒绝',
+    forbidden: '上游访问被拒绝',
+    ambiguous_input: '输入存在歧义需消歧',
+    internal_error: '服务端内部异常',
 
     // 导出文件格式 Export Format
     xlsx: 'Excel 表格 (.xlsx)',
@@ -970,12 +1018,13 @@ export class DashboardApp {
     this.container.innerHTML = `
       <div class="login-card-wrap">
         <div class="login-card" style="text-align:center">
-          <img src="/logo-64.png" class="login-logo" alt="PlaylistOut" onerror="this.onerror=null;this.src='/favicon.svg'">
+          <img src="/logo-64.png" data-fallback-src="/favicon.svg" class="login-logo" alt="PlaylistOut">
           <div style="font-weight:700;font-size:15px;margin-bottom:8px">PlaylistOut Analytics</div>
           <div class="muted">${esc(msg)}</div>
         </div>
       </div>
     `;
+    attachLogoFallback(this.container);
   }
 
   private renderLogin(errorMsg = ''): void {
@@ -983,7 +1032,7 @@ export class DashboardApp {
       <div class="login-card-wrap">
         <div class="login-card">
           <div class="login-header">
-            <img src="/logo-64.png" class="login-logo" alt="PlaylistOut" onerror="this.onerror=null;this.src='/favicon.svg'">
+            <img src="/logo-64.png" data-fallback-src="/favicon.svg" class="login-logo" alt="PlaylistOut">
             <h2 class="login-title">PlaylistOut Maintainer</h2>
             <p class="login-subtitle">数据与审查控制台 · 身份认证</p>
           </div>
@@ -1009,6 +1058,7 @@ export class DashboardApp {
         </div>
       </div>
     `;
+    attachLogoFallback(this.container);
 
     const form = document.getElementById('loginForm') as HTMLFormElement;
     form.onsubmit = async (e) => {
@@ -1054,7 +1104,7 @@ export class DashboardApp {
         <div class="wrap">
           <div class="head">
             <a href="https://playlistout.lengxiqwq.com/" target="_blank" rel="noopener noreferrer" class="brand" title="访问 Playlist Out 官方主页 ↗">
-              <img src="/logo-64.png" width="32" height="32" class="logo-img" alt="Playlist Out" onerror="this.onerror=null;this.src='/favicon.svg'">
+              <img src="/logo-64.png" data-fallback-src="/favicon.svg" width="32" height="32" class="logo-img" alt="Playlist Out">
               <div class="brand-info">
                 <h1>Playlist Out</h1>
                 <span class="badge-tag">Analytics</span>
@@ -1852,6 +1902,7 @@ export class DashboardApp {
       </main>
     `;
 
+    attachLogoFallback(this.container);
     this.bindEvents();
     if (typeof window !== 'undefined' && window.location.hash) {
       const h = window.location.hash.replace(/^#/, '');
@@ -4856,8 +4907,8 @@ export class DashboardApp {
         { label: '待处理歌单', val: fmt(fbSlice.counts.pending), sub: '等待复现与核验', color: fbSlice.counts.pending > 0 ? 'var(--r)' : 'var(--g)' },
         { label: '累计报错人次', val: fmt(fbSlice.stats.totalReports), sub: '受影响用户上报总量', color: 'var(--t)' },
         { label: '独立失败链接', val: fmt(fbSlice.stats.uniqueUrls), sub: '去重歌单 URL 条数', color: 'var(--a)' },
-        { label: '最频发平台', val: esc(topPlatformStr), sub: '主要失败集中源', color: 'var(--p)' },
-        { label: '主要错误分类', val: esc(fbSlice.stats.topErrorCode), sub: '最频发报错原因', color: 'var(--w)' },
+        { label: '最频发平台', val: topPlatformStr, sub: '主要失败集中源', color: 'var(--a)' },
+        { label: '主要错误分类', val: fbSlice.stats.topErrorCode, sub: '最频发报错原因', color: 'var(--w)' },
       ];
       kpiEl.innerHTML = items
         .map(
@@ -4910,7 +4961,7 @@ export class DashboardApp {
         const geoParts: string[] = [];
         if (x.country && x.country !== 'UNKNOWN') geoParts.push(formatHumanLabel(x.country));
         if (x.region && x.region !== 'UNKNOWN') geoParts.push(formatHumanLabel(x.region));
-        if (x.city && x.city !== 'UNKNOWN') geoParts.push(esc(x.city));
+        if (x.city && x.city !== 'UNKNOWN') geoParts.push(String(x.city));
         const geoStr = geoParts.length ? geoParts.join(' · ') : '—';
 
         let actions = '';
@@ -4929,13 +4980,17 @@ export class DashboardApp {
         }
 
         const targetUrl = x.source_url || (x as { url?: string }).url || '';
+        const safeUrl = safeHttpUrl(targetUrl);
+        const urlCellHtml = safeUrl
+          ? `<a href="${esc(safeUrl)}" target="_blank" rel="noopener noreferrer" class="url-cell" title="${esc(targetUrl)}">${esc(targetUrl)}</a>`
+          : `<span class="url-cell" title="${esc(targetUrl)}">${esc(targetUrl)}</span>`;
         return `
           <tr>
             <td style="font-family:var(--mono)">#${esc(x.id)}</td>
             <td><span style="font-weight:600;color:${getBrandColor(x.platform || 'unknown')}">${esc(formatHumanLabel(x.platform || 'unknown'))}</span></td>
             <td>
               <div style="display:flex;align-items:center;gap:6px">
-                <a href="${esc(targetUrl)}" target="_blank" rel="noopener noreferrer" class="url-cell" title="${esc(targetUrl)}">${esc(targetUrl)}</a>
+                ${urlCellHtml}
                 <button class="btn-sm cp-btn" data-url="${esc(targetUrl)}" style="font-size:10px;padding:1px 5px">复制</button>
               </div>
             </td>
@@ -4956,6 +5011,15 @@ export class DashboardApp {
         const id = Number((btn as HTMLElement).dataset.id);
         const status = (btn as HTMLElement).dataset.status || 'pending';
         if (!this.token) return;
+
+        const statusLabel = status === 'resolved' ? '已修复' : status === 'ignored' ? '已忽略' : '待处理';
+        if (
+          typeof window !== 'undefined' &&
+          typeof window.confirm === 'function' &&
+          !window.confirm(`确认将反馈 #${id} 的状态修改为「${statusLabel}」吗？`)
+        ) {
+          return;
+        }
 
         (btn as HTMLButtonElement).disabled = true;
         const origText = btn.textContent;
@@ -5062,15 +5126,16 @@ export class DashboardApp {
         const geoParts: string[] = [];
         if (row.country && row.country !== 'UNKNOWN') geoParts.push(formatHumanLabel(row.country));
         if (row.region && row.region !== 'UNKNOWN') geoParts.push(formatHumanLabel(row.region));
-        if (row.city && row.city !== 'UNKNOWN') geoParts.push(esc(row.city));
+        if (row.city && row.city !== 'UNKNOWN') geoParts.push(String(row.city));
         const geoStr = geoParts.length ? geoParts.join(' · ') : '—';
+        const clientSummary = row.client_info || row.user_agent || '—';
 
         return `
           <tr>
             <td style="font-family:var(--mono);font-size:11px">${esc(row.incident_date)}</td>
             <td><span class="badge" style="background:color-mix(in srgb,var(--r) 15%,var(--p));color:var(--r)">${esc(row.reason)}</span></td>
             <td style="font-size:11px;color:var(--m)">${esc(geoStr)}</td>
-            <td style="font-family:var(--mono);font-size:11px;max-width:140px;overflow:hidden;text-overflow:ellipsis" title="${esc(row.user_agent || '')}">${esc(row.user_agent || '—')}</td>
+            <td style="font-family:var(--mono);font-size:11px;max-width:140px;overflow:hidden;text-overflow:ellipsis" title="${esc(clientSummary)}">${esc(clientSummary)}</td>
             <td><span style="font-weight:600;color:${getBrandColor(row.platform || '')}">${esc(row.platform || row.endpoint || '—')}</span></td>
             <td style="text-align:center;font-weight:700;font-family:var(--mono)">${fmt(row.count)}</td>
             <td style="text-align:right">
@@ -5097,7 +5162,7 @@ export class DashboardApp {
     const content = document.getElementById('forensicContent');
     if (!modal || !content) return;
 
-    let details = row.forensic_details;
+    let details = row.details_json || row.forensic_details;
     if (details) {
       try {
         const parsed = JSON.parse(details);

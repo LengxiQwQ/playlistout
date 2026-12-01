@@ -10,7 +10,11 @@ import { type Playlist, ProviderError } from '../models/playlist';
 import { providerRegistry, type MusicProvider, type SupportedPlatform } from '../providers';
 import { extractCleanUrlOrInput } from '../utils/clean-url';
 import { recordResolveV2 } from '../analytics/v2-recorder';
-import { classifyInputType, classifyErrorCategory } from '../analytics/dimensions';
+import {
+  classifyInputType,
+  classifyResolveFailureCode,
+  classifyResolveFailureClass,
+} from '../analytics/dimensions';
 import { defaultPlaylistPipeline } from '../pipeline';
 
 export interface PlaylistServiceOptions {
@@ -25,6 +29,7 @@ export interface PlaylistServiceOptions {
   db?: D1Database;
   ctx?: ExecutionContext;
   skipAnalytics?: boolean;
+  hashSalt?: string;
 }
 
 export interface PlaylistServiceResult {
@@ -164,6 +169,7 @@ export async function parsePlaylistService(
           requestedPlatform: platformParam || 'auto',
           providerFailurePath: providerPath,
           endpoint: 'playlist',
+          hashSalt: options.hashSalt,
         }),
       );
     }
@@ -171,8 +177,9 @@ export async function parsePlaylistService(
     return { playlist, platform: actualPlatform };
   } catch (err: unknown) {
     const latencyMs = Date.now() - startTime;
-    const errorCode = err instanceof ProviderError ? err.code : 'INTERNAL_ERROR';
-    const errorCategory = classifyErrorCategory(errorCode);
+    const rawErrorCode = err instanceof ProviderError ? err.code : 'INTERNAL_ERROR';
+    const failureCode = classifyResolveFailureCode(rawErrorCode);
+    const failureClass = classifyResolveFailureClass(failureCode);
 
     // Best-effort anonymous statistics recording (failure)
     if (!shouldSkipAnalytics && ctx && typeof ctx.waitUntil === 'function' && request) {
@@ -185,10 +192,11 @@ export async function parsePlaylistService(
           inputType,
           requestedType: 'playlist',
           requestedPlatform: platformParam || 'auto',
-          failureCode: errorCode,
-          failureClass: errorCategory,
+          failureCode,
+          failureClass,
           failureStage: 'playlist_resolution',
           endpoint: 'playlist',
+          hashSalt: options.hashSalt,
         }),
       );
     }

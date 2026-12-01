@@ -1,5 +1,6 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, beforeEach } from 'vitest';
 import { handleInternalQuarantine } from './quarantine';
+import { resetRateLimits } from '../security/rate-limit';
 import type { Env } from '../index';
 
 async function mockCompare(a: string, b: string): Promise<boolean> {
@@ -8,6 +9,10 @@ async function mockCompare(a: string, b: string): Promise<boolean> {
 
 describe('handleInternalQuarantine', () => {
   const adminToken = 'secret-test-token-12345';
+
+  beforeEach(() => {
+    resetRateLimits();
+  });
 
   it('returns 503 if INSIGHTS_ADMIN_TOKEN is missing in env', async () => {
     const req = new Request('https://api.playlistout.com/api/internal/quarantine', {
@@ -185,5 +190,32 @@ describe('handleInternalQuarantine', () => {
     const env: Env = { DASHBOARD_PASSWORD: customPassword };
     const res = await handleInternalQuarantine(req, env, {}, mockCompare);
     expect(res.status).toBe(200);
+  });
+
+  it('locks out an IP with 429 and Retry-After after 10 failed auth attempts', async () => {
+    const env: Env = { INSIGHTS_ADMIN_TOKEN: adminToken };
+    const attackerIp = '198.51.100.250';
+
+    for (let i = 0; i < 10; i++) {
+      const badReq = new Request('https://api.playlistout.com/api/internal/quarantine', {
+        headers: {
+          'cf-connecting-ip': attackerIp,
+          Authorization: 'Bearer wrong-token',
+        },
+      });
+      const badRes = await handleInternalQuarantine(badReq, env, {}, mockCompare);
+      expect(badRes.status).toBe(401);
+    }
+
+    // Even a valid token from the locked-out IP is rejected with 429 during cooldown
+    const lockedReq = new Request('https://api.playlistout.com/api/internal/quarantine', {
+      headers: {
+        'cf-connecting-ip': attackerIp,
+        Authorization: `Bearer ${adminToken}`,
+      },
+    });
+    const lockedRes = await handleInternalQuarantine(lockedReq, env, {}, mockCompare);
+    expect(lockedRes.status).toBe(429);
+    expect(Number(lockedRes.headers.get('Retry-After'))).toBeGreaterThan(0);
   });
 });

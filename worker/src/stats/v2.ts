@@ -76,6 +76,12 @@ function dateDaysAgo(days: number): string {
   return d.toISOString().slice(0, 10);
 }
 
+function shiftUtcDate(dateStr: string, offsetDays: number): string {
+  const d = new Date(`${dateStr}T00:00:00.000Z`);
+  d.setUTCDate(d.getUTCDate() + offsetDays);
+  return d.toISOString().slice(0, 10);
+}
+
 function validDate(value: string | null): string | null {
   if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
   const parsed = new Date(`${value}T00:00:00.000Z`);
@@ -101,7 +107,7 @@ export function parseAnalyticsV2Filters(url: URL): AnalyticsV2Filters {
 
   if (from > to) [from, to] = [to, from];
   if (daysBetween(from, to) > 365) {
-    from = dateDaysAgo(365);
+    from = shiftUtcDate(to, -365);
   }
 
   const rawChannel = url.searchParams.get('channel')?.trim().toLowerCase();
@@ -223,6 +229,7 @@ export async function getAnalyticsV2Snapshot(
     };
   }
 
+  const hourlyWindowStart = dateDaysAgo(30);
   const [dailyCore, hourlyCore, breakdowns, geo, clientEnv] = await Promise.all([
     db.prepare(`
       SELECT date, channel, client_id, platform, metric, count
@@ -232,8 +239,9 @@ export async function getAnalyticsV2Snapshot(
     db.prepare(`
       SELECT date, hour, channel, client_id, platform, metric, count
       FROM analytics_v2_hourly_core
+      WHERE date >= ?1
       ORDER BY date ASC, hour ASC
-    `).all(),
+    `).bind(hourlyWindowStart).all(),
     db.prepare(`
       SELECT date, channel, client_id, platform, dimension, value, count
       FROM analytics_v2_breakdown
@@ -376,7 +384,7 @@ export async function getAnalyticsV2(
       db.prepare(`
         SELECT country AS name, SUM(count) AS count
         FROM analytics_v2_geo
-        WHERE ${geoWhere.sql} AND country != 'UNKNOWN'
+        WHERE ${geoWhere.sql} AND metric = 'resolve_request' AND country != 'UNKNOWN'
         GROUP BY country
         ORDER BY count DESC
         LIMIT 50
@@ -387,7 +395,7 @@ export async function getAnalyticsV2(
       db.prepare(`
         SELECT region AS name, SUM(count) AS count
         FROM analytics_v2_geo
-        WHERE ${geoWhere.sql} AND region != 'UNKNOWN'
+        WHERE ${geoWhere.sql} AND metric = 'resolve_request' AND region != 'UNKNOWN'
         GROUP BY region
         ORDER BY count DESC
         LIMIT 80

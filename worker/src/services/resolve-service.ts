@@ -30,6 +30,7 @@ import { submitFeedback } from './feedback-service';
 import { extractCleanUrlOrInput } from '../utils/clean-url';
 import { providerRegistry, type SupportedPlatform } from '../providers';
 import { recordResolveV2 } from '../analytics/v2-recorder';
+import { createAnalyticsRequestContextV2 } from '../analytics/context';
 import {
   classifyInputType,
   classifyResolveFailureCode,
@@ -62,6 +63,7 @@ export interface ResolveServiceOptions {
   request?: Request;
   db?: D1Database;
   ctx?: ExecutionContext;
+  hashSalt?: string;
 }
 
 export type SupportedType = 'auto' | 'playlist' | 'user';
@@ -159,6 +161,7 @@ function recordResolveSuccess(
   startTime: number,
   data: ResolveData,
   tracking: ResolveTracking,
+  hashSalt?: string,
 ): ResolveData {
   const latencyMs = Date.now() - startTime;
   const inputType = classifyInputType(rawInput);
@@ -191,6 +194,7 @@ function recordResolveSuccess(
         requestedPlatform: tracking.requestedPlatform,
         providerFailurePath: providerPath,
         endpoint: 'resolve',
+        hashSalt,
       }),
     );
   }
@@ -206,6 +210,7 @@ function recordResolveFailure(
   startTime: number,
   err: unknown,
   tracking: ResolveTracking,
+  hashSalt?: string,
 ): void {
   if (!db) return;
 
@@ -243,31 +248,40 @@ function recordResolveFailure(
         failureStage,
         providerFailurePath: providerFailurePath !== 'not_applicable' ? providerFailurePath : undefined,
         endpoint: 'resolve',
+        hashSalt,
       }),
     );
 
     // Auto-record diagnosable format/parsing failures into feedback registry for developer debugging & repair
+    const requestCtx = createAnalyticsRequestContextV2(request);
     const diagnosableErrorCodes = new Set([
       'INVALID_INPUT',
       'UNSUPPORTED_URL',
       'PARSE_ERROR',
       'INCOMPLETE_PLAYLIST',
     ]);
-    if (diagnosableErrorCodes.has(rawCode) && rawInput && rawInput.trim().length > 0) {
+    if (
+      !requestCtx.isAutomated &&
+      diagnosableErrorCodes.has(rawCode) &&
+      rawInput &&
+      rawInput.trim().length > 0
+    ) {
       const trimmed = rawInput.trim();
-      const sanitized = trimmed
-        .slice(0, 1024)
-        .replace(/(?:password|token|secret|access_token|cookie)=([^&]+)/gi, '$1=[REDACTED]');
+      if (!/^(?:javascript|data|vbscript):/i.test(trimmed)) {
+        const sanitized = trimmed
+          .slice(0, 1024)
+          .replace(/\b(password|token|secret|access_token|cookie|auth|apikey|api_key)=([^&\s]+)/gi, '$1=[REDACTED]');
 
-      runAsync(
-        submitFeedback(
-          db,
-          sanitized,
-          rawCode as any,
-          platform !== 'unknown' ? platform : undefined,
-          request,
-        ).catch(() => {}),
-      );
+        runAsync(
+          submitFeedback(
+            db,
+            sanitized,
+            rawCode as any,
+            platform !== 'unknown' ? platform : undefined,
+            request,
+          ).catch(() => {}),
+        );
+      }
     }
   }
 }
@@ -295,9 +309,9 @@ export async function resolveService(
 
   try {
     const data = await resolveServiceCore(options, tracking);
-    return recordResolveSuccess(request, db, ctx, q || '', startTime, data, tracking);
+    return recordResolveSuccess(request, db, ctx, q || '', startTime, data, tracking, options.hashSalt);
   } catch (err: unknown) {
-    recordResolveFailure(request, db, ctx, q || '', startTime, err, tracking);
+    recordResolveFailure(request, db, ctx, q || '', startTime, err, tracking, options.hashSalt);
     throw err;
   }
 }

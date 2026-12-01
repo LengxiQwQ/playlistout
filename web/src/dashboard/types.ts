@@ -74,15 +74,20 @@ export interface FeedbackRow {
 export interface QuarantineRow {
   id: number;
   incident_date: string;
+  batch_id?: string;
   reason: string;
+  source_table?: string;
+  metric_or_dimension?: string;
   ip_or_subnet?: string;
   country?: string;
   region?: string;
   city?: string;
+  client_info?: string;
   user_agent?: string;
   action_taken?: string;
   platform?: string;
   endpoint?: string;
+  details_json?: string;
   forensic_details?: string;
   count: number;
   created_at?: string;
@@ -293,6 +298,7 @@ export interface AnalyticsSlice {
   };
   overview: {
     resolve_request: number;
+    upstream_requests?: number;
     playlist_success: number;
     user_success: number;
     resolve_failure: number;

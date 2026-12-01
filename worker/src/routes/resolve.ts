@@ -7,7 +7,7 @@ import { buildResponseMetadata } from '../analytics/context';
 import { PLAYLISTOUT_VERSION } from '../version';
 import { getStandardResponseHeaders, methodNotAllowed } from '../utils/response';
 import { getClientIp, extractClientAuth } from '../security/client-auth';
-import type { Env } from '../env';
+import { getAnalyticsHashSalt, getSessionSigningSecret, type Env } from '../env';
 
 export const resolveRoutes = new Hono<{ Bindings: Env }>();
 
@@ -25,10 +25,11 @@ const handleResolve = async (c: any) => {
   const ctx: ExecutionContext = c.executionCtx;
 
   // Rate limit check: dual-track rate limit (Web front: 30 req/min, Direct API: 6 req/min)
-  const rateCheck = await checkDualTrackRateLimit(request, clientIp, 'resolve', env.INSIGHTS_ADMIN_TOKEN || '');
+  const rateCheck = await checkDualTrackRateLimit(request, clientIp, 'resolve', getSessionSigningSecret(env));
+  const hashSalt = getAnalyticsHashSalt(env);
   if (!rateCheck.allowed) {
     if (ctx && typeof ctx.waitUntil === 'function') {
-      ctx.waitUntil(recordRateLimitEventV2(env.DB, request, 'resolve'));
+      ctx.waitUntil(recordRateLimitEventV2(env.DB, request, 'resolve', undefined, hashSalt));
     }
     return new Response(
       JSON.stringify({
@@ -65,6 +66,7 @@ const handleResolve = async (c: any) => {
       request,
       db: env.DB,
       ctx,
+      hashSalt,
     });
 
     const meta = buildResponseMetadata(request, {

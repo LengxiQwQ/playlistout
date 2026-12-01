@@ -108,13 +108,25 @@ app.all('/api/feedback', (c) => {
 app.all('/api/internal/feedback', (c) => {
   const req = c.req.raw;
   const headers = getStandardResponseHeaders(req, '/api/internal/feedback');
-  return handleInternalFeedback(req, c.env, headers, constantTimeCompare);
+  let ctx: ExecutionContext | undefined;
+  try {
+    ctx = c.executionCtx as any as ExecutionContext;
+  } catch {
+    ctx = undefined;
+  }
+  return handleInternalFeedback(req, c.env, headers, constantTimeCompare, ctx);
 });
 
 app.all('/api/internal/quarantine', (c) => {
   const req = c.req.raw;
   const headers = getStandardResponseHeaders(req, '/api/internal/quarantine');
-  return handleInternalQuarantine(req, c.env, headers, constantTimeCompare);
+  let ctx: ExecutionContext | undefined;
+  try {
+    ctx = c.executionCtx as any as ExecutionContext;
+  } catch {
+    ctx = undefined;
+  }
+  return handleInternalQuarantine(req, c.env, headers, constantTimeCompare, ctx);
 });
 
 // 4. 404 for unrecognized paths

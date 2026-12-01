@@ -33,6 +33,7 @@ import { PAGE_FILTER_CAPABILITIES } from './types';
 
 export const CORE_METRICS = [
   'resolve_request',
+  'upstream_requests',
   'playlist_success',
   'user_success',
   'resolve_failure',
@@ -856,14 +857,15 @@ export function buildAnalyticsSlice(
     }
   }
 
-  // Backfill early BBPlayer test requests before version/host headers were introduced
+  // Backfill early BBPlayer test requests before version/host headers were introduced (pre-2026-10-15 only)
+  const BBPLAYER_BACKFILL_CUTOFF = '2026-10-15';
   const bbplayerReqTotal = filteredSource
-    .filter((r) => r.client_id === 'bbplayer' && r.metric === 'resolve_request')
+    .filter((r) => r.client_id === 'bbplayer' && r.metric === 'resolve_request' && String(r.date || '') < BBPLAYER_BACKFILL_CUTOFF)
     .reduce((acc, r) => acc + Number(r.count || 0), 0);
 
-  const bbplayerVerRecorded = Array.from(
-    breakdownTotals.get('bbplayer_version')?.values() || [],
-  ).reduce((acc, v) => acc + v, 0);
+  const bbplayerVerRecorded = breakdownRows
+    .filter((r) => matchesFilter(r, filters) && r.client_id === 'bbplayer' && r.dimension === 'client_version' && String(r.date || '') < BBPLAYER_BACKFILL_CUTOFF)
+    .reduce((acc, r) => acc + Number(r.count || 0), 0);
 
   if (bbplayerReqTotal > bbplayerVerRecorded) {
     const diff = bbplayerReqTotal - bbplayerVerRecorded;
@@ -874,9 +876,9 @@ export function buildAnalyticsSlice(
     breakdownTotals.get('client_version')!.set('2.7.0', (breakdownTotals.get('client_version')!.get('2.7.0') || 0) + diff);
   }
 
-  const bbplayerHostRecorded = Array.from(
-    breakdownTotals.get('bbplayer_host')?.values() || [],
-  ).reduce((acc, v) => acc + v, 0);
+  const bbplayerHostRecorded = breakdownRows
+    .filter((r) => matchesFilter(r, filters) && r.client_id === 'bbplayer' && r.dimension === 'host_platform' && String(r.date || '') < BBPLAYER_BACKFILL_CUTOFF)
+    .reduce((acc, r) => acc + Number(r.count || 0), 0);
 
   if (bbplayerReqTotal > bbplayerHostRecorded) {
     const diff = bbplayerReqTotal - bbplayerHostRecorded;
@@ -1788,6 +1790,13 @@ export function buildAnalyticsSlice(
     }
     const prevReq = prevRaw['resolve_request'] || 0;
     const prevSucc = Number(prevRaw['playlist_success'] || 0) + Number(prevRaw['user_success'] || 0);
+    const prevFbPending = fbRows.filter((r) => {
+      if (String(r.status || 'pending').toLowerCase() !== 'pending') return false;
+      const reportDate = String(
+        r.last_reported_at || r.first_reported_at || (r as { created_at?: string }).created_at || '',
+      ).slice(0, 10);
+      return Boolean(reportDate && reportDate >= prevFrom && reportDate <= prevTo);
+    }).length;
     previousOverview = {
       resolve_request: prevReq,
       playlist_success: prevRaw['playlist_success'] || 0,
@@ -1801,7 +1810,7 @@ export function buildAnalyticsSlice(
       rate_limited: prevRaw['rate_limited'] || 0,
       migration_handoff: prevRaw['migration_handoff'] || 0,
       success_rate: prevReq > 0 ? Math.round((prevSucc / prevReq) * 10000) / 100 : 0,
-      pending_feedback: fbPending,
+      pending_feedback: prevFbPending,
     };
 
     const prevWebFilters = {
@@ -1955,6 +1964,7 @@ export function buildAnalyticsSlice(
     },
     overview: {
       resolve_request: overviewRaw['resolve_request'] || 0,
+      upstream_requests: overviewRaw['upstream_requests'] || 0,
       playlist_success: overviewRaw['playlist_success'] || 0,
       user_success: overviewRaw['user_success'] || 0,
       resolve_failure: overviewRaw['resolve_failure'] || 0,

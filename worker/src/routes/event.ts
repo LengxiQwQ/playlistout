@@ -36,7 +36,12 @@ import {
   VALID_CLIPBOARD_MODES,
   MAX_TRACK_COUNT,
   REFERRER_SOURCES,
+  RESOLVE_FAILURE_CODES,
 } from '../analytics/types';
+import {
+  classifyResolveFailureClass,
+  classifyResolveFailureCode,
+} from '../analytics/dimensions';
 import {
   recordProductEventV2,
   recordVisitEventV2,
@@ -46,6 +51,7 @@ import {
   normalizeClipboardModeV2,
 } from '../analytics/v2-recorder';
 import { REGISTERED_CLIENT_ID_SET } from '../analytics/context';
+import { getAnalyticsHashSalt } from '../env';
 import { isEventOriginAllowed } from '../cors';
 import { getClientIp, checkDurableRateLimit } from '../security/rate-limit';
 
@@ -192,7 +198,17 @@ export function validateSingleEventPayload(body: unknown): ValidationResult {
           error: { code: 'INVALID_INPUT', message: 'Field "failureCode" must be a string with maximum length of 64.' },
         };
       }
-      failureCode = obj.failureCode.trim().toLowerCase();
+      const cleanFailureCode = obj.failureCode.trim().toLowerCase();
+      if (!(RESOLVE_FAILURE_CODES as readonly string[]).includes(cleanFailureCode)) {
+        return {
+          valid: false,
+          error: {
+            code: 'INVALID_INPUT',
+            message: `Invalid failureCode. Must be one of: ${RESOLVE_FAILURE_CODES.join(', ')}.`,
+          },
+        };
+      }
+      failureCode = cleanFailureCode;
     }
 
     return {
@@ -743,11 +759,45 @@ export async function handleEvent(
     );
   }
 
+  if (payload.type === 'batch' && !origin) {
+    const batchRateCheck = await checkDurableRateLimit(env.DB, clientIp, 20, 3600, 'event_batch', ctx);
+    if (!batchRateCheck.allowed) {
+      if (batchRateCheck.limiterFailed) {
+        return new Response(null, {
+          status: 204,
+          headers: {
+            'Cache-Control': 'no-cache, no-store, must-revalidate',
+            ...eventResponseHeaders,
+          },
+        });
+      }
+      return new Response(
+        JSON.stringify({
+          success: false,
+          error: {
+            code: 'RATE_LIMITED',
+            message: 'Too many batch telemetry requests. Please wait before trying again.',
+          },
+        } satisfies ApiResponse<never>),
+        {
+          status: 429,
+          headers: {
+            'Content-Type': 'application/json',
+            'Retry-After': String(batchRateCheck.resetSeconds),
+            ...eventResponseHeaders,
+          },
+        },
+      );
+    }
+  }
+
+  const hashSalt = getAnalyticsHashSalt(env);
+
   // 8. Record event asynchronously (best-effort via waitUntil)
   if (ctx && typeof ctx.waitUntil === 'function') {
     if (payload.type === 'batch') {
       ctx.waitUntil(
-        recordBatchEventsV2(env.DB, request, payload.events),
+        recordBatchEventsV2(env.DB, request, payload.events, hashSalt),
       );
     } else if (payload.type === 'export') {
       ctx.waitUntil(
@@ -757,6 +807,7 @@ export async function handleEvent(
           platform: payload.platform,
           format: payload.format,
           trackCount: payload.trackCount,
+          hashSalt,
         }),
       );
     } else if (payload.type === 'clipboard') {
@@ -767,6 +818,7 @@ export async function handleEvent(
           platform: payload.platform,
           format: normalizeClipboardModeV2(payload.format),
           trackCount: payload.trackCount,
+          hashSalt,
         }),
       );
     } else if (payload.type === 'visit') {
@@ -775,9 +827,17 @@ export async function handleEvent(
           env.DB,
           request,
           payload.referrerSource,
+          hashSalt,
         ),
       );
     } else if (payload.type === 'resolve') {
+      const normalizedFailureCode =
+        payload.outcome === 'failure' && payload.failureCode
+          ? classifyResolveFailureCode(payload.failureCode)
+          : undefined;
+      const failureClass = normalizedFailureCode
+        ? classifyResolveFailureClass(normalizedFailureCode)
+        : undefined;
       ctx.waitUntil(
         recordResolveV2(env.DB, {
           request,
@@ -785,13 +845,15 @@ export async function handleEvent(
           outcome: payload.outcome,
           trackCount: payload.trackCount,
           latencyMs: payload.latencyMs,
-          failureCode: payload.failureCode,
+          failureCode: normalizedFailureCode,
+          failureClass,
           endpoint: 'resolve',
+          hashSalt,
         }),
       );
     } else if (payload.type === 'active') {
       ctx.waitUntil(
-        recordActiveEventV2(env.DB, request),
+        recordActiveEventV2(env.DB, request, hashSalt),
       );
     }
   }

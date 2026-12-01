@@ -25,6 +25,7 @@ import {
 } from '../services/feedback-service';
 import { isEventOriginAllowed } from '../cors';
 import { getClientIp, checkDurableRateLimit } from '../security/rate-limit';
+import { authenticateMaintainerRequest } from '../auth';
 
 const MAX_FEEDBACK_BODY = 2048;
 
@@ -149,6 +150,14 @@ export async function handleFeedback(
     );
   }
 
+  if (/^(?:javascript|data|vbscript):/i.test(obj.url.trim())) {
+    return jsonResponse(
+      { success: false, error: { code: 'INVALID_INPUT', message: 'Unsafe URL scheme is not allowed.' } },
+      400,
+      feedbackHeaders,
+    );
+  }
+
   if (typeof obj.errorCode !== 'string') {
     return jsonResponse(
       { success: false, error: { code: 'INVALID_INPUT', message: 'Field "errorCode" is required and must be a string.' } },
@@ -217,6 +226,7 @@ export async function handleInternalFeedback(
   env: Env,
   responseHeaders: Record<string, string>,
   constantTimeCompare: (a: string, b: string) => Promise<boolean>,
+  ctx?: ExecutionContext,
 ): Promise<Response> {
   const noAuthHeaders = {
     'Content-Type': 'application/json',
@@ -225,42 +235,13 @@ export async function handleInternalFeedback(
     ...responseHeaders,
   };
 
-  // 1. Maintainer token authentication
-  const configuredSecrets = [env.DASHBOARD_PASSWORD?.trim(), env.INSIGHTS_ADMIN_TOKEN?.trim()].filter(
-    (s): s is string => Boolean(s),
-  );
-  if (configuredSecrets.length === 0) {
-    return jsonResponse(
-      { success: false, error: { code: 'SERVICE_UNAVAILABLE', message: 'Maintainer authentication secret is not configured.' } },
-      503,
-      noAuthHeaders,
-    );
-  }
-
-  const rawAuth = request.headers.get('authorization') || '';
-  const bearerMatch = rawAuth.match(/^Bearer\s+(.+)$/i);
-  const providedToken = bearerMatch ? bearerMatch[1].trim() : '';
-  if (!providedToken) {
-    return jsonResponse(
-      { success: false, error: { code: 'UNAUTHORIZED', message: 'Missing Authorization Bearer token.' } },
-      401,
-      noAuthHeaders,
-    );
-  }
-
-  let isValid = false;
-  for (const secret of configuredSecrets) {
-    if (await constantTimeCompare(providedToken, secret)) {
-      isValid = true;
-      break;
-    }
-  }
-  if (!isValid) {
-    return jsonResponse(
-      { success: false, error: { code: 'UNAUTHORIZED', message: 'Invalid maintainer authorization token.' } },
-      401,
-      noAuthHeaders,
-    );
+  // 1. Maintainer token authentication with brute-force lockout
+  const authError = await authenticateMaintainerRequest(request, env, responseHeaders, {
+    ctx,
+    compareFn: constantTimeCompare,
+  });
+  if (authError) {
+    return authError;
   }
 
   const url = new URL(request.url);

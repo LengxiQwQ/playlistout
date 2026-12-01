@@ -128,16 +128,19 @@ export function getCorsHeaders(request: Request, pathname?: string): Record<stri
     return headers;
   }
 
-  // Internal feedback & quarantine endpoints: token-protected, used by local dashboard (file:// origin = "null")
+  // Internal feedback & quarantine endpoints: token-protected and origin-restricted to trusted domains
   if (path === '/api/internal/feedback' || path === '/api/internal/quarantine') {
     const origin = request.headers.get('Origin');
-    return {
+    const headers: Record<string, string> = {
       Vary: 'Origin',
-      'Access-Control-Allow-Origin': origin || '*',
-      'Access-Control-Allow-Methods': 'GET, PUT, OPTIONS',
-      'Access-Control-Allow-Headers': 'Content-Type, Accept, Authorization',
-      'Access-Control-Max-Age': '86400',
     };
+    if (origin && isMaintainerOriginAllowed(origin)) {
+      headers['Access-Control-Allow-Origin'] = origin;
+      headers['Access-Control-Allow-Methods'] = path === '/api/internal/feedback' ? 'GET, PUT, OPTIONS' : 'GET, OPTIONS';
+      headers['Access-Control-Allow-Headers'] = 'Content-Type, Accept, Authorization';
+      headers['Access-Control-Max-Age'] = '86400';
+    }
+    return headers;
   }
 
   if (path === '/api/event' || path === '/api/feedback') {
@@ -202,11 +205,18 @@ export function handleOptions(request: Request, pathname?: string): Response {
     });
   }
 
-  // Internal feedback & quarantine endpoints: allow preflight (token-protected, local dashboard use)
+  // Internal feedback & quarantine endpoints: allow preflight only from trusted maintainer origins
   if (path === '/api/internal/feedback' || path === '/api/internal/quarantine') {
+    const origin = request.headers.get('Origin');
+    if (origin && isMaintainerOriginAllowed(origin)) {
+      return new Response(null, {
+        status: 204,
+        headers: getCorsHeaders(request, path),
+      });
+    }
     return new Response(null, {
-      status: 204,
-      headers: getCorsHeaders(request, path),
+      status: 403,
+      headers: { Vary: 'Origin' },
     });
   }
 

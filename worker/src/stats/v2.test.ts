@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { getAnalyticsV2, getAnalyticsV2Snapshot, type AnalyticsV2Filters } from './v2';
+import { getAnalyticsV2, getAnalyticsV2Snapshot, parseAnalyticsV2Filters, type AnalyticsV2Filters } from './v2';
 
 function createDb(seenSql: string[] = []): D1Database {
   return {
@@ -111,6 +111,29 @@ describe('Analytics V2 maintainer timeseries', () => {
     );
     expect(breakdownQueries).toHaveLength(1);
     expect(breakdownQueries[0]).toContain('GROUP BY dimension, value');
+  });
+
+  it('filters geo country and region queries strictly to resolve_request metric', async () => {
+    const seenSql: string[] = [];
+    await getAnalyticsV2(createDb(seenSql), singleDay);
+    const geoQueries = seenSql.filter(
+      (sql) =>
+        sql.includes('FROM analytics_v2_geo') &&
+        (sql.includes('GROUP BY country') || sql.includes('GROUP BY region')),
+    );
+    expect(geoQueries).toHaveLength(2);
+    for (const sql of geoQueries) {
+      expect(sql).toContain("metric = 'resolve_request'");
+    }
+  });
+
+  it('clamps >365-day historical ranges relative to to instead of inventing from > to', () => {
+    const filters = parseAnalyticsV2Filters(
+      new URL('https://playlistout-api.lengxiqwq.com/api/internal/analytics/v2?from=2023-01-01&to=2025-06-01'),
+    );
+    expect(filters.to).toBe('2025-06-01');
+    expect(filters.from <= filters.to).toBe(true);
+    expect(filters.from).toBe('2024-06-01');
   });
 
 });

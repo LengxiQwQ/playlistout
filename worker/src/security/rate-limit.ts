@@ -415,6 +415,79 @@ export async function checkDurableRateLimit(
 }
 
 /**
+ * Checks whether a client IP is currently locked out from maintainer auth due to
+ * repeated failed attempts (in-memory fast check + D1 cross-isolate check).
+ */
+export async function isMaintainerAuthLockedOut(
+  db: D1Database | undefined,
+  clientIp: string,
+  maxFailures: number = 10,
+  windowSeconds: number = 900,
+): Promise<{ locked: boolean; resetSeconds: number }> {
+  cleanupStaleEntries();
+
+  const now = Date.now();
+  const ip = clientIp || 'unknown';
+  const memKey = `internal_auth_fail:${ip}`;
+  const memRecord = ipStore.get(memKey);
+  if (memRecord && now < memRecord.resetTime && memRecord.count >= maxFailures) {
+    return {
+      locked: true,
+      resetSeconds: Math.max(1, Math.ceil((memRecord.resetTime - now) / 1000)),
+    };
+  }
+
+  if (!db) {
+    return { locked: false, resetSeconds: 0 };
+  }
+
+  try {
+    const nowSec = Math.floor(now / 1000);
+    const windowBucket = Math.floor(nowSec / windowSeconds);
+    const key = await hashRateLimitKey('internal_auth_fail', windowBucket, ip);
+    const stmt = db.prepare(`SELECT count, reset_at FROM security_rate_limits WHERE key = ?1`).bind(key);
+    const row =
+      typeof (stmt as any).first === 'function'
+        ? await stmt.first<{ count?: number; reset_at?: number }>()
+        : (await stmt.all<{ count?: number; reset_at?: number }>())?.results?.[0];
+
+    if (
+      row &&
+      typeof row.count === 'number' &&
+      typeof row.reset_at === 'number' &&
+      row.count >= maxFailures &&
+      row.reset_at > nowSec
+    ) {
+      ipStore.set(memKey, {
+        count: row.count,
+        resetTime: row.reset_at * 1000,
+      });
+      return {
+        locked: true,
+        resetSeconds: Math.max(1, row.reset_at - nowSec),
+      };
+    }
+  } catch {
+    // Fail-open on read error so transient D1 issues do not falsely lock out maintainers
+  }
+
+  return { locked: false, resetSeconds: 0 };
+}
+
+/**
+ * Records a failed maintainer authentication attempt against the durable rate-limit bucket.
+ */
+export async function recordMaintainerAuthFailure(
+  db: D1Database | undefined,
+  clientIp: string,
+  ctx?: ExecutionContext,
+  maxFailures: number = 10,
+  windowSeconds: number = 900,
+): Promise<RateLimitResult> {
+  return checkDurableRateLimit(db, clientIp, maxFailures, windowSeconds, 'internal_auth_fail', ctx);
+}
+
+/**
  * Helper to reset rate limit store in tests.
  */
 export function resetRateLimitStore(): void {

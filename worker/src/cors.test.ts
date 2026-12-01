@@ -45,4 +45,32 @@ describe('maintainer analytics snapshot CORS boundary', () => {
       expect(optRes.headers.get('Access-Control-Allow-Origin')).toBe(origin);
     }
   });
+
+  it('restricts /api/internal/feedback and /api/internal/quarantine CORS to trusted maintainer origins only', () => {
+    for (const path of ['/api/internal/feedback', '/api/internal/quarantine']) {
+      const untrustedGet = new Request(`https://playlistout-api.lengxiqwq.com${path}`, {
+        headers: { Origin: 'https://evil.example.com' },
+      });
+      expect(getCorsHeaders(untrustedGet, path)['Access-Control-Allow-Origin']).toBeUndefined();
+
+      const noOriginGet = new Request(`https://playlistout-api.lengxiqwq.com${path}`);
+      expect(getCorsHeaders(noOriginGet, path)['Access-Control-Allow-Origin']).toBeUndefined();
+
+      const untrustedOpt = new Request(`https://playlistout-api.lengxiqwq.com${path}`, {
+        method: 'OPTIONS',
+        headers: { Origin: 'https://evil.example.com' },
+      });
+      const optBlocked = handleOptions(untrustedOpt, path);
+      expect(optBlocked.status).toBe(403);
+      expect(optBlocked.headers.get('Access-Control-Allow-Origin')).toBeNull();
+
+      const trustedOpt = new Request(`https://playlistout-api.lengxiqwq.com${path}`, {
+        method: 'OPTIONS',
+        headers: { Origin: 'https://playlistout.lengxiqwq.com' },
+      });
+      const optAllowed = handleOptions(trustedOpt, path);
+      expect(optAllowed.status).toBe(204);
+      expect(optAllowed.headers.get('Access-Control-Allow-Origin')).toBe('https://playlistout.lengxiqwq.com');
+    }
+  });
 });
