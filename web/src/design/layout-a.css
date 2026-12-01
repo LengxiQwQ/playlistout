@@ -38,7 +38,7 @@
     0 0 0 2px var(--bg-surface),
     0 8px 16px -4px color-mix(in srgb, var(--shadow-color) 24%, transparent);
 
-  --a-spring: 340ms cubic-bezier(0.34, 1.56, 0.64, 1);
+  --a-spring: 340ms var(--ease-bouncy);
   --a-smooth: 280ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
@@ -241,14 +241,14 @@
 [data-layout-demo='a'] [data-reveal-item]:hover > .plugin-app-card,
 [data-layout-demo='a'] .developer-method,
 [data-layout-demo='a'] .developer-method-slot:hover > .developer-method {
-  transform: rotate(var(--rot, 0deg)) !important;
+  transform: rotate(var(--rot, 0deg));
 }
 
 [data-layout-demo='a'] .journal-paper.is-interactive,
 [data-layout-demo='a'] .journal-paper.is-interactive.is-tracking,
 [data-layout-demo='a'] .sticky-note-card,
 [data-layout-demo='a'] .sticky-note-card.is-tracking {
-  transform: rotate(var(--rot, 0deg)) !important;
+  transform: rotate(var(--rot, 0deg));
   transition:
     translate var(--a-spring),
     rotate var(--a-spring),
@@ -283,12 +283,6 @@
   0%   { background-position: 0% 50%; }
   50%  { background-position: 100% 50%; }
   100% { background-position: 0% 50%; }
-}
-
-@keyframes layoutAEntrancePop {
-  0%   { opacity: 0; transform: translateY(16px) scale(0.975); }
-  65%  { opacity: 1; transform: translateY(-2px) scale(1.006); }
-  100% { opacity: 1; transform: translateY(0) scale(1); }
 }
 
 /* ---------------- 3. Silky Title Hover Micro-Interactions ---------------- */
@@ -437,7 +431,6 @@
 /* ---------------- 5. Act 0: Airy Hero + Die-Cut Sticker Search Sheet ---------------- */
 [data-layout-demo='a'] .journal-hero {
   padding-bottom: 1.65rem !important;
-  animation: layoutAEntrancePop 560ms var(--ease-bouncy) 60ms both;
 }
 
 [data-layout-demo='a'] .journal-hero-title {
@@ -474,7 +467,6 @@
 
 [data-layout-demo='a'] .search-note-section {
   max-width: 780px !important;
-  animation: layoutAEntrancePop 620ms var(--ease-bouncy) 140ms both;
 }
 
 [data-layout-demo='a'] .search-note-section .sticky-note-card {
@@ -958,7 +950,7 @@
 }
 
 [data-layout-demo='a'] .plugin-app-name {
-  transition: color 220ms ease;
+  transition: color var(--transition-normal);
 }
 
 @media (hover: hover) and (pointer: fine) {

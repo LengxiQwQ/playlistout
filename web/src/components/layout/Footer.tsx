@@ -1,8 +1,9 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { useTranslation } from '../../i18n';
 import { SponsorButton } from './SponsorButton';
 import { AuthorCard } from './AuthorCard';
 import { AUTHOR_AVATAR_URL } from '../../constants/author';
+import { scheduleIdlePrefetch } from '../../utils/export/prefetch';
 import { Reveal } from '../motion/Reveal';
 import { useViewportLayout } from '../../hooks/useViewportLayout';
 
@@ -10,19 +11,28 @@ export interface FooterProps {
   onOpenPrivacy: () => void;
 }
 
-export const Footer: React.FC<FooterProps> = ({ onOpenPrivacy }) => {
+export const Footer: React.FC<FooterProps> = React.memo(({ onOpenPrivacy }) => {
   const { t } = useTranslation();
   const [isAuthorOpen, setIsAuthorOpen] = useState(false);
   const authorContainerRef = useRef<HTMLDivElement>(null);
+  const avatarPreloadedRef = useRef(false);
   const isMobileModal = useViewportLayout() === 'b';
 
-  // Preload author avatar immediately so clicking Author pill never flashes white
-  useEffect(() => {
-    if (typeof window !== 'undefined') {
-      const img = new Image();
-      img.src = AUTHOR_AVATAR_URL;
-    }
+  const preloadAuthorAvatar = useCallback(() => {
+    if (avatarPreloadedRef.current || typeof window === 'undefined') return;
+    avatarPreloadedRef.current = true;
+    const img = new Image();
+    img.src = AUTHOR_AVATAR_URL;
   }, []);
+
+  // Defer author avatar preload to hover/open/idle instead of competing with initial critical path
+  useEffect(() => {
+    if (isAuthorOpen) {
+      preloadAuthorAvatar();
+      return;
+    }
+    return scheduleIdlePrefetch(preloadAuthorAvatar);
+  }, [isAuthorOpen, preloadAuthorAvatar]);
 
   // Close on outside click for the Author pill container (desktop dropup only; mobile uses backdrop onClick)
   useEffect(() => {
@@ -238,7 +248,7 @@ export const Footer: React.FC<FooterProps> = ({ onOpenPrivacy }) => {
             className="ui-hitbox sticker-hitbox font-handwriting footer-pill-link footer-pill-mint"
             style={{
               textDecoration: 'none',
-              ['--i' as any]: 0,
+              '--i': 0,
             }}
           >
             <span
@@ -263,11 +273,13 @@ export const Footer: React.FC<FooterProps> = ({ onOpenPrivacy }) => {
             ref={authorContainerRef}
             data-reveal-item=""
             className="author-container"
-            style={{ position: 'relative', display: 'inline-block', ['--i' as any]: 1 }}
+            style={{ position: 'relative', display: 'inline-block', '--i': 1 }}
           >
             <button
               type="button"
               onClick={() => setIsAuthorOpen(!isAuthorOpen)}
+              onMouseEnter={preloadAuthorAvatar}
+              onFocus={preloadAuthorAvatar}
               aria-haspopup="dialog"
               aria-expanded={isAuthorOpen}
               aria-label={t.footer.authorLink}
@@ -307,7 +319,7 @@ export const Footer: React.FC<FooterProps> = ({ onOpenPrivacy }) => {
             />
           </div>
 
-          <div data-reveal-item="" style={{ display: 'inline-block', ['--i' as any]: 2 }}>
+          <div data-reveal-item="" style={{ display: 'inline-block', '--i': 2 }}>
             <SponsorButton />
           </div>
 
@@ -318,7 +330,7 @@ export const Footer: React.FC<FooterProps> = ({ onOpenPrivacy }) => {
             className="ui-hitbox sticker-hitbox font-handwriting footer-pill-link footer-pill-sky"
             style={{
               cursor: 'pointer',
-              ['--i' as any]: 3,
+              '--i': 3,
             }}
           >
             <span
@@ -346,7 +358,7 @@ export const Footer: React.FC<FooterProps> = ({ onOpenPrivacy }) => {
             className="ui-hitbox sticker-hitbox font-handwriting footer-pill-link footer-pill-taro"
             style={{
               textDecoration: 'none',
-              ['--i' as any]: 4,
+              '--i': 4,
             }}
           >
             <span
@@ -435,4 +447,5 @@ export const Footer: React.FC<FooterProps> = ({ onOpenPrivacy }) => {
       </div>
     </footer>
   );
-};
+});
+Footer.displayName = 'Footer';

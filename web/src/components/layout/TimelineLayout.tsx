@@ -1,20 +1,16 @@
 import React, { useEffect, useState } from 'react';
 import { Reveal } from '../motion/Reveal';
-import { fetchStats, type StatsResponse } from '../../api/client';
+import {
+  fetchStats,
+  applyStatsIncrement,
+  type StatsResponse,
+  type StatsIncrementDetail,
+} from '../../api/client';
 import { calculateRunningDays } from '../../utils/uptime';
 import { AnimatedCounter } from '../stats/AnimatedCounter';
+import { useOffscreenPause } from '../../hooks/useOffscreenPause';
+import { useTranslation } from '../../i18n';
 import type { PinboardLayoutSlots } from './PinboardLayout';
-
-const EXPORT_FORMATS = [
-  { ext: 'XLSX', tone: 'mint', hint: '表格' },
-  { ext: 'CSV', tone: 'lemon', hint: '通用' },
-  { ext: 'JSON', tone: 'sky', hint: '数据' },
-  { ext: 'TXT', tone: 'pink', hint: '纯文本' },
-  { ext: 'M3U8', tone: 'taro', hint: '播放列表' },
-  { ext: 'MD', tone: 'lime', hint: '笔记' },
-] as const;
-
-const PLAYER_TARGETS = ['MusicFree', '洛雪音乐', 'Listen1'];
 
 function useDesktopHeroStats(): StatsResponse | null {
   const [stats, setStats] = useState<StatsResponse | null>(null);
@@ -30,8 +26,17 @@ function useDesktopHeroStats(): StatsResponse | null {
       .catch(() => {
         /* graceful fallback */
       });
+
+    const handleIncrement = (event: Event) => {
+      const detail = (event as CustomEvent<StatsIncrementDetail>).detail;
+      if (!detail) return;
+      setStats((prev) => applyStatsIncrement(prev, detail));
+    };
+    window.addEventListener('playlistout:stats-increment', handleIncrement);
+
     return () => {
       alive = false;
+      window.removeEventListener('playlistout:stats-increment', handleIncrement);
     };
   }, []);
 
@@ -158,60 +163,76 @@ const SparkleDoodle: React.FC<{ className?: string; color?: string; size?: numbe
 );
 
 const DesktopHeroStage: React.FC<{ hero: React.ReactNode; search: React.ReactNode }> = ({ hero, search }) => {
+  const { t, format } = useTranslation();
   const stats = useDesktopHeroStats();
   const days = calculateRunningDays(stats?.launchedAt);
+  const heroStageRef = useOffscreenPause<HTMLDivElement>();
+
+  const exportFormats = [
+    { ext: 'XLSX', tone: 'mint', hint: t.timeline.formatHintXlsx },
+    { ext: 'CSV', tone: 'lemon', hint: t.timeline.formatHintCsv },
+    { ext: 'JSON', tone: 'sky', hint: t.timeline.formatHintJson },
+    { ext: 'TXT', tone: 'pink', hint: t.timeline.formatHintTxt },
+    { ext: 'M3U8', tone: 'taro', hint: t.timeline.formatHintM3u8 },
+    { ext: 'MD', tone: 'lime', hint: t.timeline.formatHintMd },
+  ] as const;
+  const playerTargets = ['MusicFree', t.export.lxMusicName, 'Listen1'];
 
   return (
-    <div className="hv-stage">
+    <div ref={heroStageRef} className="hv-stage">
       <div className="hv-root hv-v1">
-        <aside className="hv-v1-side is-left" aria-label="实时热门数据">
+        <aside className="hv-v1-side is-left" aria-label={t.timeline.heroStatsAria}>
           <div className="hv-card hv-card-lemon hv-tilt-l">
-            <span className="hv-pill is-lemon font-marker">POPULAR · 大家都在用</span>
+            <span className="hv-pill is-lemon font-marker">{t.timeline.popularBadge}</span>
 
             <div className="hv-v1-stat-hero">
               <div className="hv-v1-stat-hero-top">
                 <span className="hv-v1-stat-hero-num font-marker">
                   {stats ? <AnimatedCounter value={stats.totalPlaylistsParsed} /> : '—'}
                 </span>
-                <span className="hv-v1-stat-hero-unit font-handwriting">张</span>
+                {t.timeline.playlistsUnit && (
+                  <span className="hv-v1-stat-hero-unit font-handwriting">{t.timeline.playlistsUnit}</span>
+                )}
               </div>
-              <div className="hv-v1-stat-hero-sub font-note">🔥 累计已解析公开歌单</div>
+              <div className="hv-v1-stat-hero-sub font-note">{t.timeline.totalParsedLabel}</div>
             </div>
 
             <div className="hv-v1-stat-grid">
               <div className="hv-v1-stat-chip is-pink">
                 <b className="font-note">{stats ? <AnimatedCounter value={stats.totalTracksProcessed} /> : '—'}</b>
-                <small>已收录歌曲</small>
+                <small>{t.timeline.tracksLabel}</small>
               </div>
               <div className="hv-v1-stat-chip is-mint">
                 <b className="font-note">{stats ? <AnimatedCounter value={stats.totalExports} /> : '—'}</b>
-                <small>已带走文件</small>
+                <small>{t.timeline.exportsLabel}</small>
               </div>
               <div className="hv-v1-stat-chip is-sky">
                 <b className="font-note">
                   {stats ? <AnimatedCounter value={stats.cumulativeDailyVisitors ?? stats.totalVisitors} /> : '—'}
                 </b>
-                <small>累计使用人次</small>
+                <small>{t.timeline.visitorsLabel}</small>
               </div>
               <div className="hv-v1-stat-chip is-taro">
-                <b className="font-note">{days ? `${days}天` : '—'}</b>
-                <small>持续稳定服务</small>
+                <b className="font-note">{days ? format(t.timeline.daysUnit, { days }) : '—'}</b>
+                <small>{t.timeline.uptimeLabel}</small>
               </div>
             </div>
 
             <div className="hv-divider" />
-            <p className="hv-small-label font-note">今日实时动态 ↓</p>
+            <p className="hv-small-label font-note">{t.timeline.todayActivityLabel}</p>
             <div className="hv-player-row">
               <span className="hv-v1-live-badge">
                 <span className="hv-v1-live-dot" aria-hidden="true" />
-                今日已解析 {stats ? <AnimatedCounter value={stats.playlistsParsedToday} /> : '...'} 张
+                {t.timeline.todayParsedPrefix}
+                {stats ? <AnimatedCounter value={stats.playlistsParsedToday} /> : '...'}
+                {t.timeline.todayParsedSuffix}
               </span>
-              <span className="hv-player-chip">零排队</span>
-              <span className="hv-player-chip">秒级生成</span>
+              <span className="hv-player-chip">{t.timeline.noQueueChip}</span>
+              <span className="hv-player-chip">{t.timeline.instantChip}</span>
             </div>
             <HeroCassetteDoodle className="hv-v1-cassette" />
           </div>
-          <span className="hv-mini-tag is-pink hv-v1-tag-a font-note">♡ 每一份歌单都被温柔备份</span>
+          <span className="hv-mini-tag is-pink hv-v1-tag-a font-note">{t.timeline.backupTag}</span>
         </aside>
 
         <div className="hv-center">
@@ -219,11 +240,11 @@ const DesktopHeroStage: React.FC<{ hero: React.ReactNode; search: React.ReactNod
           {search}
         </div>
 
-        <aside className="hv-v1-side is-right" aria-label="导出格式">
+        <aside className="hv-v1-side is-right" aria-label={t.timeline.exportFormatsAria}>
           <div className="hv-card hv-card-mint hv-tilt-r">
-            <span className="hv-pill is-mint font-marker">EXPORT · 能带走什么</span>
+            <span className="hv-pill is-mint font-marker">{t.timeline.exportBadge}</span>
             <div className="hv-format-grid">
-              {EXPORT_FORMATS.map((f) => (
+              {exportFormats.map((f) => (
                 <span key={f.ext} className={`hv-file-chip is-${f.tone}`}>
                   <b className="font-mono">.{f.ext.toLowerCase()}</b>
                   <small>{f.hint}</small>
@@ -231,9 +252,9 @@ const DesktopHeroStage: React.FC<{ hero: React.ReactNode; search: React.ReactNod
               ))}
             </div>
             <div className="hv-divider" />
-            <p className="hv-small-label font-note">还能直接导进 ↓</p>
+            <p className="hv-small-label font-note">{t.timeline.directImportLabel}</p>
             <div className="hv-player-row">
-              {PLAYER_TARGETS.map((p) => (
+              {playerTargets.map((p) => (
                 <span key={p} className="hv-player-chip">
                   {p}
                 </span>
@@ -241,7 +262,7 @@ const DesktopHeroStage: React.FC<{ hero: React.ReactNode; search: React.ReactNod
             </div>
             <HeroVinylDoodle size={58} className="hv-v1-vinyl" />
           </div>
-          <span className="hv-mini-tag is-sky hv-v1-tag-b font-note">✦ 文件在本地生成</span>
+          <span className="hv-mini-tag is-sky hv-v1-tag-b font-note">{t.timeline.localGenTag}</span>
         </aside>
 
         <SparkleDoodle className="hv-v1-spark-1" color="var(--accent-strawberry)" />
@@ -255,6 +276,12 @@ const DesktopHeroStage: React.FC<{ hero: React.ReactNode; search: React.ReactNod
  * Default desktop zigzag timeline layout (Layout A: 之字形日记).
  */
 export const TimelineLayout: React.FC<{ slots: PinboardLayoutSlots }> = ({ slots }) => {
+  const { t } = useTranslation();
+  const pathSvgRef = useOffscreenPause<SVGSVGElement>();
+  const doodle1Ref = useOffscreenPause<HTMLDivElement>();
+  const doodle2Ref = useOffscreenPause<HTMLDivElement>();
+  const doodle4Ref = useOffscreenPause<HTMLDivElement>();
+
   return (
     <div className="layout-a-root">
       {slots.header}
@@ -265,6 +292,7 @@ export const TimelineLayout: React.FC<{ slots: PinboardLayoutSlots }> = ({ slots
 
         <div className="layout-a-zigzag">
           <svg
+            ref={pathSvgRef}
             className="layout-a-path-svg"
             viewBox="0 0 1000 1600"
             preserveAspectRatio="none"
@@ -286,14 +314,14 @@ export const TimelineLayout: React.FC<{ slots: PinboardLayoutSlots }> = ({ slots
             <div className="layout-a-aside-slot">
               <div className="layout-a-aside-hit">
                 <Reveal effect="toss-left" rot={-1.5} className="layout-a-aside">
-                  <span className="layout-a-step-pill font-marker">01 · 卡带上架</span>
-                  <div className="layout-a-aside-doodle">
+                  <span className="layout-a-step-pill font-marker">{t.timeline.step1Title}</span>
+                  <div ref={doodle1Ref} className="layout-a-aside-doodle">
                     <MiniCassetteSvg />
                   </div>
                   <p className="layout-a-aside-text">
-                    导出后的歌单不只是一份文件，还能直接装进开源播放器里继续听 ♪
+                    {t.timeline.step1Desc}
                   </p>
-                  <span className="layout-a-arrow font-note" aria-hidden="true">右侧卡带架 ↷</span>
+                  <span className="layout-a-arrow font-note" aria-hidden="true">{t.timeline.step1Arrow}</span>
                 </Reveal>
               </div>
               <Reveal effect="pop" delay={680} rot={-8} data-deco-mobile="hide" className="layout-a-pop-sticker is-ch1-left" aria-hidden="true">
@@ -317,14 +345,14 @@ export const TimelineLayout: React.FC<{ slots: PinboardLayoutSlots }> = ({ slots
               </Reveal>
               <div className="layout-a-aside-hit">
                 <Reveal effect="toss-right" rot={1.5} className="layout-a-aside layout-a-aside-right">
-                  <span className="layout-a-step-pill is-mint font-marker">02 · 剪贴小记</span>
-                  <div className="layout-a-aside-doodle">
+                  <span className="layout-a-step-pill is-mint font-marker">{t.timeline.step2Title}</span>
+                  <div ref={doodle2Ref} className="layout-a-aside-doodle">
                     <MiniVinylSvg />
                   </div>
                   <p className="layout-a-aside-text">
-                    航空明信片、草莓票根和薄荷软垫，记录这本音乐手帐的初心 ✿
+                    {t.timeline.step2Desc}
                   </p>
-                  <span className="layout-a-arrow font-note" aria-hidden="true">↶ 左侧剪贴</span>
+                  <span className="layout-a-arrow font-note" aria-hidden="true">{t.timeline.step2Arrow}</span>
                 </Reveal>
               </div>
               <Reveal effect="pop" delay={760} rot={9} data-deco-mobile="hide" className="layout-a-pop-sticker is-ch2-bottom" aria-hidden="true">
@@ -341,10 +369,10 @@ export const TimelineLayout: React.FC<{ slots: PinboardLayoutSlots }> = ({ slots
               </Reveal>
               <div className="layout-a-aside-hit">
                 <Reveal effect="pop" rot={-2} className="layout-a-aside">
-                  <span className="layout-a-step-pill is-taro font-marker">03 · 温暖足迹</span>
+                  <span className="layout-a-step-pill is-taro font-marker">{t.timeline.step3Title}</span>
                   <div className="layout-a-stamp-slot">{slots.stamp}</div>
                   <p className="layout-a-aside-text">
-                    每一张被带走的歌单，都会在这里留下一枚温柔的小印章 ♥
+                    {t.timeline.step3Desc}
                   </p>
                 </Reveal>
               </div>
@@ -377,12 +405,12 @@ export const TimelineLayout: React.FC<{ slots: PinboardLayoutSlots }> = ({ slots
             <div className="layout-a-aside-slot">
               <div className="layout-a-aside-hit">
                 <Reveal effect="toss-right" rot={1.5} className="layout-a-aside layout-a-aside-right">
-                  <span className="layout-a-step-pill is-lemon font-marker">04 · 封底附录</span>
-                  <div className="layout-a-aside-doodle">
+                  <span className="layout-a-step-pill is-lemon font-marker">{t.timeline.step4Title}</span>
+                  <div ref={doodle4Ref} className="layout-a-aside-doodle">
                     <MiniEnvelopeSvg />
                   </div>
                   <p className="layout-a-aside-text">
-                    开放 API、本地 Python CLI 与标准 JSON 协议，随时接进你的音乐工具
+                    {t.timeline.step4Desc}
                   </p>
                 </Reveal>
               </div>

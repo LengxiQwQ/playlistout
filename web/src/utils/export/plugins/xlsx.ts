@@ -1,4 +1,3 @@
-import * as XLSX from 'xlsx';
 import type { Playlist, Track } from '../../../api/types';
 import type { ExportPlugin, ExportContext, ExportResult } from '../types';
 import { getPlatformPlaylistUrl } from '../../platform';
@@ -24,7 +23,8 @@ import {
  * without confusing importers that expect headers on row 1.
  * Formula injection protected.
  */
-export function generateXLSX(playlist: Playlist): Uint8Array {
+export async function generateXLSX(playlist: Playlist): Promise<Uint8Array> {
+  const XLSX = await import('xlsx');
   const isPartial = playlist.tracks.length < playlist.trackCount;
   const createdStr = formatTimestamp(playlist.createTime) || '';
   const exportedStr = formatDateTime();
@@ -100,9 +100,9 @@ export const xlsxExportPlugin: ExportPlugin = {
   fileExtension: 'xlsx',
   mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   description: 'Microsoft Excel 多 Sheet 工作簿，含清晰列宽与元数据页',
-  export(ctx: ExportContext): ExportResult {
+  async export(ctx: ExportContext): Promise<ExportResult> {
     const baseName = buildExportBaseName(ctx.playlist);
-    const xlsxBytes = generateXLSX(ctx.playlist);
+    const xlsxBytes = await generateXLSX(ctx.playlist);
     return {
       filename: `${baseName}.xlsx`,
       content: xlsxBytes as unknown as BlobPart,

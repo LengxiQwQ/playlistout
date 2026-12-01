@@ -1,11 +1,14 @@
 import React from 'react';
 import { useTranslation } from '../../i18n';
+import { useOffscreenPause } from '../../hooks/useOffscreenPause';
 
-export const Hero: React.FC = () => {
+export const Hero: React.FC = React.memo(() => {
   const { t } = useTranslation();
+  const heroRef = useOffscreenPause<HTMLElement>();
 
   return (
     <section
+      ref={heroRef}
       className="journal-hero"
       style={{
         maxWidth: '1060px',
@@ -49,4 +52,5 @@ export const Hero: React.FC = () => {
       </h2>
     </section>
   );
-};
+});
+Hero.displayName = 'Hero';

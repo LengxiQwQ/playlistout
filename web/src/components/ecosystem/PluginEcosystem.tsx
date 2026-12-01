@@ -16,6 +16,7 @@ import { Tape } from '../ui/Tape';
 import { Sticker } from '../ui/Sticker';
 import { MarkerButton } from '../ui/MarkerButton';
 import { Reveal } from '../motion/Reveal';
+import { useOffscreenPause } from '../../hooks/useOffscreenPause';
 
 const statusColor: Record<IntegrationStatus, 'yellow' | 'blue' | 'green'> = {
   available: 'green',
@@ -26,13 +27,14 @@ const statusColor: Record<IntegrationStatus, 'yellow' | 'blue' | 'green'> = {
 
 const cardColors = ['blue', 'mint', 'taro'] as const;
 
-export const PluginEcosystem: React.FC = () => {
+export const PluginEcosystem: React.FC = React.memo(() => {
   const { t, format, language } = useTranslation();
   const [available, setAvailable] = useState<PublishedPlugin[]>([]);
   const [copyState, setCopyState] = useState<Record<string, 'copied' | 'failed'>>({});
   const [logoFailed, setLogoFailed] = useState<Record<string, boolean>>({});
   const [expandedSummaries, setExpandedSummaries] = useState<Record<string, boolean>>({});
   const resetTimersRef = useRef<Record<string, number>>({});
+  const stickerOffscreenRef = useOffscreenPause<HTMLDivElement>();
 
   useEffect(() => {
     const controller = new AbortController();
@@ -99,7 +101,7 @@ export const PluginEcosystem: React.FC = () => {
   };
 
   const supportedCardCount = available.length + FEATURED_UPCOMING_INTEGRATIONS.length;
-  const upcomingDelay = 500 + Math.min(supportedCardCount, 6) * 120 + 150;
+  const upcomingDelay = Math.min(400, 200 + Math.min(supportedCardCount, 6) * 40);
 
   return (
     <Reveal effect="stick" rot={-0.3} className="plugin-ecosystem-section-wrap">
@@ -150,7 +152,7 @@ export const PluginEcosystem: React.FC = () => {
           {/* Act 2 Deco 2: Ticket stub stamp */}
           <Reveal
             effect="stamp"
-            delay={450}
+            delay={300}
             rot={-4}
             className="plugin-supported-count-reveal"
           >
@@ -166,14 +168,14 @@ export const PluginEcosystem: React.FC = () => {
           </Reveal>
         </div>
 
-        <Reveal stagger delay={500} className="plugin-app-grid">
+        <Reveal stagger delay={250} className="plugin-app-grid">
           {available.map((plugin, idx) => {
             const isExpanded = Boolean(expandedSummaries[plugin.id]);
             return (
               <div
                 key={plugin.id}
                 data-reveal-item=""
-                style={{ ['--i' as any]: Math.min(idx, 5), ['--rot' as any]: '-0.3deg' }}
+                style={{ '--i': Math.min(idx, 5), '--rot': '-0.3deg' }}
               >
                 <Paper
                   color={cardColors[idx % cardColors.length]}
@@ -277,7 +279,7 @@ export const PluginEcosystem: React.FC = () => {
                             target="_blank"
                             rel="noopener noreferrer"
                             className="ui-hitbox marker-button font-marker hand-drawn-border-alt shadow-cutout-sm marker-btn-ink plugin-copy-button plugin-action-link"
-                            style={{ ['--rot' as any]: '0.3deg' }}
+                            style={{ '--rot': '0.3deg' }}
                           >
                             <span className="ui-face marker-button-face font-marker hand-drawn-border-alt shadow-cutout-sm marker-btn-ink">
                               {t.ecosystem.officialDownload}
@@ -324,7 +326,7 @@ export const PluginEcosystem: React.FC = () => {
               <div
                 key={integration.id}
                 data-reveal-item=""
-                style={{ ['--i' as any]: Math.min(cardIdx, 5), ['--rot' as any]: `${rotDeg}deg` }}
+                style={{ '--i': Math.min(cardIdx, 5), '--rot': `${rotDeg}deg` }}
               >
                 <Paper
                   color={cardColors[cardIdx % cardColors.length]}
@@ -421,7 +423,7 @@ export const PluginEcosystem: React.FC = () => {
                             target="_blank"
                             rel="noopener noreferrer"
                             className="ui-hitbox marker-button font-marker hand-drawn-border-alt shadow-cutout-sm marker-btn-ink plugin-copy-button plugin-action-link"
-                            style={{ ['--rot' as any]: '-0.3deg' }}
+                            style={{ '--rot': '-0.3deg' }}
                           >
                             <span className="ui-face marker-button-face font-marker hand-drawn-border-alt shadow-cutout-sm marker-btn-ink">
                               {t.ecosystem.officialDownload}
@@ -505,7 +507,7 @@ export const PluginEcosystem: React.FC = () => {
         {/* Act 2 Deco 3: Right-side musical note sticker */}
         <Reveal
           effect="pop"
-          delay={upcomingDelay}
+          delay={upcomingDelay + 150}
           rot={10}
           data-deco-mobile="hide"
           aria-hidden="true"
@@ -518,9 +520,10 @@ export const PluginEcosystem: React.FC = () => {
           }}
         >
           <div
+            ref={stickerOffscreenRef}
             className="stationery-sticker delay-2"
             style={{
-              ['--sticker-rot' as any]: '10deg',
+              '--sticker-rot': '10deg',
               fontSize: '2rem',
               color: 'var(--accent-taro)',
               background: 'var(--bg-surface)',
@@ -537,4 +540,5 @@ export const PluginEcosystem: React.FC = () => {
       </Paper>
     </Reveal>
   );
-};
+});
+PluginEcosystem.displayName = 'PluginEcosystem';

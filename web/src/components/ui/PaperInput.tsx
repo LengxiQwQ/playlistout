@@ -1,4 +1,5 @@
 import React from 'react';
+import { useTranslation } from '../../i18n';
 
 export interface PaperInputProps extends React.InputHTMLAttributes<HTMLInputElement> {
   onClear?: () => void;
@@ -13,6 +14,7 @@ export const PaperInput: React.FC<PaperInputProps> = ({
   style,
   ...props
 }) => {
+  const { t } = useTranslation();
   const hasValue = Boolean(value && String(value).length > 0);
 
   return (
@@ -55,7 +57,7 @@ export const PaperInput: React.FC<PaperInputProps> = ({
           type="button"
           onClick={onClear}
           className="ui-hitbox btn-paper-clear font-mono"
-          aria-label="Clear input"
+          aria-label={t.search.clearInput}
         >
           <span className="ui-face btn-paper-clear-face">✕</span>
         </button>

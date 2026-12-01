@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { validatePlaylistInput, extractCleanUrlOrInput } from './validation';
-import { getFriendlyErrorMessage } from './errors';
+import { resolveErrorMessage } from './errors';
+import { zhCN } from '../i18n/zh-CN';
+import { enUS } from '../i18n/en-US';
 import { formatDuration } from './format';
 
 describe('Client-Side Input Validation', () => {
@@ -221,18 +223,23 @@ describe('Client-Side Input Validation', () => {
 });
 
 describe('Error Code Mapping', () => {
-  it('maps known error codes to friendly messages', () => {
-    expect(getFriendlyErrorMessage('INVALID_INPUT')).toContain('输入链接格式不正确');
-    expect(getFriendlyErrorMessage('UNSUPPORTED_URL')).toContain('仅支持 QQ 音乐');
-    expect(getFriendlyErrorMessage('PLAYLIST_NOT_FOUND')).toContain('未找到该歌单');
-    expect(getFriendlyErrorMessage('INCOMPLETE_PLAYLIST')).toContain('严格完整性保障');
-    expect(getFriendlyErrorMessage('UPSTREAM_TIMEOUT')).toContain('超时');
-    expect(getFriendlyErrorMessage('UPSTREAM_ERROR')).toContain('响应异常');
+  it('maps known error codes to localized messages', () => {
+    expect(resolveErrorMessage({ code: 'INVALID_INPUT', message: '' }, zhCN)).toContain('输入链接格式不正确');
+    expect(
+      resolveErrorMessage({ code: 'INVALID_INPUT', message: '', details: { reason: 'too_long' } }, zhCN),
+    ).toContain('输入内容过长');
+    expect(resolveErrorMessage({ code: 'UNSUPPORTED_URL', message: '' }, zhCN)).toContain('YouTube Music');
+    expect(resolveErrorMessage({ code: 'UNSUPPORTED_URL', message: '' }, zhCN)).not.toContain('目前仅支持 QQ 音乐');
+    expect(resolveErrorMessage({ code: 'PLAYLIST_NOT_FOUND', message: '' }, zhCN)).toContain('未找到该歌单');
+    expect(resolveErrorMessage({ code: 'INCOMPLETE_PLAYLIST', message: '' }, zhCN)).toContain('严格完整性保障');
+    expect(resolveErrorMessage({ code: 'UPSTREAM_TIMEOUT', message: '' }, zhCN)).toContain('超时');
+    expect(resolveErrorMessage({ code: 'UPSTREAM_ERROR', message: '' }, zhCN)).toContain('响应异常');
+    expect(resolveErrorMessage({ code: 'RATE_LIMITED', message: '' }, enUS)).toContain('Too many requests');
   });
 
   it('uses fallback message when code is unknown', () => {
-    expect(getFriendlyErrorMessage('UNKNOWN_CODE', '自定义错误')).toBe('自定义错误');
-    expect(getFriendlyErrorMessage(undefined)).toContain('解析歌单失败');
+    expect(resolveErrorMessage({ code: 'UNKNOWN_CODE', message: '自定义错误' }, zhCN)).toBe('自定义错误');
+    expect(resolveErrorMessage({ code: 'UNKNOWN_CODE', message: '' }, zhCN)).toContain('发生未知错误');
   });
 });
 

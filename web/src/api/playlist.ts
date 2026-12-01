@@ -1,8 +1,10 @@
 import type { ApiResponse, Playlist } from './types';
+import type { PlatformId } from '../constants/platforms';
 import { API_BASE_URL, REMOTE_API_BASE_URL } from './base';
 import { getWebSessionToken } from './session';
 import { notifyStatsIncrement } from './stats';
 import { getKugouAuth } from '../utils/kugouAuth';
+import { devOnlyHint, NETWORK_FAILURE_MESSAGE, serviceUnavailableMessage } from './devHint';
 
 interface CacheEntry {
   timestamp: number;
@@ -12,8 +14,75 @@ interface CacheEntry {
 const PARSE_CACHE_TTL_MS = 3 * 60 * 1000; // 3 minutes fresh cache
 const PARSE_CACHE_MAX_SIZE = 25;
 
+interface InFlightEntry {
+  promise: Promise<ApiResponse<Playlist>>;
+  controller: AbortController;
+  activeSubscribers: number;
+}
+
 const _parseCache = new Map<string, CacheEntry>();
-const _inFlightRequests = new Map<string, Promise<ApiResponse<Playlist>>>();
+const _inFlightRequests = new Map<string, InFlightEntry>();
+
+function createAbortError(): Error {
+  const err = new Error('The operation was aborted.');
+  err.name = 'AbortError';
+  return err;
+}
+
+function subscribeToInFlight(
+  entry: InFlightEntry,
+  signal?: AbortSignal,
+  onAllAborted?: () => void,
+): Promise<ApiResponse<Playlist>> {
+  if (signal?.aborted) {
+    return Promise.reject(createAbortError());
+  }
+
+  entry.activeSubscribers += 1;
+
+  return new Promise<ApiResponse<Playlist>>((resolve, reject) => {
+    let settled = false;
+
+    const cleanup = () => {
+      if (signal) {
+        signal.removeEventListener('abort', onAbort);
+      }
+    };
+
+    const onAbort = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      entry.activeSubscribers = Math.max(0, entry.activeSubscribers - 1);
+      if (entry.activeSubscribers === 0) {
+        entry.controller.abort();
+        onAllAborted?.();
+      }
+      reject(createAbortError());
+    };
+
+    if (signal) {
+      signal.addEventListener('abort', onAbort, { once: true });
+    }
+
+    entry.promise.then(
+      (result) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        entry.activeSubscribers = Math.max(0, entry.activeSubscribers - 1);
+        resolve(result);
+      },
+      (err) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        entry.activeSubscribers = Math.max(0, entry.activeSubscribers - 1);
+        reject(err);
+      },
+    );
+  });
+}
 
 /**
  * Clears the in-memory parse cache and in-flight deduplication map (testing & session reset utility).
@@ -21,22 +90,6 @@ const _inFlightRequests = new Map<string, Promise<ApiResponse<Playlist>>>();
 export function clearParseCache(): void {
   _parseCache.clear();
   _inFlightRequests.clear();
-}
-
-/**
- * Synchronously checks if a valid, successful parsed playlist exists in memory cache.
- */
-export function getCachedPlaylist(
-  urlOrId: string,
-  platform?: string,
-  channel?: string,
-): Playlist | null {
-  const key = [platform || '', channel || '', '', '', urlOrId.trim()].join('|');
-  const cached = _parseCache.get(key);
-  if (cached && Date.now() - cached.timestamp < PARSE_CACHE_TTL_MS && cached.data.success && cached.data.data) {
-    return cached.data.data;
-  }
-  return null;
 }
 
 async function executeFetchPlaylist(
@@ -61,7 +114,7 @@ async function executeFetchPlaylist(
       } else if (response.status === 429 && data.error) {
         const retryAfter = response.headers.get('retry-after');
         if (retryAfter) {
-          (data.error as any).retryAfter = parseInt(retryAfter, 10) || 5;
+          data.error.retryAfter = parseInt(retryAfter, 10) || 5;
         }
       }
       return data;
@@ -81,6 +134,11 @@ async function executeFetchPlaylist(
             kind: 'parse',
             trackCount: fallbackData.data?.trackCount ?? fallbackData.data?.tracks?.length,
           });
+        } else if (fallbackRes.status === 429 && fallbackData.error) {
+          const retryAfter = fallbackRes.headers.get('retry-after');
+          if (retryAfter) {
+            fallbackData.error.retryAfter = parseInt(retryAfter, 10) || 5;
+          }
         }
         return fallbackData;
       }
@@ -90,7 +148,10 @@ async function executeFetchPlaylist(
       success: false,
       error: {
         code: 'NETWORK_ERROR',
-        message: `本地服务异常 (${response.status} ${response.statusText})，请确保 Worker (端口 8787) 已启动。`,
+        message: devOnlyHint(
+          serviceUnavailableMessage(response.status),
+          `本地服务异常 (${response.status} ${response.statusText})，请确保 Worker (端口 8787) 已启动。`,
+        ),
       },
     };
   } catch (err: unknown) {
@@ -117,7 +178,10 @@ async function executeFetchPlaylist(
       success: false,
       error: {
         code: 'NETWORK_ERROR',
-        message: err instanceof Error ? err.message : '网络连接失败，请检查网络后重试。',
+        message: devOnlyHint(
+          NETWORK_FAILURE_MESSAGE,
+          err instanceof Error ? err.message : NETWORK_FAILURE_MESSAGE,
+        ),
       },
     };
   }
@@ -134,7 +198,7 @@ async function executeFetchPlaylist(
 export async function parsePlaylist(
   urlOrId: string,
   signal?: AbortSignal,
-  platform?: 'qqmusic' | 'netease' | 'kugou' | 'qishui' | 'kuwo' | 'migu' | 'spotify' | 'applemusic' | 'ytmusic',
+  platform?: PlatformId,
   authOptions?: { token?: string; userid?: string },
   isSample?: boolean,
   channel?: 'qishui' | 'douyin',
@@ -159,6 +223,10 @@ export async function parsePlaylist(
     }
   }
 
+  if (signal?.aborted) {
+    throw createAbortError();
+  }
+
   const trimmed = urlOrId ? urlOrId.trim() : '';
   const canCache = !isSample && !batchTicket && Boolean(trimmed);
   const cacheKey = [
@@ -168,6 +236,12 @@ export async function parsePlaylist(
     userid || '',
     trimmed,
   ].join('|');
+
+  const cleanupInFlightEntry = (targetEntry: InFlightEntry) => {
+    if (canCache && _inFlightRequests.get(cacheKey) === targetEntry) {
+      _inFlightRequests.delete(cacheKey);
+    }
+  };
 
   if (canCache) {
     if (forceRefresh) {
@@ -183,15 +257,22 @@ export async function parsePlaylist(
         }
         _parseCache.delete(cacheKey);
       }
-      // Deduplicate in-flight requests: return existing promise if already pending
+      // Deduplicate in-flight requests: race each subscriber's signal against shared promise
       const inFlight = _inFlightRequests.get(cacheKey);
       if (inFlight) {
-        return inFlight;
+        return subscribeToInFlight(inFlight, signal, () => cleanupInFlightEntry(inFlight));
       }
     }
   }
 
-  const fetchPromise = (async () => {
+  const internalController = new AbortController();
+  const entry: InFlightEntry = {
+    promise: null as unknown as Promise<ApiResponse<Playlist>>,
+    controller: internalController,
+    activeSubscribers: 0,
+  };
+
+  entry.promise = (async () => {
     try {
       const queryString = `url=${encodeURIComponent(trimmed)}${platformParam}${channelParam}`;
       const requestHeaders: Record<string, string> = {
@@ -215,7 +296,7 @@ export async function parsePlaylist(
         requestHeaders['X-PlaylistOut-Batch'] = batchTicket;
       }
 
-      const result = await executeFetchPlaylist(queryString, requestHeaders, signal);
+      const result = await executeFetchPlaylist(queryString, requestHeaders, internalController.signal);
       // CRITICAL INVARIANT: ONLY genuine successful responses are cached!
       // If result.success is false (error, timeout, 429, not found), NEVER cache it.
       // This guarantees that any retry will execute a real network request.
@@ -231,15 +312,13 @@ export async function parsePlaylist(
       }
       return result;
     } finally {
-      if (canCache) {
-        _inFlightRequests.delete(cacheKey);
-      }
+      cleanupInFlightEntry(entry);
     }
   })();
 
   if (canCache && !forceRefresh) {
-    _inFlightRequests.set(cacheKey, fetchPromise);
+    _inFlightRequests.set(cacheKey, entry);
   }
 
-  return fetchPromise;
+  return subscribeToInFlight(entry, signal, () => cleanupInFlightEntry(entry));
 }

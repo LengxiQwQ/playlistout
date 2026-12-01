@@ -1,4 +1,5 @@
 import { useState, useRef, useCallback } from 'react';
+import { scrollBehavior } from '../utils/scroll';
 
 export type ViewMode = 'single' | 'batch';
 
@@ -31,11 +32,11 @@ export function useViewMode(initialMode: ViewMode = 'single'): UseViewModeReturn
         savedPos > 0 &&
         typeof window.scrollTo === 'function'
       ) {
-        window.scrollTo({ top: savedPos, behavior: 'smooth' });
+        window.scrollTo({ top: savedPos, behavior: scrollBehavior() });
       } else if (typeof document !== 'undefined') {
         const el = document.getElementById('user-playlists');
         if (el && typeof el.scrollIntoView === 'function') {
-          el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          el.scrollIntoView({ behavior: scrollBehavior(), block: 'start' });
         }
       }
     }, 50);

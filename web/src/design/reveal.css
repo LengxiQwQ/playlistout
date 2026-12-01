@@ -39,7 +39,7 @@
   animation-delay: calc(var(--reveal-delay, 0ms) + var(--i, 0) * var(--reveal-stagger));
 }
 /* The container itself just fades in when staggering */
-.has-reveal [data-reveal-stagger='true'][data-revealed='true'] {
+.has-reveal .reveal[data-reveal-stagger='true'][data-revealed='true'] {
   animation-name: revealFade;
   animation-duration: 240ms;
 }
@@ -72,11 +72,11 @@
   to   { opacity: 1; transform: translateY(0); }
 }
 
-/* 贴上：从上方略大、带大投影 => 落到纸面，阴影收紧 */
+/* 贴上：从上方略大落到纸面 */
 @keyframes revealStick {
-  0%   { opacity: 0; transform: translateY(calc(var(--reveal-distance) * -1)) rotate(calc(var(--rot, 0deg) - 5deg)) scale(1.05); filter: drop-shadow(10px 16px 0 color-mix(in srgb, var(--shadow-color) 60%, transparent)); }
-  60%  { opacity: 1; transform: translateY(3px) rotate(calc(var(--rot, 0deg) + 0.8deg)) scale(0.995); filter: drop-shadow(3px 4px 0 color-mix(in srgb, var(--shadow-color) 65%, transparent)); }
-  100% { opacity: 1; transform: translateY(0) rotate(var(--rot, 0deg)) scale(1); filter: none; }
+  0%   { opacity: 0; transform: translateY(calc(var(--reveal-distance) * -1)) rotate(calc(var(--rot, 0deg) - 5deg)) scale(1.05); }
+  60%  { opacity: 1; transform: translateY(3px) rotate(calc(var(--rot, 0deg) + 0.8deg)) scale(0.995); }
+  100% { opacity: 1; transform: translateY(0) rotate(var(--rot, 0deg)) scale(1); }
 }
 
 /* 扔上：从侧下方旋转飞入后落定 */
@@ -156,7 +156,7 @@
 }
 
 .has-reveal .search-note-reveal {
-  animation: revealFadeUp 450ms var(--ease-journal) 100ms both;
+  animation: revealFadeUp 280ms var(--ease-journal) 0ms both;
 }
 
 .has-reveal .hero-deco-pop-1 {
@@ -434,6 +434,24 @@ body {
   .has-reveal .stats-trend-bar-fill,
   .has-reveal .platform-progress-fill,
   .has-reveal .format-progress-bar {
+    opacity: 1 !important;
+    transform: none !important;
+    animation: none !important;
+  }
+}
+
+@media print {
+  .has-reveal .reveal,
+  .has-reveal [data-reveal-item],
+  .has-reveal [class*='-reveal'],
+  .has-reveal .hero-title-reveal .scribble-line::after,
+  .has-reveal .hero-deco-pop-1,
+  .has-reveal .hero-deco-pop-2,
+  .has-reveal .result-paper-card,
+  .has-reveal .stats-trend-bar-fill,
+  .has-reveal .platform-progress-fill,
+  .has-reveal .format-progress-bar,
+  .has-reveal .stats-scribble-line::after {
     opacity: 1 !important;
     transform: none !important;
     animation: none !important;

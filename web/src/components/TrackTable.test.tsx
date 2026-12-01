@@ -230,4 +230,116 @@ describe('TrackTable Component (Mobile view modes)', () => {
     expect(within(dialog).getByTestId('fullscreen-export-popover')).toBeInTheDocument();
     expect(within(dialog).getByRole('menuitem', { name: 'Excel (.xlsx)' })).toBeInTheDocument();
   });
+
+  it('keeps visible row DOM nodes identical (referential equality) across fullscreen search filtering', () => {
+    const threeTracks: Track[] = [
+      ...mockTracks,
+      {
+        id: 'track-3',
+        index: 3,
+        title: '稻香',
+        artist: '周杰伦',
+        album: '魔杰座',
+        durationMs: 223000,
+        status: 'playable',
+      },
+    ];
+
+    render(
+      <LanguageProvider defaultLanguage="zh-CN">
+        <TrackTable tracks={threeTracks} playlistName="引用稳定测试" />
+      </LanguageProvider>,
+    );
+
+    fireEvent.click(screen.getByTestId('track-table-fullscreen-btn'));
+    const dialog = screen.getByTestId('track-table-fullscreen');
+
+    const rowBefore = within(dialog).getByText('夜曲').closest('tr');
+    expect(rowBefore).not.toBeNull();
+
+    const searchInput = within(dialog).getByPlaceholderText('搜索歌名、歌手或专辑...');
+    fireEvent.change(searchInput, { target: { value: '夜曲' } });
+
+    expect(within(dialog).queryByText('晴天')).not.toBeInTheDocument();
+    const rowAfter = within(dialog).getByText('夜曲').closest('tr');
+    expect(rowAfter).toBe(rowBefore);
+  });
+
+  it('virtualizes large (>400) fullscreen playlists, suspends inline rows with placeholder, and restores scroll position on close', () => {
+    vi.useFakeTimers();
+    try {
+      const largeTracks: Track[] = Array.from({ length: 1000 }, (_, idx) => ({
+        id: `track-${idx + 1}`,
+        index: idx + 1,
+        title: `Song ${idx + 1}`,
+        artist: `Artist ${idx + 1}`,
+      }));
+
+      render(
+        <LanguageProvider defaultLanguage="zh-CN">
+          <TrackTable tracks={largeTracks} playlistName="千首虚拟化测试" />
+        </LanguageProvider>,
+      );
+
+      const inlineContainer = screen.getByTestId('track-table-container');
+      const inlineScrollEl = inlineContainer.querySelector('.table-responsive') as HTMLDivElement;
+      expect(inlineScrollEl).not.toBeNull();
+      inlineScrollEl.scrollTop = 240;
+
+      // Open fullscreen
+      fireEvent.click(screen.getByTestId('track-table-fullscreen-btn'));
+
+      // Inline table rows are suspended and replaced with a placeholder
+      expect(within(inlineContainer).getByTestId('track-table-inline-placeholder')).toBeInTheDocument();
+      expect(inlineContainer.querySelectorAll('tbody tr.song-row')).toHaveLength(0);
+
+      // Fullscreen table virtualizes 1000 tracks down to viewport + overscan rows (<< 1000)
+      const dialog = screen.getByTestId('track-table-fullscreen');
+      const fullscreenRows = dialog.querySelectorAll('tbody tr.song-row');
+      expect(fullscreenRows.length).toBeGreaterThan(0);
+      expect(fullscreenRows.length).toBeLessThan(100);
+      expect(within(dialog).getByText('Song 1')).toBeInTheDocument();
+      expect(within(dialog).queryByText('Song 1000')).not.toBeInTheDocument();
+
+      // Close fullscreen and verify inline rows & scroll position restore
+      fireEvent.keyDown(document, { key: 'Escape' });
+      act(() => {
+        vi.advanceTimersByTime(250);
+      });
+
+      expect(screen.queryByTestId('track-table-fullscreen')).not.toBeInTheDocument();
+      expect(within(inlineContainer).queryByTestId('track-table-inline-placeholder')).not.toBeInTheDocument();
+      expect(inlineContainer.querySelectorAll('tbody tr.song-row')).toHaveLength(1000);
+      expect(inlineScrollEl.scrollTop).toBe(240);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('exposes aria-pressed on fullscreen filter pills and renders empty state when tracks is empty', () => {
+    const { rerender } = render(
+      <LanguageProvider defaultLanguage="zh-CN">
+        <TrackTable tracks={mockTracks} />
+      </LanguageProvider>,
+    );
+
+    fireEvent.click(screen.getByTestId('track-table-fullscreen-btn'));
+    const dialog = screen.getByTestId('track-table-fullscreen');
+    const allBtn = within(dialog).getByTestId('fullscreen-filter-all');
+    const playableBtn = within(dialog).getByTestId('fullscreen-filter-playable');
+
+    expect(allBtn).toHaveAttribute('aria-pressed', 'true');
+    expect(playableBtn).toHaveAttribute('aria-pressed', 'false');
+
+    fireEvent.click(playableBtn);
+    expect(allBtn).toHaveAttribute('aria-pressed', 'false');
+    expect(playableBtn).toHaveAttribute('aria-pressed', 'true');
+
+    rerender(
+      <LanguageProvider defaultLanguage="zh-CN">
+        <TrackTable tracks={[]} />
+      </LanguageProvider>,
+    );
+    expect(screen.getByTestId('track-table-empty')).toHaveTextContent('该歌单暂无歌曲');
+  });
 });

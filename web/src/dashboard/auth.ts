@@ -53,9 +53,9 @@ export function clearAuthToken(): void {
 export function isRemembered(): boolean {
   try {
     const val = localStorage.getItem(REMEMBER_STORAGE_KEY);
-    return val === null ? true : val === '1';
+    return val === '1';
   } catch {
-    return true;
+    return false;
   }
 }
 

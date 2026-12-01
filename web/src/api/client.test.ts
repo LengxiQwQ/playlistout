@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { API_BASE_URL } from './client';
 import type { Playlist, Track } from './types';
 
@@ -83,19 +83,87 @@ describe('Web API Client & Types', () => {
     expect(window.localStorage.getItem('playlistout_did')).toBeNull();
   });
 
-  it('notifies window of stats refresh event', async () => {
-    const { notifyStatsRefresh } = await import('./client');
-    let eventDispatched = false;
-    const handler = () => {
-      eventDispatched = true;
-    };
-    window.addEventListener('playlistout:stats-refresh', handler);
+  it('deduplicates concurrent fetchStats calls, caches for 30s TTL, and bypasses cache on force', async () => {
+    vi.useFakeTimers();
+    try {
+      const { fetchStats, _resetStatsCacheForTesting } = await import('./client');
+      _resetStatsCacheForTesting();
 
-    notifyStatsRefresh(10);
-    await new Promise((r) => setTimeout(r, 50));
+      const mockPayload = {
+        success: true,
+        data: {
+          launchedAt: '2026-09-12',
+          totalVisitors: 100,
+          visitorsToday: 10,
+          totalPageViews: 200,
+          pageViewsToday: 20,
+          totalPlaylistsParsed: 500,
+          playlistsParsedToday: 50,
+          totalTracksProcessed: 5000,
+          tracksProcessedToday: 500,
+          totalExports: 120,
+          exportsToday: 12,
+          exportFormatsBreakdown: {},
+          byPlatform: {},
+          recentDays: [],
+          generatedAt: '2026-09-13T00:00:00.000Z',
+        },
+      };
 
-    expect(eventDispatched).toBe(true);
-    window.removeEventListener('playlistout:stats-refresh', handler);
+      let resolveFetch: (res: Response) => void = () => {};
+      const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            resolveFetch = resolve;
+          }),
+      );
+
+      // Two calls in the same tick share one network request
+      const p1 = fetchStats();
+      const p2 = fetchStats();
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+
+      resolveFetch(
+        new Response(JSON.stringify(mockPayload), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      );
+
+      const [r1, r2] = await Promise.all([p1, p2]);
+      expect(r1.success).toBe(true);
+      expect(r2.success).toBe(true);
+
+      // Subsequent call within 30s TTL reuses cached response
+      const r3 = await fetchStats();
+      expect(r3.success).toBe(true);
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+
+      // Force option bypasses TTL cache
+      fetchSpy.mockResolvedValueOnce(
+        new Response(JSON.stringify(mockPayload), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      );
+      await fetchStats({ force: true });
+      expect(fetchSpy).toHaveBeenCalledTimes(2);
+
+      // Advancing beyond 30s TTL triggers a fresh fetch
+      await vi.advanceTimersByTimeAsync(31_000);
+      fetchSpy.mockResolvedValueOnce(
+        new Response(JSON.stringify(mockPayload), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      );
+      await fetchStats();
+      expect(fetchSpy).toHaveBeenCalledTimes(3);
+
+      _resetStatsCacheForTesting();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   describe('Insights R5 — Referrer Minimization & Privacy Boundary', () => {
@@ -468,6 +536,91 @@ describe('Web API Client & Types', () => {
         expect(p1.success).toBe(true);
         expect(p2.success).toBe(true);
         expect(parseFetchCount).toBe(1); // Deduplicated! Only 1 fetch was made!
+      } finally {
+        globalThis.fetch = originalFetch;
+        clearParseCache();
+      }
+    });
+
+    it('isolates subscriber AbortSignals during in-flight deduplication and only aborts fetch when all abort', async () => {
+      const { parsePlaylist, clearParseCache } = await import('./client');
+      clearParseCache();
+
+      let capturedSignal: AbortSignal | undefined;
+      let resolveFetch: ((res: Response) => void) | null = null;
+      let parseFetchCount = 0;
+      const originalFetch = globalThis.fetch;
+
+      globalThis.fetch = (async (url: any, init?: RequestInit) => {
+        const urlStr = String(url);
+        if (urlStr.includes('/api/session/token')) {
+          return new Response(JSON.stringify({ success: true, data: { token: 'mock_session_token' } }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        parseFetchCount++;
+        capturedSignal = init?.signal ?? undefined;
+        return new Promise<Response>((resolve, reject) => {
+          resolveFetch = resolve;
+          init?.signal?.addEventListener('abort', () => {
+            const err = new Error('Aborted');
+            err.name = 'AbortError';
+            reject(err);
+          });
+        });
+      }) as any;
+
+      try {
+        const controllerA = new AbortController();
+        const controllerB = new AbortController();
+
+        const reqA = parsePlaylist('https://music.163.com/playlist?id=shared_abort_1', controllerA.signal);
+        const reqB = parsePlaylist('https://music.163.com/playlist?id=shared_abort_1', controllerB.signal);
+
+        await new Promise((r) => setTimeout(r, 10));
+        expect(parseFetchCount).toBe(1);
+
+        // Caller A aborts: A must reject with AbortError, but shared fetch stays alive for B
+        controllerA.abort();
+        await expect(reqA).rejects.toMatchObject({ name: 'AbortError' });
+        expect(capturedSignal?.aborted).toBe(false);
+
+        // Shared fetch resolves: B receives the full response
+        resolveFetch!(
+          new Response(
+            JSON.stringify({
+              success: true,
+              data: { platform: 'netease', id: 'shared_abort_1', name: 'Shared Result', tracks: [] },
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          ),
+        );
+
+        const resB = await reqB;
+        expect(resB.success).toBe(true);
+        if (resB.success) {
+          expect(resB.data.name).toBe('Shared Result');
+        }
+
+        // Now start a second shared request where BOTH subscribers abort
+        clearParseCache();
+        const controllerC = new AbortController();
+        const controllerD = new AbortController();
+
+        const reqC = parsePlaylist('https://music.163.com/playlist?id=shared_abort_2', controllerC.signal);
+        const reqD = parsePlaylist('https://music.163.com/playlist?id=shared_abort_2', controllerD.signal);
+
+        await new Promise((r) => setTimeout(r, 10));
+        expect(capturedSignal?.aborted).toBe(false);
+
+        controllerC.abort();
+        await expect(reqC).rejects.toMatchObject({ name: 'AbortError' });
+        expect(capturedSignal?.aborted).toBe(false);
+
+        controllerD.abort();
+        await expect(reqD).rejects.toMatchObject({ name: 'AbortError' });
+        expect(capturedSignal?.aborted).toBe(true);
       } finally {
         globalThis.fetch = originalFetch;
         clearParseCache();

@@ -1,6 +1,8 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { Tape } from './Tape';
+import { useModalPresence } from '../../hooks/useModalPresence';
+import { useDialog } from '../../hooks/useDialog';
 
 export interface PaperModalProps {
   isOpen: boolean;
@@ -9,6 +11,12 @@ export interface PaperModalProps {
   children: React.ReactNode;
   footer?: React.ReactNode;
   testId?: string;
+  titleId?: string;
+  closeLabel?: string;
+  maxWidth?: string;
+  surfaceColor?: string;
+  footerBg?: string;
+  contentStyle?: React.CSSProperties;
 }
 
 export const PaperModal: React.FC<PaperModalProps> = ({
@@ -18,37 +26,38 @@ export const PaperModal: React.FC<PaperModalProps> = ({
   children,
   footer,
   testId = 'paper-modal',
+  titleId = 'paper-modal-title',
+  closeLabel = '关闭对话框',
+  maxWidth = '640px',
+  surfaceColor = 'var(--bg-raised)',
+  footerBg = 'var(--bg-sunken)',
+  contentStyle,
 }) => {
   const modalRef = useRef<HTMLDivElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
+  const { shouldRender, isClosing } = useModalPresence(isOpen);
 
-  useEffect(() => {
-    if (isOpen) {
-      closeButtonRef.current?.focus({ preventScroll: true });
+  useDialog({
+    isOpen: isOpen && shouldRender,
+    onClose,
+    dialogRef: modalRef,
+    initialFocusRef: closeButtonRef,
+  });
 
-      const handleKeyDown = (e: KeyboardEvent) => {
-        if (e.key === 'Escape') {
-          onClose();
-        }
-      };
+  if (!shouldRender) return null;
 
-      document.addEventListener('keydown', handleKeyDown);
-      document.body.style.overflow = 'hidden';
-
-      return () => {
-        document.removeEventListener('keydown', handleKeyDown);
-        document.body.style.overflow = '';
-      };
+  const requestClose = () => {
+    if (!isClosing) {
+      onClose();
     }
-  }, [isOpen, onClose]);
-
-  if (!isOpen) return null;
+  };
 
   const modalContent = (
     <div
-      className="modal-backdrop"
-      onClick={onClose}
+      className={`modal-backdrop${isClosing ? ' is-closing' : ''}`}
+      onClick={requestClose}
       data-testid={`${testId}-backdrop`}
+      data-closing={isClosing ? 'true' : undefined}
       style={{
         position: 'fixed',
         inset: 0,
@@ -61,29 +70,27 @@ export const PaperModal: React.FC<PaperModalProps> = ({
         padding: '1.25rem',
         zIndex: 1000,
         overflowY: 'auto',
-        animation: 'modalBackdropFadeIn 0.18s ease-out forwards',
       }}
     >
       <div
-        className="modal-container hand-drawn-border paper-shadow"
+        className={`modal-container hand-drawn-border paper-shadow${isClosing ? ' is-closing' : ''}`}
         ref={modalRef}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
-        aria-labelledby="paper-modal-title"
+        aria-labelledby={titleId}
         data-testid={testId}
+        data-closing={isClosing ? 'true' : undefined}
         onClick={(e) => e.stopPropagation()}
         style={{
           position: 'relative',
-          backgroundColor: 'var(--bg-raised)',
-          maxWidth: '640px',
+          backgroundColor: surfaceColor,
+          maxWidth,
           width: '100%',
           maxHeight: 'min(85dvh, calc(100dvh - 2rem))',
           display: 'flex',
           flexDirection: 'column',
-          animation: 'paperModalIn 0.22s cubic-bezier(0.16, 1, 0.3, 1) forwards',
-          transform: 'rotate(0.2deg)',
           transformOrigin: 'center center',
-          willChange: 'transform, opacity',
         }}
       >
         <Tape
@@ -107,15 +114,15 @@ export const PaperModal: React.FC<PaperModalProps> = ({
             justifyContent: 'space-between',
           }}
         >
-          <h2 id="paper-modal-title" className="font-marker text-2xl" style={{ margin: 0 }}>
+          <h2 id={titleId} className="font-marker text-2xl" style={{ margin: 0 }}>
             {title}
           </h2>
           <button
             type="button"
             ref={closeButtonRef}
             className="ui-hitbox btn-modal-close font-mono sticker-hitbox"
-            onClick={onClose}
-            aria-label="关闭对话框"
+            onClick={requestClose}
+            aria-label={closeLabel}
             style={{
               width: '2rem',
               height: '2rem',
@@ -146,6 +153,7 @@ export const PaperModal: React.FC<PaperModalProps> = ({
             overflowY: 'auto',
             lineHeight: 1.65,
             color: 'var(--text)',
+            ...contentStyle,
           }}
         >
           {children}
@@ -159,7 +167,7 @@ export const PaperModal: React.FC<PaperModalProps> = ({
               borderTop: '2px dashed var(--line)',
               display: 'flex',
               justifyContent: 'flex-end',
-              backgroundColor: 'var(--bg-sunken)',
+              backgroundColor: footerBg,
             }}
           >
             {footer}

@@ -17,7 +17,7 @@ interface DeveloperMethod {
   href: string;
 }
 
-export const DeveloperPanel: React.FC = () => {
+export const DeveloperPanel: React.FC = React.memo(() => {
   const { t } = useTranslation();
   const [copyState, setCopyState] = useState<'idle' | 'copied' | 'failed'>('idle');
   const copyTimerRef = useRef<number | null>(null);
@@ -118,7 +118,7 @@ export const DeveloperPanel: React.FC = () => {
               key={method.id}
               data-reveal-item=""
               className="developer-method-slot"
-              style={{ ['--i' as any]: idx }}
+              style={{ '--i': idx }}
             >
               <article className={`developer-method developer-method-${method.id}`}>
                 <div className="developer-method-topline">
@@ -161,4 +161,5 @@ export const DeveloperPanel: React.FC = () => {
       </Paper>
     </Reveal>
   );
-};
+});
+DeveloperPanel.displayName = 'DeveloperPanel';

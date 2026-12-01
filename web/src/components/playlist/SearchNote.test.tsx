@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import '@testing-library/jest-dom/vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { SearchNote } from './SearchNote';
 import { LanguageProvider } from '../../i18n';
 import * as apiClient from '../../api/client';
@@ -101,7 +101,7 @@ describe('SearchNote Component (Phase 4)', () => {
     );
 
     expect(screen.getByTestId('status-alert-error')).toBeInTheDocument();
-    expect(screen.getByText(/Spotify 与 Apple Music 请使用歌单分享链接/)).toBeInTheDocument();
+    expect(screen.getByText(/QQ 音乐.*YouTube Music/)).toBeInTheDocument();
 
     const retryBtn = screen.getByRole('button', { name: '重试' });
     fireEvent.click(retryBtn);
@@ -133,7 +133,7 @@ describe('SearchNote Component (Phase 4)', () => {
     localStorage.clear();
   });
 
-  it('automatically opens KugouAuthModal when URL has ?login=kugou and cleans URL on close', () => {
+  it('automatically opens KugouAuthModal when URL has ?login=kugou and cleans URL on close', async () => {
     window.history.replaceState({}, '', '/?login=kugou');
     vi.spyOn(apiClient, 'fetchKugouQrCode').mockResolvedValue({
       success: true,
@@ -161,14 +161,16 @@ describe('SearchNote Component (Phase 4)', () => {
     );
 
     expect(screen.getByRole('dialog')).toBeInTheDocument();
-    expect(screen.getByText('酷狗音乐 · 扫码解锁')).toBeInTheDocument();
+    expect(await screen.findByText('酷狗音乐 · 扫码解锁')).toBeInTheDocument();
 
     fireEvent.click(screen.getByTestId('kugou-modal-close-btn'));
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
     expect(window.location.search).toBe('');
   });
 
-  it('renders Kugou auth required error with action button and opens login modal', () => {
+  it('renders Kugou auth required error with action button and opens login modal', async () => {
     vi.spyOn(apiClient, 'fetchKugouQrCode').mockResolvedValue({
       success: true,
       data: {
@@ -204,7 +206,7 @@ describe('SearchNote Component (Phase 4)', () => {
 
     fireEvent.click(actionBtn);
     expect(screen.getByRole('dialog')).toBeInTheDocument();
-    expect(screen.getByText('酷狗音乐 · 扫码解锁')).toBeInTheDocument();
+    expect(await screen.findByText('酷狗音乐 · 扫码解锁')).toBeInTheDocument();
   });
 
   it('selects Kugou sample when clicking Kugou sample sticker', () => {
@@ -340,5 +342,103 @@ describe('SearchNote Component (Phase 4)', () => {
 
     expect(screen.queryByText(/不受网络或上游风控影响/)).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /桌面 CLI 独立版/ })).not.toBeInTheDocument();
+  });
+
+  it('morphs parse button into cancel button with aria-busy while loading, and stops LoadingNote at final step', () => {
+    vi.useFakeTimers();
+    try {
+      const handleParse = vi.fn();
+      const handleCancel = vi.fn();
+      render(
+        <LanguageProvider defaultLanguage="zh-CN">
+          <SearchNote
+            inputUrl="https://y.qq.com/n/ryqq/playlist/9044196528"
+            onInputChange={vi.fn()}
+            onClear={vi.fn()}
+            onParse={handleParse}
+            onCancel={handleCancel}
+            isLoading={true}
+            error={null}
+            onRetry={vi.fn()}
+            onSelectSample={vi.fn()}
+          />
+        </LanguageProvider>,
+      );
+
+      expect(screen.queryByRole('button', { name: '解析' })).not.toBeInTheDocument();
+
+      const cancelBtn = screen.getByRole('button', { name: '取消当前请求' });
+      expect(cancelBtn).toHaveAttribute('aria-busy', 'true');
+      expect(cancelBtn).toHaveAttribute('type', 'button');
+      expect(cancelBtn).toHaveTextContent('取消');
+      const notPrevented = fireEvent.click(cancelBtn);
+      expect(notPrevented).toBe(false);
+      expect(handleCancel).toHaveBeenCalledTimes(1);
+      expect(handleParse).not.toHaveBeenCalled();
+
+      const loadingStatus = screen.getByTestId('loading-indicator');
+      expect(loadingStatus).toHaveAttribute('role', 'status');
+      expect(loadingStatus).toHaveAttribute('aria-live', 'polite');
+      expect(loadingStatus).toHaveTextContent('正在翻开歌单...');
+
+      act(() => {
+        vi.advanceTimersByTime(1400);
+      });
+      expect(loadingStatus).toHaveTextContent('正在记下歌曲...');
+
+      act(() => {
+        vi.advanceTimersByTime(1400);
+      });
+      expect(loadingStatus).toHaveTextContent('马上就好...');
+
+      // Must stop at step 3 and not cycle back to step 1
+      act(() => {
+        vi.advanceTimersByTime(5000);
+      });
+      expect(loadingStatus).toHaveTextContent('马上就好...');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('shows countdown and disables retry button on RATE_LIMITED, then re-enables when countdown reaches 0', () => {
+    vi.useFakeTimers();
+    try {
+      const handleRetry = vi.fn();
+      render(
+        <LanguageProvider defaultLanguage="zh-CN">
+          <SearchNote
+            inputUrl="https://y.qq.com/n/ryqq/playlist/9044196528"
+            onInputChange={vi.fn()}
+            onClear={vi.fn()}
+            onParse={vi.fn()}
+            isLoading={false}
+            error={{ code: 'RATE_LIMITED', message: 'Too many requests', retryAfter: 3 }}
+            onRetry={handleRetry}
+            onSelectSample={vi.fn()}
+          />
+        </LanguageProvider>,
+      );
+
+      const countdownBtn = screen.getByRole('button', { name: '请 3 秒后重试' });
+      expect(countdownBtn).toBeDisabled();
+      fireEvent.click(countdownBtn);
+      expect(handleRetry).not.toHaveBeenCalled();
+
+      act(() => {
+        vi.advanceTimersByTime(1000);
+      });
+      expect(screen.getByRole('button', { name: '请 2 秒后重试' })).toBeDisabled();
+
+      act(() => {
+        vi.advanceTimersByTime(2000);
+      });
+      const enabledRetryBtn = screen.getByRole('button', { name: '重试' });
+      expect(enabledRetryBtn).toBeEnabled();
+      fireEvent.click(enabledRetryBtn);
+      expect(handleRetry).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

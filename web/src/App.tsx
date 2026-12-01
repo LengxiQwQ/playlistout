@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useEffect } from 'react';
+import React, { Suspense, useState, useCallback, useEffect } from 'react';
 import { recordVisit } from './api/client';
 import { LanguageProvider, useTranslation } from './i18n';
 import { ThemeProvider } from './theme';
@@ -6,16 +6,16 @@ import { setClarityTag } from './analytics/clarity';
 import { Header } from './components/layout/Header';
 import { Hero } from './components/layout/Hero';
 import { SearchNote } from './components/playlist/SearchNote';
-import { ResultPaper } from './components/playlist/ResultPaper';
-import { UserPlaylistsPaper } from './components/playlist/UserPlaylistsPaper';
+import { LoadingNote } from './components/playlist/LoadingNote';
 import { InfoNotes } from './components/layout/InfoNotes';
 import { PluginEcosystem } from './components/ecosystem/PluginEcosystem';
 // import { DesktopCliSection } from './components/desktop/DesktopCliSection';
 import { DeveloperPanel } from './components/developer/DeveloperPanel';
 import { StatsJournal, RunningDaysStamp } from './components/stats/StatsJournal';
 import { Footer } from './components/layout/Footer';
-import { PrivacyModal } from './components/PrivacyModal';
-import { DisambiguationModal } from './components/playlist/DisambiguationModal';
+import { ModalShellFallback } from './components/ui/ModalShellFallback';
+import { loadKugouAuthModal } from './components/auth/LazyKugouAuthModal';
+import { scheduleIdlePrefetch } from './utils/export/prefetch';
 import { PinboardLayout } from './components/layout/PinboardLayout';
 import { TimelineLayout } from './components/layout/TimelineLayout';
 import { useViewportLayout } from './hooks/useViewportLayout';
@@ -23,9 +23,35 @@ import { useViewMode } from './hooks/useViewMode';
 import { useDisambiguation } from './hooks/useDisambiguation';
 import { useChannelCache } from './hooks/useChannelCache';
 import { usePlaylistParser } from './hooks/usePlaylistParser';
+import { scrollBehavior } from './utils/scroll';
+
+const loadResultPaper = () =>
+  import('./components/playlist/ResultPaper').then((m) => ({ default: m.ResultPaper }));
+const loadUserPlaylistsPaper = () =>
+  import('./components/playlist/UserPlaylistsPaper').then((m) => ({ default: m.UserPlaylistsPaper }));
+const loadPrivacyModal = () =>
+  import('./components/PrivacyModal').then((m) => ({ default: m.PrivacyModal }));
+const loadDisambiguationModal = () =>
+  import('./components/playlist/DisambiguationModal').then((m) => ({ default: m.DisambiguationModal }));
+
+const LazyResultPaper = React.lazy(loadResultPaper);
+const LazyUserPlaylistsPaper = React.lazy(loadUserPlaylistsPaper);
+const LazyPrivacyModal = React.lazy(loadPrivacyModal);
+const LazyDisambiguationModal = React.lazy(loadDisambiguationModal);
+
+const ResultPaperFallback: React.FC = () => (
+  <section
+    className="result-paper-section"
+    style={{ maxWidth: 'var(--result-paper-width)', margin: '0 auto' }}
+  >
+    <LoadingNote />
+  </section>
+);
 
 export const AppContent: React.FC = () => {
   const [isPrivacyOpen, setIsPrivacyOpen] = useState(false);
+  const [hasOpenedPrivacy, setHasOpenedPrivacy] = useState(false);
+  const [hasOpenedDisambiguation, setHasOpenedDisambiguation] = useState(false);
   const { language } = useTranslation();
 
   const { viewMode, setViewMode, saveScrollPosition, returnToBatch, resetViewMode } = useViewMode('single');
@@ -37,7 +63,7 @@ export const AppContent: React.FC = () => {
 
   const scrollToTop = useCallback(() => {
     if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      window.scrollTo({ top: 0, behavior: scrollBehavior() });
     }
   }, []);
 
@@ -46,27 +72,25 @@ export const AppContent: React.FC = () => {
     const performScroll = () => {
       const el = document.getElementById(elementId);
       if (el && typeof el.scrollIntoView === 'function') {
-        el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        el.scrollIntoView({ behavior: scrollBehavior(), block: 'start' });
         return true;
       }
       return false;
     };
 
-    // Wait for React to commit the newly parsed ResultPaper / UserPlaylistsPaper
-    // and ensure smooth scroll occurs after any initial scrollToTop call.
+    // Wait for React to commit the newly parsed ResultPaper / UserPlaylistsPaper;
+    // only retry once if the target element has not mounted yet (e.g. Suspense chunk).
     requestAnimationFrame(() => {
       if (!performScroll()) {
         setTimeout(performScroll, 60);
-      } else {
-        setTimeout(performScroll, 80);
       }
     });
   }, []);
 
   const {
     inputUrl, setInputUrl, state, setState, playlist, userPlaylists,
-    hasCollision, error, feedbackSubmitted, handleParse, handleReload,
-    handleReset, handleQuickSample, handleFeedback, handleSwitchChannel,
+    error, feedbackSubmitted, handleParse, handleReload,
+    handleReset, handleCancelParse, handleRetry, handleQuickSample, handleFeedback, handleSwitchChannel,
     handleViewAllUserPlaylists, handleDrilldownToSingle,
     handleSelectDisambiguationPlaylist, handleSelectDisambiguationUser,
   } = usePlaylistParser({
@@ -83,6 +107,13 @@ export const AppContent: React.FC = () => {
         window.location.replace('/dashboard/' + window.location.search);
       }
     }
+    return scheduleIdlePrefetch(() => {
+      void loadResultPaper();
+      void loadUserPlaylistsPaper();
+      void loadPrivacyModal();
+      void loadDisambiguationModal();
+      void loadKugouAuthModal();
+    });
   }, []);
 
   const layoutMode = useViewportLayout();
@@ -96,17 +127,43 @@ export const AppContent: React.FC = () => {
     returnToBatch(Boolean(userPlaylists));
   }, [setState, returnToBatch, userPlaylists]);
 
+  const handleClearInput = useCallback(() => {
+    setInputUrl('');
+  }, [setInputUrl]);
+
+  const handleTriggerParse = useCallback(() => {
+    void handleParse();
+  }, [handleParse]);
+
+  const handleOpenPrivacy = useCallback(() => {
+    setHasOpenedPrivacy(true);
+    setIsPrivacyOpen(true);
+  }, []);
+
+  const handleClosePrivacy = useCallback(() => {
+    setIsPrivacyOpen(false);
+  }, []);
+
+  if (isDisambiguationOpen && !hasOpenedDisambiguation) {
+    setHasOpenedDisambiguation(true);
+  }
+
+  const hasExistingResult =
+    (viewMode === 'single' && Boolean(playlist)) ||
+    (viewMode === 'batch' && Boolean(userPlaylists));
+
   const headerNode = <Header onBrandClick={handleReset} />;
   const heroNode = <Hero />;
   const searchNode = (
     <SearchNote
       inputUrl={inputUrl}
       onInputChange={setInputUrl}
-      onClear={() => setInputUrl('')}
-      onParse={() => handleParse()}
+      onClear={handleClearInput}
+      onParse={handleTriggerParse}
+      onCancel={handleCancelParse}
       isLoading={state === 'loading'}
-      error={state === 'error' ? error : null}
-      onRetry={() => handleParse()}
+      error={state === 'error' && !hasExistingResult ? error : null}
+      onRetry={handleRetry}
       onFeedback={handleFeedback}
       feedbackSubmitted={feedbackSubmitted}
       onSelectSample={handleQuickSample}
@@ -114,26 +171,37 @@ export const AppContent: React.FC = () => {
   );
 
   const singleResultNode =
-    (state === 'success' || (state === 'loading' && Boolean(playlist))) && viewMode === 'single' && playlist ? (
-      <ResultPaper
-        playlist={playlist}
-        onReset={handleReset}
-        onReturnToBatch={userPlaylists ? handleReturnToBatch : undefined}
-        onReload={handleReload}
-        onSwitchChannel={handleSwitchChannel}
-        isReloading={state === 'loading'}
-        onViewAllUserPlaylists={handleViewAllUserPlaylists}
-      />
+    (state === 'success' || state === 'loading' || state === 'error') && viewMode === 'single' && playlist ? (
+      <Suspense fallback={<ResultPaperFallback />}>
+        <LazyResultPaper
+          playlist={playlist}
+          onReset={handleReset}
+          onReturnToBatch={userPlaylists ? handleReturnToBatch : undefined}
+          onReload={handleReload}
+          onSwitchChannel={handleSwitchChannel}
+          isReloading={state === 'loading'}
+          onViewAllUserPlaylists={handleViewAllUserPlaylists}
+          inlineError={state === 'error' ? error : null}
+          onRetry={handleRetry}
+          onFeedback={handleFeedback}
+          feedbackSubmitted={feedbackSubmitted}
+        />
+      </Suspense>
     ) : null;
 
   const batchResultNode =
-    state === 'success' && viewMode === 'batch' && userPlaylists ? (
-      <UserPlaylistsPaper
-        userData={userPlaylists}
-        onReset={handleReset}
-        onSelectSinglePlaylist={handleDrilldownToSingle}
-        hasSinglePlaylistCollision={hasCollision}
-      />
+    (state === 'success' || state === 'loading' || state === 'error') && viewMode === 'batch' && userPlaylists ? (
+      <Suspense fallback={<ResultPaperFallback />}>
+        <LazyUserPlaylistsPaper
+          userData={userPlaylists}
+          onReset={handleReset}
+          onSelectSinglePlaylist={handleDrilldownToSingle}
+          inlineError={state === 'error' ? error : null}
+          onRetry={handleRetry}
+          onFeedback={handleFeedback}
+          feedbackSubmitted={feedbackSubmitted}
+        />
+      </Suspense>
     ) : null;
 
   const resultNode = singleResultNode || batchResultNode;
@@ -142,7 +210,7 @@ export const AppContent: React.FC = () => {
   const statsNode = <StatsJournal />;
   const developerNode = <DeveloperPanel />;
   const stampNode = <RunningDaysStamp />;
-  const footerNode = <Footer onOpenPrivacy={() => setIsPrivacyOpen(true)} />;
+  const footerNode = <Footer onOpenPrivacy={handleOpenPrivacy} />;
 
   const layoutSlots = {
     header: headerNode,
@@ -165,19 +233,27 @@ export const AppContent: React.FC = () => {
         <TimelineLayout slots={layoutSlots} />
       )}
 
-      <PrivacyModal
-        isOpen={isPrivacyOpen}
-        onClose={() => setIsPrivacyOpen(false)}
-      />
+      {(isPrivacyOpen || hasOpenedPrivacy) && (
+        <Suspense fallback={isPrivacyOpen ? <ModalShellFallback maxWidth="620px" /> : null}>
+          <LazyPrivacyModal
+            isOpen={isPrivacyOpen}
+            onClose={handleClosePrivacy}
+          />
+        </Suspense>
+      )}
 
-      <DisambiguationModal
-        isOpen={isDisambiguationOpen}
-        onClose={closeDisambiguation}
-        queryId={disambiguationQueryId}
-        candidates={disambiguationCandidates}
-        onSelectPlaylist={handleSelectDisambiguationPlaylist}
-        onSelectUserPlaylists={handleSelectDisambiguationUser}
-      />
+      {(isDisambiguationOpen || hasOpenedDisambiguation) && (
+        <Suspense fallback={isDisambiguationOpen ? <ModalShellFallback maxWidth="640px" /> : null}>
+          <LazyDisambiguationModal
+            isOpen={isDisambiguationOpen}
+            onClose={closeDisambiguation}
+            queryId={disambiguationQueryId}
+            candidates={disambiguationCandidates}
+            onSelectPlaylist={handleSelectDisambiguationPlaylist}
+            onSelectUserPlaylists={handleSelectDisambiguationUser}
+          />
+        </Suspense>
+      )}
     </div>
   );
 };

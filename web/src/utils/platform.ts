@@ -4,16 +4,9 @@
  * Designed for seamless extensibility across QQ Music, NetEase Cloud Music, KuGou, Kuwo, etc.
  */
 
-export type SupportedPlatform =
-  | 'qqmusic'
-  | 'netease'
-  | 'kugou'
-  | 'qishui'
-  | 'kuwo'
-  | 'migu'
-  | 'spotify'
-  | 'applemusic'
-  | 'ytmusic';
+import type { PlatformId } from '../constants/platforms';
+
+export type SupportedPlatform = PlatformId;
 
 export interface PlatformConfig {
   id: string;

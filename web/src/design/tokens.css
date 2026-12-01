@@ -19,8 +19,9 @@
   /* Text */
   --text: #43352e;
   --text-muted: #705b4f;
-  --text-faint: #8c776b;
+  --text-faint: #756156;
   --text-on-accent: #ffffff;
+  --btn-sky-text: #ffffff;
 
   /* Lines & Borders */
   --line: rgb(67 53 46 / 0.16);
@@ -41,8 +42,8 @@
   --code-bg: rgb(0 0 0 / 0.06);
 
   /* Primary Button & Toast */
-  --btn-primary-bg: #e1668b;
-  --btn-primary-hover: #d8557d;
+  --btn-primary-bg: #c63d68;
+  --btn-primary-hover: #b3325b;
   --toast-bg: #4a3b34;
   --toast-text: #ffffff;
 
@@ -51,8 +52,8 @@
   --hue-peach: #ee9a6c;
   --hue-lemon: #e3b23c;
   --hue-mint: #4fae8a;
-  --hue-sky: #6a82d4;
-  --hue-taro: #9a7fd8;
+  --hue-sky: #4a62bb;
+  --hue-taro: #7356b6;
   --hue-matcha: #8fb85a;
   --hue-error: #c44b63;
 
@@ -104,8 +105,9 @@
   /* Text */
   --text: #ede4d8;
   --text-muted: #b8aa9c;
-  --text-faint: #8f8276;
+  --text-faint: #9b8e82;
   --text-on-accent: #ffffff;
+  --btn-sky-text: #1b1917;
 
   /* Lines & Borders */
   --line: rgb(237 228 216 / 0.12);
@@ -126,8 +128,8 @@
   --code-bg: rgb(255 255 255 / 0.08);
 
   /* Primary Button & Toast */
-  --btn-primary-bg: #d9668b;
-  --btn-primary-hover: #e4789b;
+  --btn-primary-bg: #c63d68;
+  --btn-primary-hover: #d44b76;
   --toast-bg: #3a3430;
   --toast-text: #ede4d8;
 
@@ -254,7 +256,7 @@
   --btn-primary-shadow: color-mix(in srgb, var(--shadow-color) 75%, transparent);
   --scrollbar-thumb: linear-gradient(180deg, var(--tint-strawberry-bg), var(--tint-mint-bg));
   --scrollbar-thumb-hover: linear-gradient(180deg, var(--tint-strawberry-line), var(--tint-mint-line));
-  --toast-accent: var(--hue-mint);
+  --toast-accent: var(--status-normal-text);
 
   /* Ambient Pastel Glows & Binder Shadows (derived for both themes) */
   --ambient-glow-1: color-mix(in srgb, var(--hue-strawberry) 10%, transparent);

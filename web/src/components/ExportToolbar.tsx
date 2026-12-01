@@ -1,11 +1,13 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import type { Playlist } from '../api/types';
-import { exportPlaylist } from '../utils/export';
+import { exportPlaylist, prefetchXlsx, scheduleIdlePrefetch } from '../utils/export';
 import { formatTracksForClipboard, copyToClipboard, type ClipboardMode } from '../utils/clipboard';
 import { recordExportFormats, recordClipboardEvent } from '../api/client';
 import { trackClarityEvent, setClarityTag } from '../analytics/clarity';
 import { useTranslation } from '../i18n';
+import { useToast } from '../hooks/useToast';
+import { useViewportLayout } from '../hooks/useViewportLayout';
 import { Sticker } from './ui/Sticker';
 import { MarkerButton } from './ui/MarkerButton';
 import { MigrationPanel } from './migration/MigrationPanel';
@@ -56,20 +58,25 @@ const FORMAT_CONFIG: {
 
 export const ExportToolbar: React.FC<ExportToolbarProps> = ({ playlist }) => {
   const { t, format: formatString } = useTranslation();
+  const layoutMode = useViewportLayout();
+  const isCoarsePointer =
+    typeof window !== 'undefined' &&
+    Boolean(window.matchMedia?.('(pointer: coarse)')?.matches);
+  const hideJsonCopy = layoutMode === 'b' || isCoarsePointer;
   const [selectedFormats, setSelectedFormats] = useState<ExportFormat[]>(['xlsx']);
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
-
-  const showToast = (message: string) => {
-    setToastMessage(message);
-    setTimeout(() => {
-      setToastMessage(null);
-    }, 2500);
-  };
+  const [isExporting, setIsExporting] = useState(false);
+  const isExportingRef = useRef(false);
+  const { message: toastMessage, variant: toastVariant, show: showToast } = useToast(2500);
 
   const isDisabled = !playlist || playlist.tracks.length === 0;
 
-  const toggleFormat = (format: ExportFormat) => {
+  useEffect(() => {
     if (isDisabled) return;
+    return scheduleIdlePrefetch(prefetchXlsx);
+  }, [isDisabled]);
+
+  const toggleFormat = (format: ExportFormat) => {
+    if (isDisabled || isExporting) return;
     setSelectedFormats((prev) => {
       if (prev.includes(format)) {
         return prev.filter((f) => f !== format);
@@ -80,50 +87,60 @@ export const ExportToolbar: React.FC<ExportToolbarProps> = ({ playlist }) => {
   };
 
   const handleBatchExport = async () => {
+    if (isExportingRef.current) return;
     if (!playlist || selectedFormats.length === 0) {
       if (selectedFormats.length === 0) {
-        showToast(t.export.selectFormatHint);
+        showToast(t.export.selectFormatHint, 'info');
       }
       return;
     }
+
+    isExportingRef.current = true;
+    setIsExporting(true);
 
     const exportedFiles: string[] = [];
     const exportedFormatsLabels: string[] = [];
     const successfulFormats: ExportFormat[] = [];
 
-    for (let i = 0; i < selectedFormats.length; i++) {
-      const fmt = selectedFormats[i];
-      if (i > 0) {
-        // Stagger multi-file downloads by 350ms so browser download pipeline doesn't suppress them
-        await new Promise((resolve) => setTimeout(resolve, 350));
+    try {
+      for (let i = 0; i < selectedFormats.length; i++) {
+        const fmt = selectedFormats[i];
+        if (i > 0) {
+          // Stagger multi-file downloads by 350ms so browser download pipeline doesn't suppress them
+          await new Promise((resolve) => setTimeout(resolve, 350));
+        }
+        try {
+          const { filename } = await exportPlaylist(playlist, fmt);
+          exportedFiles.push(filename);
+          exportedFormatsLabels.push(fmt.toUpperCase());
+          successfulFormats.push(fmt);
+          setClarityTag('export_format', fmt);
+          trackClarityEvent('playlist_export');
+        } catch (err) {
+          console.error(`Failed to export format ${fmt}:`, err);
+        }
       }
-      try {
-        const { filename } = exportPlaylist(playlist, fmt);
-        exportedFiles.push(filename);
-        exportedFormatsLabels.push(fmt.toUpperCase());
-        successfulFormats.push(fmt);
-        setClarityTag('export_format', fmt);
-        trackClarityEvent('playlist_export');
-      } catch (err) {
-        console.error(`Failed to export format ${fmt}:`, err);
+
+      if (successfulFormats.length > 0) {
+        recordExportFormats(successfulFormats, playlist.tracks.length, playlist.platform || 'qqmusic');
       }
-    }
 
-    if (successfulFormats.length > 0) {
-      recordExportFormats(successfulFormats, playlist.tracks.length, playlist.platform || 'qqmusic');
-    }
-
-    if (exportedFiles.length === 0) {
-      showToast(t.export.toastExportFailed);
-    } else if (exportedFiles.length === 1) {
-      showToast(formatString(t.export.toastExportSuccess, { filename: exportedFiles[0] }));
-    } else {
-      showToast(
-        formatString(t.export.toastExportMultipleSuccess, {
-          count: exportedFiles.length,
-          formats: exportedFormatsLabels.join(', '),
-        }),
-      );
+      if (exportedFiles.length === 0) {
+        showToast(t.export.toastExportFailed, 'error');
+      } else if (exportedFiles.length === 1) {
+        showToast(formatString(t.export.toastExportSuccess, { filename: exportedFiles[0] }), 'success');
+      } else {
+        showToast(
+          formatString(t.export.toastExportMultipleSuccess, {
+            count: exportedFiles.length,
+            formats: exportedFormatsLabels.join(', '),
+          }),
+          'success',
+        );
+      }
+    } finally {
+      isExportingRef.current = false;
+      setIsExporting(false);
     }
   };
 
@@ -133,20 +150,21 @@ export const ExportToolbar: React.FC<ExportToolbarProps> = ({ playlist }) => {
     const ok = await copyToClipboard(text);
     if (ok) {
       if (mode === 'json') {
-        showToast(t.export.toastCopyJsonSuccess);
+        showToast(t.export.toastCopyJsonSuccess, 'success');
       } else {
         showToast(
           formatString(t.export.toastCopySuccess, {
             count: playlist.tracks.length,
             mode: label,
           }),
+          'success',
         );
       }
       recordClipboardEvent(mode, playlist.tracks.length, playlist.platform || 'qqmusic');
       setClarityTag('clipboard_mode', mode);
       trackClarityEvent('clipboard_copy');
     } else {
-      showToast(t.export.toastCopyFailed);
+      showToast(t.export.toastCopyFailed, 'error');
     }
   };
 
@@ -263,14 +281,17 @@ export const ExportToolbar: React.FC<ExportToolbarProps> = ({ playlist }) => {
                 type="button"
                 variant="ink"
                 rotateDeg={-1}
-                disabled={isDisabled}
+                disabled={isDisabled || isExporting}
+                aria-busy={isExporting}
+                onMouseEnter={prefetchXlsx}
+                onFocus={prefetchXlsx}
                 onClick={handleBatchExport}
                 style={{
                   fontSize: '1.25rem',
                   padding: '0.75rem 1.85rem',
                   whiteSpace: 'nowrap',
-                  opacity: isDisabled || selectedFormats.length === 0 ? 0.65 : 1,
-                  cursor: isDisabled ? 'not-allowed' : 'pointer',
+                  opacity: isDisabled || isExporting || selectedFormats.length === 0 ? 0.65 : 1,
+                  cursor: isDisabled || isExporting ? 'not-allowed' : 'pointer',
                 }}
               >
                 {selectedFormats.length === 1
@@ -329,9 +350,9 @@ export const ExportToolbar: React.FC<ExportToolbarProps> = ({ playlist }) => {
         <PlayerExportSection
           playlist={playlist}
           onExportSuccess={(filename) =>
-            showToast(formatString(t.export.toastExportSuccess, { filename }))
+            showToast(formatString(t.export.toastExportSuccess, { filename }), 'success')
           }
-          onExportError={() => showToast(t.export.toastExportFailed)}
+          onExportError={() => showToast(t.export.toastExportFailed, 'error')}
         />
 
         <MigrationPanel playlist={playlist} />
@@ -408,68 +429,80 @@ export const ExportToolbar: React.FC<ExportToolbarProps> = ({ playlist }) => {
             </Sticker>
             </div>
 
-            <div
-              style={{
-                display: 'flex',
-                flexDirection: 'column',
-                alignItems: 'flex-start',
-                gap: '0.35rem',
-              }}
-            >
+            {!hideJsonCopy && (
               <div
-                className="clipboard-json-row"
-                style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.5rem' }}
-              >
-                <span
-                  style={{
-                    fontFamily:
-                      'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Arial, sans-serif',
-                    fontSize: '0.9rem',
-                    fontWeight: 600,
-                    color: 'var(--text-faint)',
-                    flexShrink: 0,
-                  }}
-                >
-                  {t.export.clipboardJsonLabel}
-                </span>
-              <Sticker
-                type="button"
-                color="blue"
-                rotateDeg={1}
-                disabled={isDisabled}
-                onClick={() => handleCopy('json', t.export.copyJson)}
-                className="font-handwriting clipboard-copy-button clipboard-json-copy-button"
+                className="clipboard-json-section"
                 style={{
-                  padding: '0.35rem 0.85rem',
-                  fontSize: '1.05rem',
-                  cursor: isDisabled ? 'not-allowed' : 'pointer',
-                  fontWeight: 700,
-                  border: '1.5px solid var(--line-ink)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'flex-start',
+                  gap: '0.35rem',
                 }}
               >
-                📋 {t.export.copyJson}
-              </Sticker>
+                <div
+                  className="clipboard-json-row"
+                  style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.5rem' }}
+                >
+                  <span
+                    style={{
+                      fontFamily:
+                        'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Arial, sans-serif',
+                      fontSize: '0.9rem',
+                      fontWeight: 600,
+                      color: 'var(--text-faint)',
+                      flexShrink: 0,
+                    }}
+                  >
+                    {t.export.clipboardJsonLabel}
+                  </span>
+                <Sticker
+                  type="button"
+                  color="blue"
+                  rotateDeg={1}
+                  disabled={isDisabled}
+                  onClick={() => handleCopy('json', t.export.copyJson)}
+                  className="font-handwriting clipboard-copy-button clipboard-json-copy-button"
+                  style={{
+                    padding: '0.35rem 0.85rem',
+                    fontSize: '1.05rem',
+                    cursor: isDisabled ? 'not-allowed' : 'pointer',
+                    fontWeight: 700,
+                    border: '1.5px solid var(--line-ink)',
+                  }}
+                >
+                  📋 {t.export.copyJson}
+                </Sticker>
+                </div>
               </div>
-            </div>
+            )}
           </div>
         </div>
       </div>
 
       {/* Journal Paper Toast Feedback */}
       {toastMessage && (() => {
+        const isErrorToast = toastVariant === 'error';
+        const isInfoToast = toastVariant === 'info';
+        const toastIcon = isErrorToast ? '✕' : isInfoToast ? 'ℹ' : '✓';
+        const toastIconColor = isErrorToast
+          ? 'var(--status-error-text)'
+          : isInfoToast
+          ? 'var(--tint-sky-fg)'
+          : 'var(--status-normal-text)';
         const toastNode = (
           <div
             className="export-toast sticker font-handwriting"
             role="status"
             aria-live="polite"
             data-testid="export-toast"
+            data-variant={toastVariant}
             style={{
               position: 'fixed',
               bottom: '2rem',
               left: '50%',
               transform: 'translateX(-50%)',
-              backgroundColor: 'var(--bg-surface)',
-              color: 'var(--text)',
+              backgroundColor: isErrorToast ? 'var(--status-error-bg)' : 'var(--bg-surface)',
+              color: isErrorToast ? 'var(--status-error-text)' : 'var(--text)',
               padding: '0.65rem 1.35rem',
               borderRadius: '9999px',
               maxWidth: 'calc(100vw - 2rem)',
@@ -483,11 +516,13 @@ export const ExportToolbar: React.FC<ExportToolbarProps> = ({ playlist }) => {
               textAlign: 'center',
               animation: 'toastSlideUp 0.2s cubic-bezier(0.16, 1, 0.3, 1)',
               boxShadow: 'var(--shadow-cutout)',
-              border: '2.5px solid var(--line-ink)',
+              border: `2.5px solid ${isErrorToast ? 'var(--status-error-border)' : 'var(--line-ink)'}`,
               whiteSpace: 'nowrap',
             }}
           >
-            <span style={{ color: 'var(--status-normal-text)', flexShrink: 0 }}>✓</span>
+            <span className="export-toast-icon" style={{ color: toastIconColor, flexShrink: 0 }} aria-hidden="true">
+              {toastIcon}
+            </span>
             <span>{toastMessage}</span>
           </div>
         );

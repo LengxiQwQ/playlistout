@@ -6,6 +6,7 @@ import {
   CLARITY_TAG_KEYS,
   classifyPlaylistSize,
   initClarity,
+  scheduleClarityInit,
   isClarityInitialized,
   shouldEnableClarity,
   trackClarityEvent,
@@ -77,54 +78,79 @@ describe('Microsoft Clarity Adapter', () => {
   });
 
   describe('Environment Guard & Initialization', () => {
-    it('disables Clarity by default in test mode', () => {
+    it('disables Clarity by default in test mode', async () => {
       expect(shouldEnableClarity()).toBe(false);
-      const initialized = initClarity();
+      const initialized = await initClarity();
       expect(initialized).toBe(false);
       expect(isClarityInitialized()).toBe(false);
       expect(Clarity.init).not.toHaveBeenCalled();
     });
 
-    it('prevents duplicate initialization (React StrictMode protection)', () => {
+    it('prevents duplicate initialization (React StrictMode protection)', async () => {
       window.localStorage.setItem('playlistout_clarity_debug', 'true');
       expect(shouldEnableClarity()).toBe(true);
 
-      const firstCall = initClarity('custom-test-id');
+      const [firstCall, concurrentCall] = await Promise.all([
+        initClarity('custom-test-id'),
+        initClarity('custom-test-id'),
+      ]);
       expect(firstCall).toBe(true);
+      expect(concurrentCall).toBe(true);
       expect(isClarityInitialized()).toBe(true);
       expect(Clarity.init).toHaveBeenCalledTimes(1);
       expect(Clarity.init).toHaveBeenCalledWith('custom-test-id');
 
-      // Second call (e.g. StrictMode remount or HMR)
-      const secondCall = initClarity('custom-test-id');
+      // Subsequent call (e.g. StrictMode remount or HMR)
+      const secondCall = await initClarity('custom-test-id');
       expect(secondCall).toBe(true);
       // Ensure Clarity.init was NOT called a second time
       expect(Clarity.init).toHaveBeenCalledTimes(1);
     });
 
-    it('initializes with default project ID when enabled and none provided', () => {
+    it('initializes with default project ID when enabled and none provided', async () => {
       window.localStorage.setItem('playlistout_clarity_debug', 'true');
       _resetClarityForTesting();
 
-      const success = initClarity();
+      const success = await initClarity();
       expect(success).toBe(true);
       expect(Clarity.init).toHaveBeenCalledWith('yloiqvw5lu');
     });
 
-    it('fails silently and returns false when Clarity.init throws an exception', () => {
+    it('fails silently and returns false when Clarity.init throws an exception', async () => {
       window.localStorage.setItem('playlistout_clarity_debug', 'true');
       (Clarity.init as any).mockImplementationOnce(() => {
         throw new Error('Blocked by adblocker / client security policy');
       });
 
       let initResult: boolean | undefined;
-      expect(() => {
-        initResult = initClarity('custom-test-id');
-      }).not.toThrow();
+      await expect(
+        (async () => {
+          initResult = await initClarity('custom-test-id');
+        })(),
+      ).resolves.not.toThrow();
 
       expect(initResult).toBe(false);
       expect(isClarityInitialized()).toBe(false);
       expect(Clarity.init).toHaveBeenCalledTimes(1);
+    });
+
+    it('schedules initialization after load and idle callback when enabled', async () => {
+      vi.useFakeTimers();
+      try {
+        window.localStorage.setItem('playlistout_clarity_debug', 'true');
+        const originalRic = (window as any).requestIdleCallback;
+        (window as any).requestIdleCallback = undefined;
+
+        const cancel = scheduleClarityInit();
+        expect(Clarity.init).not.toHaveBeenCalled();
+
+        await vi.advanceTimersByTimeAsync(2000);
+        expect(Clarity.init).toHaveBeenCalledTimes(1);
+        cancel();
+        (window as any).requestIdleCallback = originalRic;
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it('enforces host guard: only canonical production host returns true', () => {
@@ -152,9 +178,32 @@ describe('Microsoft Clarity Adapter', () => {
       expect(Clarity.setTag).not.toHaveBeenCalled();
     });
 
-    it('safely handles errors inside Clarity.event when initialized without throwing', () => {
+    it('queues valid events and tags before load, enforces whitelist, and replays after initClarity', async () => {
+      _resetClarityForTesting();
+
+      // Queue both valid and invalid values before Clarity initializes
+      setClarityTag('language', 'zh-CN');
+      setClarityTag('platform', 'https://y.qq.com/n/ryqq/playlist/12345' as any);
+      setClarityTag('export_format', 'pdf' as any);
+      trackClarityEvent('playlist_export');
+      trackClarityEvent('page_visit' as any);
+
+      expect(Clarity.setTag).not.toHaveBeenCalled();
+      expect(Clarity.event).not.toHaveBeenCalled();
+
       window.localStorage.setItem('playlistout_clarity_debug', 'true');
-      initClarity('test-id');
+      const ok = await initClarity('test-id');
+      expect(ok).toBe(true);
+
+      expect(Clarity.setTag).toHaveBeenCalledTimes(1);
+      expect(Clarity.setTag).toHaveBeenCalledWith('language', 'zh-CN');
+      expect(Clarity.event).toHaveBeenCalledTimes(1);
+      expect(Clarity.event).toHaveBeenCalledWith('playlist_export');
+    });
+
+    it('safely handles errors inside Clarity.event when initialized without throwing', async () => {
+      window.localStorage.setItem('playlistout_clarity_debug', 'true');
+      await initClarity('test-id');
       expect(isClarityInitialized()).toBe(true);
 
       (Clarity.event as any).mockImplementationOnce(() => {
@@ -165,9 +214,9 @@ describe('Microsoft Clarity Adapter', () => {
       expect(Clarity.event).toHaveBeenCalledWith('playlist_export');
     });
 
-    it('safely handles errors inside Clarity.setTag when initialized without throwing', () => {
+    it('safely handles errors inside Clarity.setTag when initialized without throwing', async () => {
       window.localStorage.setItem('playlistout_clarity_debug', 'true');
-      initClarity('test-id');
+      await initClarity('test-id');
       expect(isClarityInitialized()).toBe(true);
 
       (Clarity.setTag as any).mockImplementationOnce(() => {
@@ -178,9 +227,9 @@ describe('Microsoft Clarity Adapter', () => {
       expect(Clarity.setTag).toHaveBeenCalledWith('platform', 'qqmusic');
     });
 
-    it('rejects invalid, unknown, or non-whitelisted tag values at runtime', () => {
+    it('rejects invalid, unknown, or non-whitelisted tag values at runtime', async () => {
       window.localStorage.setItem('playlistout_clarity_debug', 'true');
-      initClarity('test-id');
+      await initClarity('test-id');
       expect(isClarityInitialized()).toBe(true);
 
       // Attempt to pass arbitrary or sensitive values

@@ -1,13 +1,47 @@
 import { useState, useRef, useCallback } from 'react';
-import type { Playlist, UserPlaylistsData, ApiError } from '../api/types';
+import type { ApiResponse, Playlist, UserPlaylistsData, ApiError } from '../api/types';
+import {
+  type PlatformId,
+  type UserPlaylistPlatformId,
+  isSupportedPlatform,
+  isUserPlaylistPlatform,
+} from '../constants/platforms';
 import type { SupportedPlatform } from '../utils/platform';
 import { validatePlaylistInput } from '../utils/validation';
 import { parsePlaylist, fetchUserPlaylists, submitFeedback, clearParseCache } from '../api/client';
 import { clearKugouAuth, getKugouAuth } from '../utils/kugouAuth';
 import { trackClarityEvent, setClarityTag, classifyPlaylistSize } from '../analytics/clarity';
+import { pickLookupFailure } from '../utils/lookupFailure';
 import type { DisambiguationItem } from '../components/playlist/DisambiguationModal';
 
 export type AppState = 'idle' | 'loading' | 'success' | 'error';
+
+/**
+ * Maps a raw platform string to a supported PlatformId, or returns `fallback`.
+ */
+export function resolveSinglePlatform(
+  platform?: string,
+  fallback?: PlatformId,
+): PlatformId | undefined {
+  return isSupportedPlatform(platform) ? platform : fallback;
+}
+
+/**
+ * Maps a raw platform string to a user-playlist-capable platform, defaulting to 'qqmusic'.
+ */
+export function resolveUserPlatform(platform?: string): UserPlaylistPlatformId {
+  return isUserPlaylistPlatform(platform) ? platform : 'qqmusic';
+}
+
+/**
+ * Returns the user-playlist platform for short-link fallback, or null when the
+ * short-link platform does not support user homepage fallback.
+ */
+export function resolveShortLinkUserFallbackPlatform(
+  platform?: string,
+): UserPlaylistPlatformId | null {
+  return isUserPlaylistPlatform(platform) ? platform : null;
+}
 
 export interface UsePlaylistParserOptions {
   scrollToTop: () => void;
@@ -28,7 +62,6 @@ export function usePlaylistParser(options: UsePlaylistParserOptions) {
     scrollToTop,
     scrollToElement,
     setCachedChannel,
-    getCachedChannel,
     setViewMode,
     openDisambiguation,
     closeDisambiguation,
@@ -42,16 +75,45 @@ export function usePlaylistParser(options: UsePlaylistParserOptions) {
   const [state, setState] = useState<AppState>('idle');
   const [playlist, setPlaylist] = useState<Playlist | null>(null);
   const [userPlaylists, setUserPlaylists] = useState<UserPlaylistsData | null>(null);
-  const [hasCollision, setHasCollision] = useState<boolean>(false);
   const [error, setError] = useState<ApiError | null>(null);
   const [feedbackSubmitted, setFeedbackSubmitted] = useState(false);
 
   const abortControllerRef = useRef<AbortController | null>(null);
   const requestIdRef = useRef<number>(0);
   const inFlightTargetRef = useRef<string | null>(null);
+  const lastRetryActionRef = useRef<(() => void) | null>(null);
+
+  // Latest-ref pattern: keep callback identities stable across inputUrl / state / playlist updates
+  const optionsRef = useRef(options);
+  optionsRef.current = options;
+  const inputUrlRef = useRef(inputUrl);
+  inputUrlRef.current = inputUrl;
+  const stateRef = useRef(state);
+  stateRef.current = state;
+  const playlistRef = useRef(playlist);
+  playlistRef.current = playlist;
+  const userPlaylistsRef = useRef(userPlaylists);
+  userPlaylistsRef.current = userPlaylists;
+  const errorRef = useRef(error);
+  errorRef.current = error;
+  const feedbackSubmittedRef = useRef(feedbackSubmitted);
+  feedbackSubmittedRef.current = feedbackSubmitted;
+
+  /**
+   * Cancels the in-flight request (if any) and invalidates its request id, so every
+   * pending `await` in that request sees itself as stale and exits without touching state.
+   */
+  const cancelInFlight = useCallback(() => {
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+    }
+    abortControllerRef.current = null;
+    requestIdRef.current++;
+    inFlightTargetRef.current = null;
+  }, []);
 
   const recordClarityParseSuccess = useCallback((platform?: string, trackCount?: number) => {
-    if (platform === 'qqmusic' || platform === 'netease' || platform === 'kugou' || platform === 'qishui' || platform === 'kuwo' || platform === 'migu' || platform === 'spotify' || platform === 'applemusic' || platform === 'ytmusic') {
+    if (isSupportedPlatform(platform)) {
       setClarityTag('platform', platform);
     }
     const bucket = classifyPlaylistSize(trackCount);
@@ -62,11 +124,56 @@ export function usePlaylistParser(options: UsePlaylistParserOptions) {
   }, []);
 
   const recordClarityParseFailure = useCallback((platform?: string) => {
-    if (platform === 'qqmusic' || platform === 'netease' || platform === 'kugou' || platform === 'qishui' || platform === 'kuwo' || platform === 'migu' || platform === 'spotify' || platform === 'applemusic' || platform === 'ytmusic') {
+    if (isSupportedPlatform(platform)) {
       setClarityTag('platform', platform);
     }
     trackClarityEvent('playlist_parse_failure');
   }, []);
+
+  const applyPlaylistResult = useCallback(
+    (
+      data: Playlist,
+      opts?: {
+        platformHint?: string;
+        skipScroll?: boolean;
+        preserveUserPlaylists?: boolean;
+        cacheChannel?: boolean;
+      },
+    ) => {
+      if (data.retrieval?.reason === 'auth_invalid') {
+        clearKugouAuth();
+      }
+      setPlaylist(data);
+      if (opts?.cacheChannel !== false) {
+        setCachedChannel(data);
+      }
+      if (!opts?.preserveUserPlaylists) {
+        setUserPlaylists(null);
+      }
+      setViewMode('single');
+      setState('success');
+      if (!opts?.skipScroll) {
+        scrollToElement('result');
+      }
+      recordClarityParseSuccess(
+        data.platform || opts?.platformHint || 'qqmusic',
+        data.trackCount ?? data.tracks?.length,
+      );
+    },
+    [setCachedChannel, setViewMode, scrollToElement, recordClarityParseSuccess],
+  );
+
+  const applyUserPlaylistsResult = useCallback(
+    (data: UserPlaylistsData, platformHint?: string) => {
+      setUserPlaylists(data);
+      setPlaylist(null);
+      setViewMode('batch');
+      setState('success');
+      scrollToElement('user-playlists');
+      recordClarityParseSuccess(data.platform || platformHint || 'qqmusic');
+    },
+    [setViewMode, scrollToElement, recordClarityParseSuccess],
+  );
 
   const handleParse = useCallback(
     async (
@@ -78,27 +185,36 @@ export function usePlaylistParser(options: UsePlaylistParserOptions) {
       skipScroll?: boolean,
       forceRefresh?: boolean,
     ) => {
-      const rawTarget = (urlToParse !== undefined ? urlToParse : (inputUrl || playlist?.sourceUrl || playlist?.id || '')).trim();
+      const currentInputUrl = inputUrlRef.current;
+      const currentPlaylist = playlistRef.current;
+      const rawTarget = (urlToParse !== undefined ? urlToParse : (currentInputUrl || currentPlaylist?.sourceUrl || currentPlaylist?.id || '')).trim();
+
+      lastRetryActionRef.current = () => {
+        void handleParse(urlToParse, platformHint, modeHint, isSample, channelHint, skipScroll, forceRefresh);
+      };
 
       // 1. Client-side fast validation
       const validation = validatePlaylistInput(rawTarget);
       if (!validation.valid) {
+        // A newer (invalid) submission supersedes any request still in flight.
+        cancelInFlight();
         setState('error');
         setError({
           code: validation.code || 'INVALID_INPUT',
           message: validation.error || '请输入有效的歌单链接、QQ 号或主页链接。',
+          details: validation.reason ? { reason: validation.reason } : undefined,
         });
         recordClarityParseFailure();
         return;
       }
 
       const targetUrl = validation.cleanedInput || rawTarget;
-      if (urlToParse === undefined && targetUrl !== inputUrl) {
+      if (urlToParse === undefined && targetUrl !== currentInputUrl) {
         setInputUrl(targetUrl);
       }
 
       // Prevent duplicate concurrent requests for the same target if already loading
-      if (state === 'loading' && inFlightTargetRef.current === targetUrl && !forceRefresh) {
+      if (stateRef.current === 'loading' && inFlightTargetRef.current === targetUrl && !forceRefresh) {
         return;
       }
 
@@ -111,10 +227,11 @@ export function usePlaylistParser(options: UsePlaylistParserOptions) {
       abortControllerRef.current = controller;
       const currentRequestId = ++requestIdRef.current;
       inFlightTargetRef.current = targetUrl;
+      // True once this request was superseded (newer request / reset) or aborted.
+      const isStale = () => requestIdRef.current !== currentRequestId || controller.signal.aborted;
 
       setState('loading');
       setError(null);
-      setHasCollision(false);
       setFeedbackSubmitted(false);
 
       // Smoothly bring user to top so loading animation in SearchNote is visible
@@ -125,12 +242,7 @@ export function usePlaylistParser(options: UsePlaylistParserOptions) {
       try {
         // Fast path for explicit user batch mode
         if (modeHint === 'user') {
-          const platform =
-            platformHint === 'netease'
-              ? 'netease'
-              : platformHint === 'kugou'
-              ? 'kugou'
-              : 'qqmusic';
+          const platform = resolveUserPlatform(platformHint);
           if (platform === 'kugou' && !getKugouAuth()) {
             setState('error');
             setError({
@@ -143,15 +255,10 @@ export function usePlaylistParser(options: UsePlaylistParserOptions) {
           }
           const targetInput = validation.extractedUin || targetUrl;
           const res = await fetchUserPlaylists(targetInput, controller.signal, platform);
-          if (requestIdRef.current !== currentRequestId) return;
+          if (isStale()) return;
 
           if (res.success) {
-            setUserPlaylists(res.data);
-            setPlaylist(null);
-            setViewMode('batch');
-            setState('success');
-            scrollToElement('user-playlists');
-            recordClarityParseSuccess(platform);
+            applyUserPlaylistsResult(res.data, platform);
           } else {
             setError(res.error);
             setState('error');
@@ -168,24 +275,10 @@ export function usePlaylistParser(options: UsePlaylistParserOptions) {
             : forceRefresh
             ? await parsePlaylist(targetUrl, controller.signal, platform, undefined, isSample, undefined, undefined, true)
             : await parsePlaylist(targetUrl, controller.signal, platform, undefined, isSample);
-          if (requestIdRef.current !== currentRequestId) return;
+          if (isStale()) return;
 
           if (res.success) {
-            if (res.data.retrieval?.reason === 'auth_invalid') {
-              clearKugouAuth();
-            }
-            setPlaylist(res.data);
-            setCachedChannel(res.data);
-            setUserPlaylists(null);
-            setViewMode('single');
-            setState('success');
-            if (!skipScroll) {
-              scrollToElement('result');
-            }
-            recordClarityParseSuccess(
-              res.data.platform || platform || 'qqmusic',
-              res.data.trackCount ?? res.data.tracks?.length,
-            );
+            applyPlaylistResult(res.data, { platformHint: platform, skipScroll });
           } else {
             setError(res.error);
             setState('error');
@@ -197,12 +290,7 @@ export function usePlaylistParser(options: UsePlaylistParserOptions) {
         // Case A: User profile URL -> Fetch user playlists directly
         if (validation.kind === 'user_profile_url') {
           const targetInput = validation.extractedUin || targetUrl;
-          const platform =
-            validation.platform === 'netease'
-              ? 'netease'
-              : validation.platform === 'kugou'
-              ? 'kugou'
-              : 'qqmusic';
+          const platform = resolveUserPlatform(validation.platform);
           if (platform === 'kugou' && !getKugouAuth()) {
             setState('error');
             setError({
@@ -214,15 +302,10 @@ export function usePlaylistParser(options: UsePlaylistParserOptions) {
             return;
           }
           const res = await fetchUserPlaylists(targetInput, controller.signal, platform);
-          if (requestIdRef.current !== currentRequestId) return;
+          if (isStale()) return;
 
           if (res.success) {
-            setUserPlaylists(res.data);
-            setPlaylist(null);
-            setViewMode('batch');
-            setState('success');
-            scrollToElement('user-playlists');
-            recordClarityParseSuccess(platform);
+            applyUserPlaylistsResult(res.data, platform);
           } else {
             setError(res.error);
             setState('error');
@@ -231,66 +314,30 @@ export function usePlaylistParser(options: UsePlaylistParserOptions) {
           return;
         }
 
-        // Case B: Short link -> Try single playlist first, fallback to user profile
+        // Case B: Short link -> Try single playlist first, fallback to user profile (qqmusic/netease/kugou only)
         if (validation.kind === 'short_link') {
-          const platform =
-            validation.platform === 'netease'
-              ? 'netease'
-              : validation.platform === 'kugou'
-              ? 'kugou'
-              : validation.platform === 'qishui'
-              ? 'qishui'
-              : validation.platform === 'spotify'
-              ? 'spotify'
-              : validation.platform === 'applemusic'
-              ? 'applemusic'
-              : validation.platform === 'ytmusic'
-              ? 'ytmusic'
-              : validation.platform === 'migu'
-              ? 'migu'
-              : validation.platform === 'qqmusic'
-              ? 'qqmusic'
-              : undefined;
+          const platform = resolveSinglePlatform(validation.platform);
           const singleRes = channelHint
             ? await parsePlaylist(targetUrl, controller.signal, platform, undefined, undefined, channelHint).catch(() => null)
             : await parsePlaylist(targetUrl, controller.signal, platform).catch(() => null);
-          if (requestIdRef.current !== currentRequestId) return;
+          if (isStale()) return;
 
           if (singleRes && singleRes.success && singleRes.data) {
-            if (singleRes.data.retrieval?.reason === 'auth_invalid') {
-              clearKugouAuth();
-            }
-            setPlaylist(singleRes.data);
-            setCachedChannel(singleRes.data);
-            setUserPlaylists(null);
-            setViewMode('single');
-            setState('success');
-            if (!skipScroll) {
-              scrollToElement('result');
-            }
-            recordClarityParseSuccess(
-              singleRes.data.platform || platform || 'unknown',
-              singleRes.data.trackCount ?? singleRes.data.tracks?.length,
-            );
+            applyPlaylistResult(singleRes.data, { platformHint: platform || 'unknown', skipScroll });
             return;
           }
 
-          // Fallback to user playlists (e.g. user homepage short link)
-          const userPlatform =
-            platform === 'netease' || platform === 'kugou' || platform === 'qqmusic'
-              ? platform
-              : 'netease';
-          const userRes = await fetchUserPlaylists(targetUrl, controller.signal, userPlatform).catch(() => null);
-          if (requestIdRef.current !== currentRequestId) return;
+          // Fallback to user playlists (only supported for qqmusic / netease / kugou)
+          const userFallbackPlatform = resolveShortLinkUserFallbackPlatform(platform);
+          let userRes: ApiResponse<UserPlaylistsData> | null = null;
+          if (userFallbackPlatform) {
+            userRes = await fetchUserPlaylists(targetUrl, controller.signal, userFallbackPlatform).catch(() => null);
+            if (isStale()) return;
 
-          if (userRes && userRes.success && userRes.data && userRes.data.playlists.length > 0) {
-            setUserPlaylists(userRes.data);
-            setPlaylist(null);
-            setViewMode('batch');
-            setState('success');
-            scrollToElement('user-playlists');
-            recordClarityParseSuccess(platform || 'netease');
-            return;
+            if (userRes && userRes.success && userRes.data && userRes.data.playlists.length > 0) {
+              applyUserPlaylistsResult(userRes.data, userFallbackPlatform);
+              return;
+            }
           }
 
           setError(
@@ -307,51 +354,20 @@ export function usePlaylistParser(options: UsePlaylistParserOptions) {
 
         // Case C: Explicit single playlist URL -> Parse single playlist directly
         if (validation.kind === 'single_playlist_url') {
-          const platform =
-            validation.platform === 'netease'
-              ? 'netease'
-              : validation.platform === 'kugou'
-              ? 'kugou'
-              : validation.platform === 'qishui'
-              ? 'qishui'
-              : validation.platform === 'kuwo'
-              ? 'kuwo'
-              : validation.platform === 'spotify'
-              ? 'spotify'
-              : validation.platform === 'applemusic'
-              ? 'applemusic'
-              : validation.platform === 'ytmusic'
-              ? 'ytmusic'
-              : validation.platform === 'migu'
-              ? 'migu'
-              : 'qqmusic';
+          const platform = resolveSinglePlatform(validation.platform, 'qqmusic')!;
           const res = channelHint
             ? await parsePlaylist(targetUrl, controller.signal, platform, undefined, undefined, channelHint, undefined, forceRefresh)
             : forceRefresh
             ? await parsePlaylist(targetUrl, controller.signal, platform, undefined, undefined, undefined, undefined, true)
             : await parsePlaylist(targetUrl, controller.signal, platform);
-          if (requestIdRef.current !== currentRequestId) return;
+          if (isStale()) return;
 
           if (res.success) {
-            if (res.data.retrieval?.reason === 'auth_invalid') {
-              clearKugouAuth();
-            }
-            setPlaylist(res.data);
-            setCachedChannel(res.data);
-            setUserPlaylists(null);
-            setViewMode('single');
-            setState('success');
-            if (!skipScroll) {
-              scrollToElement('result');
-            }
-            recordClarityParseSuccess(
-              res.data.platform || platform || 'qqmusic',
-              res.data.trackCount ?? res.data.tracks?.length,
-            );
+            applyPlaylistResult(res.data, { platformHint: platform, skipScroll });
           } else {
             setError(res.error);
             setState('error');
-            recordClarityParseFailure(platform || 'qqmusic');
+            recordClarityParseFailure(platform);
           }
           return;
         }
@@ -364,25 +380,19 @@ export function usePlaylistParser(options: UsePlaylistParserOptions) {
               ? await parsePlaylist(targetUrl, controller.signal, 'qishui', undefined, undefined, channelHint).catch(() => null)
               : await parsePlaylist(targetUrl, controller.signal, 'qishui').catch(() => null);
 
-            if (requestIdRef.current !== currentRequestId) return;
+            if (isStale()) return;
 
             if (qishuiRes && qishuiRes.success && qishuiRes.data && qishuiRes.data.name) {
-              setPlaylist(qishuiRes.data);
-              setCachedChannel(qishuiRes.data);
-              setUserPlaylists(null);
-              setViewMode('single');
-              setState('success');
-              if (!skipScroll) {
-                scrollToElement('result');
-              }
-              recordClarityParseSuccess('qishui', qishuiRes.data.trackCount ?? qishuiRes.data.tracks?.length);
+              applyPlaylistResult(qishuiRes.data, { platformHint: 'qishui', skipScroll });
               return;
             }
 
-            setError({
-              code: 'PLAYLIST_NOT_FOUND',
-              message: `未找到 ID 为 “${targetUrl}” 的汽水音乐歌单，请检查输入是否正确。`,
-            });
+            setError(
+              pickLookupFailure([qishuiRes], {
+                code: 'PLAYLIST_NOT_FOUND',
+                message: `未找到 ID 为 “${targetUrl}” 的汽水音乐歌单，请检查输入是否正确。`,
+              }),
+            );
             setState('error');
             recordClarityParseFailure('qishui');
             return;
@@ -395,7 +405,7 @@ export function usePlaylistParser(options: UsePlaylistParserOptions) {
             fetchUserPlaylists(targetUrl, controller.signal, 'netease').catch(() => null),
           ]);
 
-          if (requestIdRef.current !== currentRequestId) return;
+          if (isStale()) return;
 
           const candidates: DisambiguationItem[] = [];
 
@@ -452,38 +462,22 @@ export function usePlaylistParser(options: UsePlaylistParserOptions) {
           }
 
           if (candidates.length === 0) {
-            const anyNetworkError = [qqSingleRes, qqUserRes, neteaseSingleRes, neteaseUserRes].find(
-              (r) => r && !r.success && r.error.code === 'NETWORK_ERROR',
-            );
-            if (anyNetworkError && !anyNetworkError.success) {
-              setError(anyNetworkError.error);
-            } else {
-              setError({
+            // Rate limiting / upstream / network failures must not be reported as "not found".
+            setError(
+              pickLookupFailure([qqSingleRes, qqUserRes, neteaseSingleRes, neteaseUserRes], {
                 code: 'PLAYLIST_NOT_FOUND',
                 message: `在 QQ 音乐 与 网易云音乐 中均未找到 ID 为 “${targetUrl}” 的歌单或用户公开主页，请检查输入是否正确。`,
-              });
-            }
+              }),
+            );
             setState('error');
             recordClarityParseFailure();
           } else if (candidates.length === 1) {
             // Unambiguous: Directly load matched item
             const only = candidates[0];
             if (only.type === 'playlist') {
-              const matchedPlaylist = only.data as Playlist;
-              setPlaylist(matchedPlaylist);
-              setCachedChannel(matchedPlaylist);
-              setUserPlaylists(null);
-              setViewMode('single');
-              setState('success');
-              scrollToElement('result');
-              recordClarityParseSuccess(only.platform, only.count);
+              applyPlaylistResult(only.data as Playlist, { platformHint: only.platform });
             } else {
-              setUserPlaylists(only.data as UserPlaylistsData);
-              setPlaylist(null);
-              setViewMode('batch');
-              setState('success');
-              scrollToElement('user-playlists');
-              recordClarityParseSuccess(only.platform);
+              applyUserPlaylistsResult(only.data as UserPlaylistsData, only.platform);
             }
           } else {
             // Ambiguous: 2 or more targets matched across platforms/types
@@ -493,20 +487,17 @@ export function usePlaylistParser(options: UsePlaylistParserOptions) {
           return;
         }
       } catch (err: unknown) {
-        if (err instanceof Error && err.name === 'AbortError') {
-          if (requestIdRef.current !== currentRequestId) {
-            return;
-          }
+        // Aborted (reset / superseded) requests exit silently: no error, no telemetry.
+        if ((err instanceof Error && err.name === 'AbortError') || isStale()) {
+          return;
         }
 
-        if (requestIdRef.current === currentRequestId) {
-          setError({
-            code: 'NETWORK_ERROR',
-            message: '网络连接异常，请检查网络连接后重试。',
-          });
-          setState('error');
-          recordClarityParseFailure();
-        }
+        setError({
+          code: 'NETWORK_ERROR',
+          message: '网络连接异常，请检查网络连接后重试。',
+        });
+        setState('error');
+        recordClarityParseFailure();
       } finally {
         if (requestIdRef.current === currentRequestId) {
           inFlightTargetRef.current = null;
@@ -514,15 +505,11 @@ export function usePlaylistParser(options: UsePlaylistParserOptions) {
       }
     },
     [
-      inputUrl,
-      state,
-      playlist,
-      scrollToElement,
+      cancelInFlight,
       scrollToTop,
-      setCachedChannel,
-      setViewMode,
       openDisambiguation,
-      recordClarityParseSuccess,
+      applyPlaylistResult,
+      applyUserPlaylistsResult,
       recordClarityParseFailure,
     ],
   );
@@ -533,50 +520,58 @@ export function usePlaylistParser(options: UsePlaylistParserOptions) {
   }, [scrollToTop, handleParse]);
 
   const handleReset = useCallback(() => {
-    if (abortControllerRef.current) {
-      abortControllerRef.current.abort();
-    }
+    // Invalidate (not just abort) the in-flight request so its AbortError / swallowed
+    // `.catch(() => null)` branches cannot surface an error after the reset.
+    cancelInFlight();
+    lastRetryActionRef.current = null;
     clearParseCache();
     setInputUrl('');
     setPlaylist(null);
     setUserPlaylists(null);
     clearChannelCache();
     setError(null);
-    setHasCollision(false);
     setFeedbackSubmitted(false);
     resetViewMode();
     resetDisambiguation();
     setState('idle');
     scrollToTop();
-  }, [scrollToTop, clearChannelCache, resetViewMode, resetDisambiguation]);
+  }, [cancelInFlight, scrollToTop, clearChannelCache, resetViewMode, resetDisambiguation]);
+
+  const handleCancelParse = useCallback(() => {
+    cancelInFlight();
+    setError(null);
+    if (playlistRef.current || userPlaylistsRef.current) {
+      setState('success');
+    } else {
+      setState('idle');
+    }
+  }, [cancelInFlight]);
+
+  const handleRetry = useCallback(() => {
+    if (lastRetryActionRef.current) {
+      lastRetryActionRef.current();
+    } else {
+      void handleParse();
+    }
+  }, [handleParse]);
 
   const handleSelectDisambiguationPlaylist = useCallback(
     (selectedPlaylist: Playlist) => {
+      // An explicit choice supersedes any request that may still be in flight.
+      cancelInFlight();
       closeDisambiguation();
-      setPlaylist(selectedPlaylist);
-      setUserPlaylists(null);
-      setViewMode('single');
-      setState('success');
-      scrollToElement('result');
-      recordClarityParseSuccess(
-        selectedPlaylist.platform || 'qqmusic',
-        selectedPlaylist.trackCount ?? selectedPlaylist.tracks?.length,
-      );
+      applyPlaylistResult(selectedPlaylist, { cacheChannel: false });
     },
-    [closeDisambiguation, setViewMode, scrollToElement, recordClarityParseSuccess],
+    [cancelInFlight, closeDisambiguation, applyPlaylistResult],
   );
 
   const handleSelectDisambiguationUser = useCallback(
     (selectedUser: UserPlaylistsData) => {
+      cancelInFlight();
       closeDisambiguation();
-      setUserPlaylists(selectedUser);
-      setPlaylist(null);
-      setViewMode('batch');
-      setState('success');
-      scrollToElement('user-playlists');
-      recordClarityParseSuccess(selectedUser.platform || 'qqmusic');
+      applyUserPlaylistsResult(selectedUser);
     },
-    [closeDisambiguation, setViewMode, scrollToElement, recordClarityParseSuccess],
+    [cancelInFlight, closeDisambiguation, applyUserPlaylistsResult],
   );
 
   const handleQuickSample = useCallback(
@@ -592,41 +587,45 @@ export function usePlaylistParser(options: UsePlaylistParserOptions) {
   );
 
   const handleFeedback = useCallback(async () => {
-    if (!error || feedbackSubmitted) return;
-    const result = await submitFeedback(inputUrl, error.code);
+    const currentError = errorRef.current;
+    if (!currentError || feedbackSubmittedRef.current) return;
+    const result = await submitFeedback(inputUrlRef.current, currentError.code);
     if (result.success) {
       setFeedbackSubmitted(true);
     }
-  }, [error, feedbackSubmitted, inputUrl]);
+  }, []);
 
   const handleSwitchChannel = useCallback(
     async (targetChannel: 'qishui' | 'douyin') => {
-      if (!playlist) return;
-      const currentChannel = playlist.channel || 'qishui';
+      const currentPlaylist = playlistRef.current;
+      if (!currentPlaylist) return;
+      const currentChannel = currentPlaylist.channel || 'qishui';
       // If clicking the current channel, it is a re-parse request (bypass cache)
       const isReparse = targetChannel === currentChannel;
-      const cached = getCachedChannel?.(playlist.id, targetChannel);
+      const cached = optionsRef.current.getCachedChannel?.(currentPlaylist.id, targetChannel);
 
       if (!isReparse && cached) {
         setPlaylist(cached);
         return;
       }
 
-      const targetUrl = playlist.sourceUrl || playlist.id;
+      const targetUrl = currentPlaylist.sourceUrl || currentPlaylist.id;
       await handleParse(targetUrl, 'qishui', 'playlist', false, targetChannel, true);
     },
-    [playlist, getCachedChannel, handleParse],
+    [handleParse],
   );
 
   const handleViewAllUserPlaylists = useCallback(async () => {
     const auth = getKugouAuth();
     if (!auth) return;
-    if (abortControllerRef.current) {
-      abortControllerRef.current.abort();
-    }
+    lastRetryActionRef.current = () => {
+      void handleViewAllUserPlaylists();
+    };
+    cancelInFlight();
     const controller = new AbortController();
     abortControllerRef.current = controller;
     const currentRequestId = ++requestIdRef.current;
+    const isStale = () => requestIdRef.current !== currentRequestId || controller.signal.aborted;
 
     setState('loading');
     setError(null);
@@ -634,86 +633,103 @@ export function usePlaylistParser(options: UsePlaylistParserOptions) {
 
     try {
       const res = await fetchUserPlaylists(auth.userid, controller.signal, 'kugou', auth);
-      if (requestIdRef.current !== currentRequestId) return;
+      if (isStale()) return;
       if (res.success) {
-        setUserPlaylists(res.data);
-        setPlaylist(null);
-        setViewMode('batch');
-        setState('success');
-        scrollToElement('user-playlists');
-        recordClarityParseSuccess('kugou');
+        applyUserPlaylistsResult(res.data, 'kugou');
       } else {
         setError(res.error);
         setState('error');
         recordClarityParseFailure('kugou');
       }
     } catch (err: unknown) {
-      if (err instanceof Error && err.name === 'AbortError') return;
-      if (requestIdRef.current === currentRequestId) {
-        setError({ code: 'NETWORK_ERROR', message: '网络连接异常，请重试。' });
-        setState('error');
-      }
+      if ((err instanceof Error && err.name === 'AbortError') || isStale()) return;
+      setError({ code: 'NETWORK_ERROR', message: '网络连接异常，请重试。' });
+      setState('error');
     }
-  }, [scrollToTop, scrollToElement, setViewMode, recordClarityParseSuccess, recordClarityParseFailure]);
+  }, [cancelInFlight, scrollToTop, applyUserPlaylistsResult, recordClarityParseFailure]);
 
   const handleDrilldownToSingle = useCallback(
-    async (playlistIdOrUrl: string, platformOverride?: 'qqmusic' | 'netease' | 'kugou') => {
-      if (abortControllerRef.current) {
-        abortControllerRef.current.abort();
-      }
+    async (playlistIdOrUrl: string, platformOverride?: UserPlaylistPlatformId) => {
+      cancelInFlight();
 
       const controller = new AbortController();
       abortControllerRef.current = controller;
       const currentRequestId = ++requestIdRef.current;
+      const isStale = () => requestIdRef.current !== currentRequestId || controller.signal.aborted;
+
+      const currentUserPlaylists = userPlaylistsRef.current;
+      const platform = platformOverride || resolveUserPlatform(currentUserPlaylists?.platform);
+
+      const isHttpUrl = /^https?:\/\//i.test(playlistIdOrUrl);
+      const matchedSummary = !isHttpUrl
+        ? currentUserPlaylists?.playlists.find((p) => p.id === playlistIdOrUrl)
+        : undefined;
+      const candidateSourceUrl = matchedSummary?.sourceUrl;
+      const isUsableSourceUrl =
+        Boolean(candidateSourceUrl) &&
+        !candidateSourceUrl!.endsWith('/songlist/') &&
+        !candidateSourceUrl!.endsWith('/songlist');
+      const effectiveTarget = isHttpUrl
+        ? playlistIdOrUrl
+        : isUsableSourceUrl
+        ? candidateSourceUrl!
+        : playlistIdOrUrl;
+
+      lastRetryActionRef.current = () => {
+        void handleDrilldownToSingle(effectiveTarget, platform);
+      };
 
       saveScrollPosition?.();
 
-      setInputUrl(playlistIdOrUrl);
+      if (/^https?:\/\//i.test(effectiveTarget)) {
+        setInputUrl(effectiveTarget);
+      }
       setState('loading');
       setError(null);
 
       scrollToTop();
 
       try {
-        const platform =
-          platformOverride ||
-          (userPlaylists?.platform === 'netease'
-            ? 'netease'
-            : userPlaylists?.platform === 'kugou'
-            ? 'kugou'
-            : 'qqmusic');
-        const res = await parsePlaylist(playlistIdOrUrl, controller.signal, platform);
-        if (requestIdRef.current !== currentRequestId) return;
+        const res = await parsePlaylist(effectiveTarget, controller.signal, platform);
+        if (isStale()) return;
 
         if (res.success) {
-          setPlaylist(res.data);
-          setViewMode('single');
-          setState('success');
-          scrollToElement('result');
-          recordClarityParseSuccess(
-            res.data.platform || platform || 'qqmusic',
-            res.data.trackCount ?? res.data.tracks?.length,
-          );
+          applyPlaylistResult(res.data, {
+            platformHint: platform,
+            preserveUserPlaylists: true,
+            cacheChannel: false,
+          });
         } else {
           setError(res.error);
           setState('error');
+          if (userPlaylistsRef.current) {
+            scrollToElement('user-playlists');
+          }
           recordClarityParseFailure(platform);
         }
       } catch (err: unknown) {
-        if (err instanceof Error && err.name === 'AbortError') {
+        if ((err instanceof Error && err.name === 'AbortError') || isStale()) {
           return;
         }
-        if (requestIdRef.current === currentRequestId) {
-          setError({
-            code: 'NETWORK_ERROR',
-            message: '网络连接异常，请检查网络连接后重试。',
-          });
-          setState('error');
-          recordClarityParseFailure();
+        setError({
+          code: 'NETWORK_ERROR',
+          message: '网络连接异常，请检查网络连接后重试。',
+        });
+        setState('error');
+        if (userPlaylistsRef.current) {
+          scrollToElement('user-playlists');
         }
+        recordClarityParseFailure();
       }
     },
-    [saveScrollPosition, userPlaylists, scrollToTop, scrollToElement, setViewMode, recordClarityParseSuccess, recordClarityParseFailure],
+    [
+      cancelInFlight,
+      saveScrollPosition,
+      scrollToTop,
+      scrollToElement,
+      applyPlaylistResult,
+      recordClarityParseFailure,
+    ],
   );
 
   return {
@@ -722,20 +738,14 @@ export function usePlaylistParser(options: UsePlaylistParserOptions) {
     state,
     setState,
     playlist,
-    setPlaylist,
     userPlaylists,
-    setUserPlaylists,
-    hasCollision,
-    setHasCollision,
     error,
-    setError,
     feedbackSubmitted,
-    setFeedbackSubmitted,
-    abortControllerRef,
-    requestIdRef,
     handleParse,
     handleReload,
     handleReset,
+    handleCancelParse,
+    handleRetry,
     handleQuickSample,
     handleFeedback,
     handleSwitchChannel,
@@ -743,7 +753,5 @@ export function usePlaylistParser(options: UsePlaylistParserOptions) {
     handleDrilldownToSingle,
     handleSelectDisambiguationPlaylist,
     handleSelectDisambiguationUser,
-    recordClarityParseSuccess,
-    recordClarityParseFailure,
   };
 }

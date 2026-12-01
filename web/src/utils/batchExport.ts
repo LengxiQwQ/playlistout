@@ -1,7 +1,5 @@
 import type { Playlist, UserPlaylistSummary } from '../api/types';
 import { parsePlaylist } from '../api/client';
-import * as XLSX from 'xlsx';
-import JSZip from 'jszip';
 import {
   buildPlaylistStem,
   generateCSV,
@@ -109,7 +107,7 @@ export async function fetchMultiplePlaylists(
 
       // Self-healing retry if rate-limited
       if (!res.success && res.error?.code === 'RATE_LIMITED' && !signal?.aborted) {
-        const retryAfterSec = Math.min(10, Math.max(1, (res.error as any).retryAfter || 5));
+        const retryAfterSec = Math.min(10, Math.max(1, res.error.retryAfter || 5));
         await new Promise((resolve) => setTimeout(resolve, retryAfterSec * 1000));
         if (!signal?.aborted) {
           res = await parsePlaylist(targetUrl, signal, platform, undefined, false, undefined, batchTicket);
@@ -161,29 +159,31 @@ export async function fetchMultiplePlaylists(
 /**
  * Builds and downloads a multi-sheet Excel (.xlsx) file containing all playlists.
  */
-export function exportToMultiSheetExcel(
+export async function exportToMultiSheetExcel(
   playlists: Playlist[],
   nickname: string,
   platform?: string,
-): { filename: string } {
+): Promise<{ filename: string }> {
+  const XLSX = await import('xlsx');
   const wb = XLSX.utils.book_new();
   const dateStr = new Date().toISOString().split('T')[0];
 
   // 1. Index Sheet (Catalog)
+  const safeOrDash = (val: string): string => (val ? sanitizeSpreadsheetCell(val) : '-');
   const catalogHeader = ['序号', '歌单名称', '曲目总数', '歌单作者', '风格标签', '总播放量', '歌单链接'];
   const catalogRows = playlists.map((pl, idx) => [
     idx + 1,
-    pl.name,
+    sanitizeSpreadsheetCell(pl.name || ''),
     pl.trackCount,
-    pl.creator || nickname || '-',
-    (pl.tags || []).join(', ') || '-',
+    safeOrDash(pl.creator || nickname || ''),
+    safeOrDash((pl.tags || []).join(', ')),
     pl.playCount ? pl.playCount.toLocaleString() : '-',
-    getPlatformPlaylistUrl(pl.platform || platform, pl.id, pl.sourceUrl),
+    sanitizeSpreadsheetCell(getPlatformPlaylistUrl(pl.platform || platform, pl.id, pl.sourceUrl)),
   ]);
 
   const indexWs = XLSX.utils.aoa_to_sheet([
-    ['【歌单手账目录】', `${nickname} 的公开歌单合集`, '', ''],
-    ['整理时间', new Date().toLocaleString(), '歌单总数', `${playlists.length} 个`],
+    ['【歌单手账目录】', sanitizeSpreadsheetCell(`${nickname} 的公开歌单合集`), '', ''],
+    ['整理时间', sanitizeSpreadsheetCell(new Date().toLocaleString()), '歌单总数', `${playlists.length} 个`],
     [],
     catalogHeader,
     ...catalogRows,
@@ -216,14 +216,14 @@ export function exportToMultiSheetExcel(
 
     const durationStr = formatTotalDuration(pl.tracks);
     const metaRows: (string | number)[][] = [
-      ['歌单名称', pl.name, '', ''],
-      ['歌单作者', pl.creator || nickname || '未知', '歌曲总数', `${pl.trackCount} 首${durationStr ? ` (${durationStr})` : ''}`],
-      ['风格标签', (pl.tags || []).join(', ') || '-', '总播放量', pl.playCount ? `${pl.playCount.toLocaleString()} 次` : '-'],
-      ['歌单链接', getPlatformPlaylistUrl(pl.platform || platform, pl.id, pl.sourceUrl), '', ''],
+      ['歌单名称', sanitizeSpreadsheetCell(pl.name || ''), '', ''],
+      ['歌单作者', sanitizeSpreadsheetCell(pl.creator || nickname || '未知'), '歌曲总数', `${pl.trackCount} 首${durationStr ? ` (${durationStr})` : ''}`],
+      ['风格标签', safeOrDash((pl.tags || []).join(', ')), '总播放量', pl.playCount ? `${pl.playCount.toLocaleString()} 次` : '-'],
+      ['歌单链接', sanitizeSpreadsheetCell(getPlatformPlaylistUrl(pl.platform || platform, pl.id, pl.sourceUrl)), '', ''],
     ];
 
     if (pl.description) {
-      metaRows.push(['歌单简介', cleanSingleLine(pl.description), '', '']);
+      metaRows.push(['歌单简介', sanitizeSpreadsheetCell(cleanSingleLine(pl.description)), '', '']);
     }
 
     metaRows.push([]); // blank line
@@ -232,7 +232,7 @@ export function exportToMultiSheetExcel(
     const songRows = pl.tracks.map((t) => [
       t.index,
       sanitizeSpreadsheetCell(t.title || ''),
-      sanitizeSpreadsheetCell(formatArtists(t.artist || (t as any).artists)),
+      sanitizeSpreadsheetCell(formatArtists(t.artist || (t as { artists?: string[] | string }).artists)),
       sanitizeSpreadsheetCell(t.album || ''),
       formatDuration(t.durationMs),
     ]);
@@ -260,18 +260,23 @@ export function exportToMultiSheetExcel(
 
 /**
  * Packages all playlists into a single .zip file.
+ *
+ * When `signal` is aborted while the archive is being generated, the download
+ * is skipped and `{ filename, aborted: true }` is returned.
  */
 export async function exportToZip(
   playlists: Playlist[],
   nickname: string,
   format: 'xlsx' | 'csv' | 'txt' | 'json' | 'm3u8',
   platform?: string,
-): Promise<{ filename: string }> {
+  signal?: AbortSignal,
+): Promise<{ filename: string; aborted?: boolean }> {
+  const JSZip = (await import('jszip')).default;
   const zip = new JSZip();
   const dateStr = new Date().toISOString().split('T')[0];
   const usedEntryNames = new Set<string>();
 
-  playlists.forEach((pl) => {
+  for (const pl of playlists) {
     // Inside the archive every playlist is an equal peer: `歌单名 - 作者.ext`,
     // no index prefix and no platform prefix (the archive name already carries it).
     const baseName = buildPlaylistStem(pl.name, pl.creator);
@@ -280,7 +285,7 @@ export async function exportToZip(
 
     switch (format) {
       case 'xlsx': {
-        const xlsxBytes = generateXLSX(pl);
+        const xlsxBytes = await generateXLSX(pl);
         zip.file(entryName('xlsx'), xlsxBytes);
         break;
       }
@@ -305,7 +310,7 @@ export async function exportToZip(
         break;
       }
     }
-  });
+  }
 
   const blob = await zip.generateAsync({
     type: 'blob',
@@ -316,6 +321,10 @@ export async function exportToZip(
   const targetPlatform = platform || playlists[0]?.platform;
   const platformName = getPlatformName(targetPlatform);
   const zipFilename = sanitizeFilename(`【${platformName}歌单合集】${nickname} - 共${playlists.length}个歌单 (${format.toUpperCase()})_${dateStr}.zip`);
+  // The user may cancel while the archive is being compressed: never download after abort.
+  if (signal?.aborted) {
+    return { filename: zipFilename, aborted: true };
+  }
   triggerDownload(blob, zipFilename, 'application/zip');
 
   return { filename: zipFilename };

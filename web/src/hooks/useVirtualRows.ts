@@ -56,6 +56,7 @@ export function useVirtualRows({
   const [measureVersion, setMeasureVersion] = useState(0);
 
   const heightsRef = useRef<Float64Array>(new Float64Array(0));
+  const offsetsRef = useRef<Float64Array | null>(null);
   const rafScrollRef = useRef<number | null>(null);
   const rafMeasureRef = useRef<number | null>(null);
   const lastSnapRef = useRef<RangeSnapshot | null>(null);
@@ -91,13 +92,54 @@ export function useVirtualRows({
       rafScrollRef.current = window.requestAnimationFrame(() => {
         rafScrollRef.current = null;
         const nextTop = scrollRoot.scrollTop;
-        const vh = scrollRoot.clientHeight;
-        const virtualActive = count > minVirtualCount && vh > 0;
+        const vh = scrollRoot.clientHeight > 0 ? scrollRoot.clientHeight : 640;
+        const virtualActive = count > minVirtualCount;
 
         if (fixedRowHeight && virtualActive && estimateHeight > 0) {
           const visibleStart = Math.min(count - 1, Math.max(0, Math.floor(nextTop / estimateHeight)));
           const visibleCount = Math.max(1, Math.ceil(vh / estimateHeight));
           const visibleEnd = Math.min(count - 1, visibleStart + visibleCount - 1);
+          const startIndex = Math.max(0, visibleStart - overscan);
+          const endIndex = Math.min(count - 1, visibleEnd + overscan);
+          const isAfterThreshold = nextTop > DEFAULT_THRESHOLD_PX;
+
+          const prev = lastSnapRef.current;
+          if (
+            prev &&
+            prev.visibleStart === visibleStart &&
+            prev.visibleEnd === visibleEnd &&
+            prev.startIndex === startIndex &&
+            prev.endIndex === endIndex &&
+            prev.isAfterThreshold === isAfterThreshold
+          ) {
+            return;
+          }
+
+          lastSnapRef.current = {
+            visibleStart,
+            visibleEnd,
+            startIndex,
+            endIndex,
+            isAfterThreshold,
+          };
+        } else if (virtualActive && offsetsRef.current && offsetsRef.current.length === count + 1) {
+          const curOffsets = offsetsRef.current;
+          let lo = 0;
+          let hi = count - 1;
+          while (lo < hi) {
+            const mid = (lo + hi) >> 1;
+            if (curOffsets[mid + 1] <= nextTop) {
+              lo = mid + 1;
+            } else {
+              hi = mid;
+            }
+          }
+          const visibleStart = lo;
+          const targetBottom = nextTop + vh;
+          let visibleEnd = visibleStart;
+          while (visibleEnd < count - 1 && curOffsets[visibleEnd + 1] < targetBottom) {
+            visibleEnd++;
+          }
           const startIndex = Math.max(0, visibleStart - overscan);
           const endIndex = Math.min(count - 1, visibleEnd + overscan);
           const isAfterThreshold = nextTop > DEFAULT_THRESHOLD_PX;
@@ -168,15 +210,20 @@ export function useVirtualRows({
     };
   }, [scrollRoot, count, minVirtualCount, fixedRowHeight, estimateHeight, overscan]);
 
-  const isVirtualized = count > minVirtualCount && viewportHeight > 0;
+  const isVirtualized = count > minVirtualCount;
+  const effectiveViewportHeight = viewportHeight > 0 ? viewportHeight : 640;
 
   const offsets = useMemo(() => {
-    if (!isVirtualized || fixedRowHeight) return null;
+    if (!isVirtualized || fixedRowHeight) {
+      offsetsRef.current = null;
+      return null;
+    }
     const arr = new Float64Array(count + 1);
     const heights = heightsRef.current;
     for (let i = 0; i < count; i++) {
       arr[i + 1] = arr[i] + (heights[i] || estimateHeight);
     }
+    offsetsRef.current = arr;
     return arr;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isVirtualized, fixedRowHeight, count, estimateHeight, measureVersion]);
@@ -226,7 +273,7 @@ export function useVirtualRows({
 
   if (fixedRowHeight) {
     const visibleStart = Math.min(count - 1, Math.max(0, Math.floor(scrollTop / estimateHeight)));
-    const visibleCount = Math.max(1, Math.ceil(viewportHeight / estimateHeight));
+    const visibleCount = Math.max(1, Math.ceil(effectiveViewportHeight / estimateHeight));
     const visibleEnd = Math.min(count - 1, visibleStart + visibleCount - 1);
     const startIndex = Math.max(0, visibleStart - overscan);
     const endIndex = Math.min(count - 1, visibleEnd + overscan);
@@ -271,7 +318,7 @@ export function useVirtualRows({
     }
   }
   const visibleStart = lo;
-  const targetBottom = scrollTop + viewportHeight;
+  const targetBottom = scrollTop + effectiveViewportHeight;
 
   let visibleEnd = visibleStart;
   while (visibleEnd < count - 1 && offsets[visibleEnd + 1] < targetBottom) {

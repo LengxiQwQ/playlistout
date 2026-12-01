@@ -325,8 +325,8 @@ describe('Cross-Platform Compatibility: NetEase Millisecond Timestamps & Partial
 });
 
 describe('XLSX Export', () => {
-  it('generates an importer-friendly Tracks sheet plus separate playlist metadata', () => {
-    const bytes = generateXLSX(samplePlaylist);
+  it('generates an importer-friendly Tracks sheet plus separate playlist metadata', async () => {
+    const bytes = await generateXLSX(samplePlaylist);
     expect(bytes).toBeInstanceOf(Uint8Array);
     expect(bytes.length).toBeGreaterThan(0);
 
@@ -420,7 +420,7 @@ describe('JSON Export', () => {
 });
 
 describe('Original Sound Export Handling', () => {
-  it('includes [视频原声] in TXT, 类型 in CSV and XLSX, and isOriginalSound in JSON', () => {
+  it('includes [视频原声] in TXT, 类型 in CSV and XLSX, and isOriginalSound in JSON', async () => {
     const ugcPlaylist: Playlist = {
       platform: 'qishui',
       id: 'ugc_123',
@@ -444,7 +444,7 @@ describe('Original Sound Export Handling', () => {
     expect(csv).toContain("title,artist,album,isrc,duration,url,index,type,vip,status");
     expect(csv).toContain("'@创作者创作的原声,创作者,,,,,1,original_sound,false,playable");
 
-    const bytes = generateXLSX(ugcPlaylist);
+    const bytes = await generateXLSX(ugcPlaylist);
     const wb = XLSX.read(bytes, { type: 'array' });
     const rows = XLSX.utils.sheet_to_json<any[]>(wb.Sheets['Tracks'], { header: 1 });
     expect(rows[0]).toContain('type');
@@ -476,13 +476,13 @@ describe('M3U8 Generation', () => {
     expect(m3u8).toContain('Solo Artist - No Album Song.mp3');
   });
 
-  it('triggers m3u8 download with platform-prefixed filename and correct mime type', () => {
+  it('triggers m3u8 download with platform-prefixed filename and correct mime type', async () => {
     const createObjectURLMock = vi.fn(() => 'blob:mock-url');
     const revokeObjectURLMock = vi.fn();
     window.URL.createObjectURL = createObjectURLMock;
     window.URL.revokeObjectURL = revokeObjectURLMock;
 
-    const res = exportPlaylist(samplePlaylist, 'm3u8');
+    const res = await exportPlaylist(samplePlaylist, 'm3u8');
     expect(res.filename).toBe('【QQ 音乐】多语言 特殊字符 重复歌单 🎵 Test - MusicMaster 音乐家.m3u8');
     expect(createObjectURLMock).toHaveBeenCalled();
   });

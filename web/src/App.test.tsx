@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import '@testing-library/jest-dom/vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { App } from './App';
 import * as client from './api/client';
 import type { Playlist } from './api/types';
@@ -65,7 +65,7 @@ describe('App Frontend Parse Flow (Phase 3)', () => {
     fireEvent.click(submitBtn);
 
     expect(await screen.findByTestId('status-alert-error')).toBeInTheDocument();
-    expect(screen.getByText(/Spotify 与 Apple Music 请使用歌单分享链接/)).toBeInTheDocument();
+    expect(screen.getByText(/QQ 音乐.*YouTube Music/)).toBeInTheDocument();
     expect(parse).not.toHaveBeenCalled();
   });
 
@@ -82,8 +82,8 @@ describe('App Frontend Parse Flow (Phase 3)', () => {
     const submitBtn = screen.getByRole('button', { name: '解析' });
     fireEvent.click(submitBtn);
 
-    // Verify summary card appears
-    expect(await screen.findByTestId('playlist-summary')).toBeInTheDocument();
+    // Verify summary card appears (allow extra time for first lazy ResultPaper chunk load under parallel test load)
+    expect(await screen.findByTestId('playlist-summary', {}, { timeout: 5000 })).toBeInTheDocument();
     expect(screen.getByText('测试精选歌单')).toBeInTheDocument();
     expect(screen.getByText('创建者：')).toBeInTheDocument();
     expect(screen.getByText('歌单达人')).toBeInTheDocument();
@@ -161,9 +161,9 @@ describe('App Frontend Parse Flow (Phase 3)', () => {
     fireEvent.change(input, { target: { value: 'https://y.qq.com/n/ryqq/playlist/9044196528' } });
     fireEvent.click(screen.getByRole('button', { name: '解析' }));
 
-    // Request 2 (fast)
+    // Request 2 (fast, e.g. pressing Enter with a new URL while Request 1 is loading)
     fireEvent.change(input, { target: { value: 'https://y.qq.com/n/ryqq/playlist/8079931214' } });
-    fireEvent.click(screen.getByRole('button', { name: /解析/ }));
+    fireEvent.submit(input.closest('form')!);
 
     // Request 2 completes and displays
     expect(await screen.findByText('最新快速解析结果')).toBeInTheDocument();
@@ -248,9 +248,9 @@ describe('App Frontend Parse Flow (Phase 3)', () => {
     fireEvent.change(input, { target: { value: '1825474783' } });
     fireEvent.click(screen.getByRole('button', { name: '解析' }));
 
-    // Modal appears with candidates
-    expect(await screen.findByRole('dialog')).toBeInTheDocument();
-    expect(screen.getByText('发现多个匹配目标')).toBeInTheDocument();
+    // Modal appears with candidates (shell appears immediately, content resolves lazily)
+    expect(await screen.findByRole('dialog', {}, { timeout: 5000 })).toBeInTheDocument();
+    expect(await screen.findByText('发现多个匹配目标', {}, { timeout: 5000 })).toBeInTheDocument();
     expect(screen.getByText('QQ冲突歌单')).toBeInTheDocument();
     expect(screen.getByText('网易云冲突歌单')).toBeInTheDocument();
 
@@ -258,8 +258,10 @@ describe('App Frontend Parse Flow (Phase 3)', () => {
     const neteaseCard = screen.getByTestId('disambiguation-card-netease-playlist');
     fireEvent.click(neteaseCard);
 
-    // Modal closes and selected playlist is rendered
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    // Modal closes (after exit animation) and selected playlist is rendered
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
     expect(await screen.findByText('网易云冲突歌单')).toBeInTheDocument();
   });
 
@@ -307,11 +309,13 @@ describe('App Frontend Parse Flow (Phase 3)', () => {
     const footerLink = screen.getByText(/Privacy Policy|隐私政策/i);
     fireEvent.click(footerLink);
     expect(screen.getByRole('dialog')).toBeInTheDocument();
-    expect(screen.getByText('隐私政策与数据说明')).toBeInTheDocument();
+    expect(await screen.findByText('隐私政策与数据说明', {}, { timeout: 5000 })).toBeInTheDocument();
 
     // Close via modal confirm button
     fireEvent.click(screen.getByText('我知道了'));
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
 
     // 2. Re-open via footer link
     fireEvent.click(footerLink);
@@ -319,7 +323,9 @@ describe('App Frontend Parse Flow (Phase 3)', () => {
 
     // Close via Escape key
     fireEvent.keyDown(document, { key: 'Escape' });
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
   });
 
   it('scrolls to top on collection drilldown to show loading and restores collection smoothly without jumping to top', async () => {
@@ -356,7 +362,7 @@ describe('App Frontend Parse Flow (Phase 3)', () => {
     fireEvent.click(screen.getByRole('button', { name: '解析' }));
 
     // 1. Collection view is shown
-    expect(await screen.findByText('我喜欢的音乐')).toBeInTheDocument();
+    expect(await screen.findByText('我喜欢的音乐', {}, { timeout: 5000 })).toBeInTheDocument();
     expect(screen.getByText('冷汐QwQ 的音乐手账')).toBeInTheDocument();
 
     // Reset spy before drilldown
@@ -534,6 +540,238 @@ describe('App Frontend Parse Flow (Phase 3)', () => {
     );
     expect(await screen.findByTestId('playlist-summary')).toBeInTheDocument();
     expect(screen.getByText('汽水音乐精选')).toBeInTheDocument();
+  });
+
+  const makeAbortError = () => {
+    const err = new Error('The operation was aborted.');
+    err.name = 'AbortError';
+    return err;
+  };
+
+  it('reset during parsing does not surface a network error and returns to the initial input', async () => {
+    let rejectParse: (reason: unknown) => void = () => {};
+    const parseSpy = vi.spyOn(client, 'parsePlaylist').mockImplementationOnce(
+      () =>
+        new Promise((_resolve, reject) => {
+          rejectParse = reject;
+        }),
+    );
+
+    render(<App />);
+    expect(screen.queryAllByRole('alert')).toHaveLength(0);
+
+    const input = screen.getByPlaceholderText(/粘贴公开歌单链接/) as HTMLInputElement;
+    fireEvent.change(input, { target: { value: 'https://y.qq.com/n/ryqq/playlist/9044196528' } });
+    fireEvent.click(screen.getByRole('button', { name: '解析' }));
+    await waitFor(() => expect(parseSpy).toHaveBeenCalledTimes(1));
+
+    // 2. Reset via the Header brand link while the request is still pending.
+    fireEvent.click(screen.getByRole('link', { name: /Playlist Out.*粘贴/ }));
+
+    // 3. The aborted fetch now rejects with AbortError.
+    await act(async () => {
+      rejectParse(makeAbortError());
+    });
+    await new Promise((r) => setTimeout(r, 20));
+
+    // 4. No error alert, back to the initial idle input.
+    expect(screen.queryAllByRole('alert')).toHaveLength(0);
+    expect(screen.queryByTestId('status-alert-error')).not.toBeInTheDocument();
+    expect((screen.getByPlaceholderText(/粘贴公开歌单链接/) as HTMLInputElement).value).toBe('');
+    expect(screen.getByRole('button', { name: '解析' })).toBeInTheDocument();
+    expect(screen.queryByTestId('playlist-summary')).not.toBeInTheDocument();
+  });
+
+  it('reset during short-link parsing does not continue to the user fallback or report not found', async () => {
+    let rejectParse: (reason: unknown) => void = () => {};
+    const parseSpy = vi.spyOn(client, 'parsePlaylist').mockImplementationOnce(
+      () =>
+        new Promise((_resolve, reject) => {
+          rejectParse = reject;
+        }),
+    );
+    const userSpy = vi.spyOn(client, 'fetchUserPlaylists').mockResolvedValue({
+      success: false,
+      error: { code: 'USER_NOT_FOUND', message: 'Not found' },
+    });
+
+    render(<App />);
+    const input = screen.getByPlaceholderText(/粘贴公开歌单链接/);
+    fireEvent.change(input, { target: { value: 'https://163cn.tv/abcDEF' } });
+    fireEvent.click(screen.getByRole('button', { name: '解析' }));
+    await waitFor(() => expect(parseSpy).toHaveBeenCalledTimes(1));
+
+    fireEvent.click(screen.getByRole('link', { name: /Playlist Out.*粘贴/ }));
+    await act(async () => {
+      rejectParse(makeAbortError());
+    });
+    await new Promise((r) => setTimeout(r, 20));
+
+    // The swallowed abort (`.catch(() => null)`) must not fall through to the user lookup.
+    expect(userSpy).not.toHaveBeenCalled();
+    expect(screen.queryAllByRole('alert')).toHaveLength(0);
+    expect((screen.getByPlaceholderText(/粘贴公开歌单链接/) as HTMLInputElement).value).toBe('');
+    expect(screen.getByRole('button', { name: '解析' })).toBeInTheDocument();
+  });
+
+  it('numeric input: reports rate limiting instead of "not found" when some platforms return 429', async () => {
+    vi.spyOn(client, 'parsePlaylist').mockImplementation(async (_id, _sig, platform) => {
+      if (platform === 'qqmusic') {
+        return {
+          success: false,
+          error: Object.assign({ code: 'RATE_LIMITED', message: 'Too many requests' }, { retryAfter: 30 }),
+        };
+      }
+      return { success: false, error: { code: 'PLAYLIST_NOT_FOUND', message: 'Not found' } };
+    });
+    vi.spyOn(client, 'fetchUserPlaylists').mockImplementation(async (_id, _sig, platform) => {
+      if (platform === 'qqmusic') {
+        return { success: false, error: { code: 'RATE_LIMITED', message: 'Too many requests' } };
+      }
+      return { success: false, error: { code: 'USER_NOT_FOUND', message: 'Not found' } };
+    });
+
+    render(<App />);
+    const input = screen.getByPlaceholderText(/粘贴公开歌单链接/);
+    fireEvent.change(input, { target: { value: '2756674066' } });
+    fireEvent.click(screen.getByRole('button', { name: '解析' }));
+
+    expect(await screen.findByTestId('status-alert-error')).toBeInTheDocument();
+    expect(screen.getByText('请求过于频繁，请稍候再试。')).toBeInTheDocument();
+    expect(screen.queryByText(/未找到/)).not.toBeInTheDocument();
+  });
+
+  it('canceling parse returns to idle without error, and canceling reload preserves existing playlist', async () => {
+    let resolvePending: (val: any) => void = () => {};
+    const parseSpy = vi
+      .spyOn(client, 'parsePlaylist')
+      .mockImplementationOnce(() => new Promise(() => {}))
+      .mockResolvedValueOnce({
+        success: true,
+        data: mockSamplePlaylist,
+      })
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolvePending = resolve;
+          }),
+      );
+
+    render(<App />);
+    const input = screen.getByPlaceholderText(/粘贴公开歌单链接/);
+    fireEvent.change(input, { target: { value: 'https://y.qq.com/n/ryqq/playlist/9044196528' } });
+    fireEvent.click(screen.getByRole('button', { name: '解析' }));
+
+    await waitFor(() => expect(parseSpy).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByRole('button', { name: '取消当前请求' }));
+
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('loading-indicator')).not.toBeInTheDocument();
+
+    // Parse succeeds
+    fireEvent.click(screen.getByRole('button', { name: '解析' }));
+    expect(await screen.findByText('测试精选歌单')).toBeInTheDocument();
+
+    // Start reload, then cancel
+    fireEvent.click(screen.getByRole('button', { name: '解析' }));
+    expect(screen.getByRole('button', { name: '取消当前请求' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '取消当前请求' }));
+
+    // Resolve stale promise late — should be ignored
+    await act(async () => {
+      resolvePending({
+        success: false,
+        error: { code: 'UPSTREAM_ERROR', message: 'late fail' },
+      });
+    });
+
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByText('测试精选歌单')).toBeInTheDocument();
+  });
+
+  it('retains existing playlist and shows inline StatusAlert with retry when re-parse fails', async () => {
+    vi.spyOn(client, 'parsePlaylist')
+      .mockResolvedValueOnce({
+        success: true,
+        data: mockSamplePlaylist,
+      })
+      .mockResolvedValueOnce({
+        success: false,
+        error: { code: 'UPSTREAM_ERROR', message: 'Temporary error' },
+      })
+      .mockResolvedValueOnce({
+        success: true,
+        data: { ...mockSamplePlaylist, name: '重试恢复后的歌单' },
+      });
+
+    render(<App />);
+    const input = screen.getByPlaceholderText(/粘贴公开歌单链接/);
+    fireEvent.change(input, { target: { value: 'https://y.qq.com/n/ryqq/playlist/9044196528' } });
+    fireEvent.click(screen.getByRole('button', { name: '解析' }));
+
+    expect(await screen.findByText('测试精选歌单')).toBeInTheDocument();
+
+    // Re-parse fails
+    fireEvent.click(screen.getByRole('button', { name: '解析' }));
+
+    const alert = await screen.findByTestId('status-alert-error');
+    expect(alert).toBeInTheDocument();
+    // Old playlist title stays visible inside ResultPaper
+    expect(screen.getByText('测试精选歌单')).toBeInTheDocument();
+
+    // Retry from inline StatusAlert recovers
+    fireEvent.click(screen.getByRole('button', { name: '🔄 点击重试' }));
+    expect(await screen.findByText('重试恢复后的歌单')).toBeInTheDocument();
+    expect(screen.queryByTestId('status-alert-error')).not.toBeInTheDocument();
+  });
+
+  it('retains collection and preserves platform on drilldown failure retry without falling into disambiguation', async () => {
+    vi.spyOn(client, 'fetchUserPlaylists').mockResolvedValueOnce({
+      success: true,
+      data: {
+        platform: 'netease',
+        userId: '1825474783',
+        nickname: '冷汐QwQ',
+        total: 1,
+        playlists: [
+          {
+            id: '2756674066',
+            name: '我喜欢的音乐',
+            trackCount: 15,
+            sourceUrl: '',
+          },
+        ],
+      },
+    });
+
+    const parseSpy = vi
+      .spyOn(client, 'parsePlaylist')
+      .mockResolvedValueOnce({
+        success: false,
+        error: { code: 'UPSTREAM_TIMEOUT', message: 'Timeout' },
+      })
+      .mockResolvedValueOnce({
+        success: true,
+        data: { ...mockSamplePlaylist, platform: 'netease', name: '钻取成功歌单' },
+      });
+
+    render(<App />);
+    const input = screen.getByPlaceholderText(/粘贴公开歌单链接/) as HTMLInputElement;
+    fireEvent.change(input, { target: { value: 'https://music.163.com/user/home?id=1825474783' } });
+    fireEvent.click(screen.getByRole('button', { name: '解析' }));
+
+    expect(await screen.findByText('冷汐QwQ 的音乐手账', {}, { timeout: 5000 })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByText(/查看歌曲/));
+    expect(await screen.findByTestId('status-alert-error')).toBeInTheDocument();
+    // Collection stays visible and inputUrl is not overwritten by bare numeric id
+    expect(screen.getByText('冷汐QwQ 的音乐手账')).toBeInTheDocument();
+    expect(input.value).toBe('https://music.163.com/user/home?id=1825474783');
+
+    // Retry preserves 'netease' platform instead of numeric disambiguation
+    fireEvent.click(screen.getByRole('button', { name: '🔄 点击重试' }));
+    expect(await screen.findByText('钻取成功歌单')).toBeInTheDocument();
+    expect(parseSpy).toHaveBeenNthCalledWith(2, '2756674066', expect.any(AbortSignal), 'netease');
   });
 });
 

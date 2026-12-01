@@ -1,5 +1,6 @@
 import React from 'react';
 import { Sticker } from './ui/Sticker';
+import { useTranslation } from '../i18n';
 
 export interface StatusAlertProps {
   type: 'error' | 'info';
@@ -8,8 +9,13 @@ export interface StatusAlertProps {
   onRetry?: () => void;
   title?: string;
   retryLabel?: string;
+  retryDisabled?: boolean;
   onAction?: () => void;
   actionLabel?: string;
+  secondaryAction?: {
+    label: string;
+    onClick: () => void;
+  };
   onFeedback?: () => void;
   feedbackLabel?: string;
   feedbackSubmittedLabel?: string;
@@ -29,16 +35,26 @@ export const StatusAlert: React.FC<StatusAlertProps> = ({
   onRetry,
   onAction,
   actionLabel,
+  secondaryAction,
   onFeedback,
-  feedbackLabel = '一键反馈',
-  feedbackSubmittedLabel = '已反馈 ✓',
+  feedbackLabel,
+  feedbackSubmittedLabel,
   feedbackNotice,
   feedbackSubmitted = false,
-  retryLabel = '重试',
+  retryLabel,
+  retryDisabled = false,
   desktopCliHint,
 }) => {
+  const { t } = useTranslation();
+  const resolvedRetryLabel = retryLabel ?? t.errors.retry;
+  const resolvedFeedbackLabel = feedbackLabel ?? t.errors.feedbackButton;
+  const resolvedFeedbackSubmittedLabel = feedbackSubmittedLabel ?? t.errors.feedbackSubmitted;
   const isError = type === 'error';
-  const hasActions = onRetry || onFeedback || Boolean(onAction && actionLabel);
+  const hasActions =
+    Boolean(onRetry) ||
+    Boolean(onFeedback) ||
+    Boolean(onAction && actionLabel) ||
+    Boolean(secondaryAction);
 
   return (
     <div
@@ -49,7 +65,7 @@ export const StatusAlert: React.FC<StatusAlertProps> = ({
         backgroundColor: isError ? 'var(--tint-error-bg)' : 'var(--tint-sky-bg)',
         padding: '1rem 1.25rem',
         marginTop: '1.25rem',
-        ['--rot' as any]: '-0.5deg',
+        '--rot': '-0.5deg',
         position: 'relative',
       }}
     >
@@ -138,7 +154,7 @@ export const StatusAlert: React.FC<StatusAlertProps> = ({
                 className="btn-action font-handwriting"
                 style={{
                   backgroundColor: 'var(--accent-sky)',
-                  color: 'var(--text-on-accent)',
+                  color: 'var(--btn-sky-text)',
                   padding: '0.35rem 1rem',
                   fontSize: '1.05rem',
                   fontWeight: 700,
@@ -156,9 +172,30 @@ export const StatusAlert: React.FC<StatusAlertProps> = ({
                 color="white"
                 rotateDeg={0.5}
                 onClick={onRetry}
+                disabled={retryDisabled}
                 className="btn-retry font-handwriting"
                 style={{
                   backgroundColor: 'var(--bg-surface)',
+                  padding: '0.35rem 1rem',
+                  fontSize: '1.05rem',
+                  fontWeight: 700,
+                  cursor: retryDisabled ? 'not-allowed' : 'pointer',
+                  opacity: retryDisabled ? 0.65 : 1,
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                {resolvedRetryLabel}
+              </Sticker>
+            )}
+            {secondaryAction && (
+              <Sticker
+                type="button"
+                color="pink"
+                rotateDeg={-0.4}
+                onClick={secondaryAction.onClick}
+                className="btn-return-collection font-handwriting"
+                style={{
+                  backgroundColor: 'var(--tint-strawberry-bg-soft)',
                   padding: '0.35rem 1rem',
                   fontSize: '1.05rem',
                   fontWeight: 700,
@@ -166,7 +203,7 @@ export const StatusAlert: React.FC<StatusAlertProps> = ({
                   whiteSpace: 'nowrap',
                 }}
               >
-                {retryLabel}
+                ← {secondaryAction.label}
               </Sticker>
             )}
             {onFeedback && (
@@ -188,7 +225,7 @@ export const StatusAlert: React.FC<StatusAlertProps> = ({
                   color: 'var(--status-normal-text)',
                 }}
               >
-                {feedbackSubmitted ? feedbackSubmittedLabel : feedbackLabel}
+                {feedbackSubmitted ? resolvedFeedbackSubmittedLabel : resolvedFeedbackLabel}
               </Sticker>
             )}
           </span>

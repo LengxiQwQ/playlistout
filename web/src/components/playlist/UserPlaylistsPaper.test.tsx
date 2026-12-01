@@ -1,9 +1,11 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import '@testing-library/jest-dom/vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, act, waitFor } from '@testing-library/react';
 import { UserPlaylistsPaper } from './UserPlaylistsPaper';
 import { LanguageProvider } from '../../i18n';
-import type { UserPlaylistsData } from '../../api/types';
+import type { Playlist, UserPlaylistsData } from '../../api/types';
+import * as batchExportUtils from '../../utils/batchExport';
+import * as apiClient from '../../api/client';
 
 describe('UserPlaylistsPaper Component', () => {
   const mockUserData: UserPlaylistsData = {
@@ -83,26 +85,6 @@ describe('UserPlaylistsPaper Component', () => {
       mockUserData.playlists[0].sourceUrl || mockUserData.playlists[0].id,
       'qqmusic',
     );
-  });
-
-  it('shows collision banner when hasSinglePlaylistCollision is true', () => {
-    const handleSelectSingle = vi.fn();
-
-    render(
-      <LanguageProvider defaultLanguage="zh-CN">
-        <UserPlaylistsPaper
-          userData={mockUserData}
-          onReset={vi.fn()}
-          onSelectSinglePlaylist={handleSelectSingle}
-          hasSinglePlaylistCollision={true}
-        />
-      </LanguageProvider>,
-    );
-
-    expect(screen.getByText(/当前数字也存在单个同名歌单/)).toBeInTheDocument();
-    const switchBtn = screen.getByText(/切换为单歌单解析/);
-    fireEvent.click(switchBtn);
-    expect(handleSelectSingle).toHaveBeenCalledWith('10001', 'qqmusic');
   });
 
   it('renders NetEase user header with NetEase UID and brand sticker', () => {
@@ -252,6 +234,178 @@ describe('UserPlaylistsPaper Component', () => {
     expect(await screen.findByText(/批量导出失败：所有 2 个歌单均未能获取/)).toBeInTheDocument();
     expect(screen.getByText(/失败测试歌单/)).toBeInTheDocument();
     expect(screen.getByText(/\[NETWORK_ERROR\] Failed to fetch/)).toBeInTheDocument();
+  });
+});
+
+describe('UserPlaylistsPaper batch export cancellation & selection', () => {
+  const twoPlaylists: UserPlaylistsData = {
+    platform: 'qqmusic',
+    userId: '10001',
+    nickname: '音乐爱好者小明',
+    total: 2,
+    playlists: [
+      { id: '1001', name: '民谣时光', trackCount: 25, sourceUrl: 'https://y.qq.com/n/ryqq/playlist/1001' },
+      { id: '1002', name: '经典老歌', trackCount: 40, sourceUrl: 'https://y.qq.com/n/ryqq/playlist/1002' },
+    ],
+  };
+
+  const fetchedPlaylists: Playlist[] = [
+    {
+      platform: 'qqmusic',
+      id: '1001',
+      name: '民谣时光',
+      trackCount: 1,
+      tracks: [{ index: 1, title: '南山南', artist: '马頔', album: '孤岛', durationMs: 240000 }],
+    },
+  ];
+
+  beforeEach(() => {
+    window.URL.createObjectURL = vi.fn(() => 'blob:mock-url');
+    window.URL.revokeObjectURL = vi.fn();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  const renderPaper = (userData: UserPlaylistsData) =>
+    render(
+      <LanguageProvider defaultLanguage="zh-CN">
+        <UserPlaylistsPaper userData={userData} onReset={vi.fn()} onSelectSinglePlaylist={vi.fn()} />
+      </LanguageProvider>,
+    );
+
+  it('cancel does not download: no export, no banner, and the cancelled toast stays', async () => {
+    let resolveFetch: (value: Awaited<ReturnType<typeof batchExportUtils.fetchMultiplePlaylists>>) => void = () => {};
+    vi.spyOn(batchExportUtils, 'fetchMultiplePlaylists').mockImplementationOnce((targets, onProgress) => {
+      onProgress?.({
+        current: 1,
+        total: targets.length,
+        currentPlaylistName: targets[0].name,
+        status: 'fetching',
+        failedCount: 0,
+      });
+      return new Promise((resolve) => {
+        resolveFetch = resolve;
+      });
+    });
+    const xlsxSpy = vi.spyOn(batchExportUtils, 'exportToMultiSheetExcel').mockResolvedValue({ filename: 'x.xlsx' });
+    const zipSpy = vi.spyOn(batchExportUtils, 'exportToZip').mockResolvedValue({ filename: 'x.zip' });
+    const telemetrySpy = vi.spyOn(apiClient, 'recordBatchExportPlaylists').mockResolvedValue(undefined);
+
+    renderPaper(twoPlaylists);
+    fireEvent.click(screen.getByText(/一键打包导出选中歌单/));
+
+    // Progress is shown with a cancel button while fetching.
+    const cancelBtn = await screen.findByRole('button', { name: '取消' });
+    fireEvent.click(cancelBtn);
+    expect(screen.getByText('已取消批量导出')).toBeInTheDocument();
+
+    // The fetch only settles after cancellation, with partial "successful" data.
+    await act(async () => {
+      resolveFetch({ successfulPlaylists: fetchedPlaylists, failedCount: 0, failures: [] });
+    });
+
+    expect(xlsxSpy).not.toHaveBeenCalled();
+    expect(zipSpy).not.toHaveBeenCalled();
+    expect(telemetrySpy).not.toHaveBeenCalled();
+    expect(screen.queryByText(/批量导出完成/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/批量导出成功/)).not.toBeInTheDocument();
+    expect(screen.getByText('已取消批量导出')).toBeInTheDocument();
+  });
+
+  it('cancel during zip packaging skips telemetry and success feedback', async () => {
+    vi.spyOn(batchExportUtils, 'fetchMultiplePlaylists').mockImplementationOnce(async (targets, onProgress) => {
+      onProgress?.({
+        current: targets.length,
+        total: targets.length,
+        currentPlaylistName: targets[0].name,
+        status: 'packaging',
+        failedCount: 0,
+      });
+      return { successfulPlaylists: fetchedPlaylists, failedCount: 0, failures: [] };
+    });
+    let resolveZip: (value: { filename: string; aborted?: boolean }) => void = () => {};
+    let zipSignal: AbortSignal | undefined;
+    const zipSpy = vi.spyOn(batchExportUtils, 'exportToZip').mockImplementationOnce((_p, _n, _f, _pl, signal) => {
+      zipSignal = signal;
+      return new Promise((resolve) => {
+        resolveZip = resolve;
+      });
+    });
+    const telemetrySpy = vi.spyOn(apiClient, 'recordBatchExportPlaylists').mockResolvedValue(undefined);
+
+    renderPaper(twoPlaylists);
+    const radiogroup = screen.getByRole('radiogroup', { name: '批量打包导出' });
+    expect(radiogroup).toBeInTheDocument();
+    const jsonRadio = screen.getByRole('radio', { name: 'ZIP 压缩包 (JSON)' });
+    expect(jsonRadio).toHaveAttribute('aria-checked', 'false');
+    fireEvent.click(jsonRadio);
+    expect(jsonRadio).toHaveAttribute('aria-checked', 'true');
+    fireEvent.click(screen.getByText(/一键打包导出选中歌单/));
+
+    await waitFor(() => expect(zipSpy).toHaveBeenCalled());
+    fireEvent.click(screen.getByRole('button', { name: '取消' }));
+    expect(zipSignal?.aborted).toBe(true);
+
+    await act(async () => {
+      resolveZip({ filename: 'x.zip', aborted: true });
+    });
+
+    expect(telemetrySpy).not.toHaveBeenCalled();
+    expect(screen.queryByText(/批量导出成功/)).not.toBeInTheDocument();
+    expect(screen.getByText('已取消批量导出')).toBeInTheDocument();
+  });
+
+  it('aborts an in-flight batch export on unmount', async () => {
+    let capturedSignal: AbortSignal | undefined;
+    vi.spyOn(batchExportUtils, 'fetchMultiplePlaylists').mockImplementationOnce((_targets, _onProgress, signal) => {
+      capturedSignal = signal;
+      return new Promise(() => {});
+    });
+
+    const { unmount } = renderPaper(twoPlaylists);
+    fireEvent.click(screen.getByText(/一键打包导出选中歌单/));
+    await waitFor(() => expect(capturedSignal).toBeDefined());
+    expect(capturedSignal?.aborted).toBe(false);
+
+    unmount();
+    expect(capturedSignal?.aborted).toBe(true);
+  });
+
+  it('select-all toggles correctly with more than 50 playlists', () => {
+    const sixty: UserPlaylistsData = {
+      platform: 'qqmusic',
+      userId: '10001',
+      nickname: '大户',
+      total: 60,
+      playlists: Array.from({ length: 60 }, (_, i) => ({
+        id: `p${i + 1}`,
+        name: `歌单 ${i + 1}`,
+        trackCount: 10,
+        sourceUrl: `https://y.qq.com/n/ryqq/playlist/p${i + 1}`,
+      })),
+    };
+
+    renderPaper(sixty);
+    const checkedCount = () =>
+      screen.getAllByRole('checkbox').filter((el) => (el as HTMLInputElement).checked).length;
+
+    // Initial state pre-selects the first 50 (the cap), which counts as "all selected".
+    expect(checkedCount()).toBe(50);
+    expect(screen.getByRole('button', { name: '取消全选' })).toBeInTheDocument();
+
+    // Clear, then select all again: only the first 50 are ticked and the cap toast appears once.
+    fireEvent.click(screen.getByRole('button', { name: '取消全选' }));
+    expect(checkedCount()).toBe(0);
+    fireEvent.click(screen.getByRole('button', { name: /全选/ }));
+    expect(checkedCount()).toBe(50);
+    expect(screen.getByText('为保障导出稳定性，已自动勾选前 50 个歌单')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '取消全选' })).toBeInTheDocument();
+
+    // A second click on the same button clears the selection (previously stuck at 50 ≠ 60).
+    fireEvent.click(screen.getByRole('button', { name: '取消全选' }));
+    expect(checkedCount()).toBe(0);
   });
 });
 

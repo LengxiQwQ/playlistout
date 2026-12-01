@@ -1,6 +1,7 @@
 export * from './types';
 export * from './helpers';
 export * from './registry';
+export * from './prefetch';
 export * from './plugins/txt';
 export * from './plugins/csv';
 export * from './plugins/xlsx';

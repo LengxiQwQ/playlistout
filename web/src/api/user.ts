@@ -2,6 +2,10 @@ import type { ApiResponse, UserPlaylistsData } from './types';
 import { API_BASE_URL } from './base';
 import { getWebSessionToken } from './session';
 import { getKugouAuth } from '../utils/kugouAuth';
+import { devOnlyHint, NETWORK_FAILURE_MESSAGE, serviceUnavailableMessage } from './devHint';
+
+const LOCAL_WORKER_DEV_HINT =
+  '本地后端 Worker 服务未启动 (127.0.0.1:8787)。请运行根目录的 start-dev.bat 或 npm run dev 启动全栈服务。';
 
 /**
  * API client method to fetch public playlists created by a specific user.
@@ -56,7 +60,7 @@ export async function fetchUserPlaylists(
       success: false,
       error: {
         code: 'NETWORK_ERROR',
-        message: '本地后端 Worker 服务未启动 (127.0.0.1:8787)。请运行根目录的 start-dev.bat 或 npm run dev 启动全栈服务。',
+        message: devOnlyHint(serviceUnavailableMessage(response.status), LOCAL_WORKER_DEV_HINT),
       },
     };
   } catch (err: unknown) {
@@ -68,7 +72,7 @@ export async function fetchUserPlaylists(
       success: false,
       error: {
         code: 'NETWORK_ERROR',
-        message: '本地后端 Worker 服务未启动 (127.0.0.1:8787)。请运行根目录的 start-dev.bat 或 npm run dev 启动全栈服务。',
+        message: devOnlyHint(NETWORK_FAILURE_MESSAGE, LOCAL_WORKER_DEV_HINT),
       },
     };
   }

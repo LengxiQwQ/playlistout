@@ -1,9 +1,10 @@
-import React from 'react';
+import React, { useState, useRef } from 'react';
 import type { Playlist } from '../../api/types';
 import { exportPlaylist } from '../../utils/export';
 import { recordExportFormats } from '../../api/client';
 import { trackClarityEvent, setClarityTag } from '../../analytics/clarity';
 import { useTranslation } from '../../i18n';
+import { scrollBehavior } from '../../utils/scroll';
 import { Sticker } from '../ui/Sticker';
 
 export interface PlayerExportSectionProps {
@@ -18,14 +19,19 @@ export const PlayerExportSection: React.FC<PlayerExportSectionProps> = ({
   onExportError,
 }) => {
   const { t } = useTranslation();
+  const [isExporting, setIsExporting] = useState(false);
+  const isExportingRef = useRef(false);
   const incompatible = !!playlist && ['spotify', 'applemusic', 'ytmusic'].includes(playlist.platform);
   const isDisabled = !playlist || playlist.tracks.length === 0;
   const playerDisabled = isDisabled || incompatible;
 
-  const handleExport = (formatId: string) => {
+  const handleExport = async (formatId: string) => {
+    if (isExportingRef.current) return;
     if (!playlist || isDisabled || (incompatible && formatId !== 'json')) return;
+    isExportingRef.current = true;
+    setIsExporting(true);
     try {
-      const { filename } = exportPlaylist(playlist, formatId);
+      const { filename } = await exportPlaylist(playlist, formatId);
       setClarityTag('export_format', 'json');
       trackClarityEvent('playlist_export');
       // Record analytics
@@ -34,6 +40,9 @@ export const PlayerExportSection: React.FC<PlayerExportSectionProps> = ({
     } catch (err) {
       console.error(`Failed to export format ${formatId}:`, err);
       onExportError();
+    } finally {
+      isExportingRef.current = false;
+      setIsExporting(false);
     }
   };
 
@@ -95,11 +104,7 @@ export const PlayerExportSection: React.FC<PlayerExportSectionProps> = ({
             e.preventDefault();
             const el = document.getElementById('ecosystem');
             if (el) {
-              const prefersReduced =
-                typeof window !== 'undefined' &&
-                window.matchMedia &&
-                window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-              el.scrollIntoView({ behavior: prefersReduced ? 'auto' : 'smooth' });
+              el.scrollIntoView({ behavior: scrollBehavior() });
               if (window.history && window.history.pushState) {
                 window.history.pushState(null, '', '#ecosystem');
               } else {
@@ -168,26 +173,26 @@ export const PlayerExportSection: React.FC<PlayerExportSectionProps> = ({
                 whiteSpace: 'nowrap',
               }}
             >
-              洛雪音乐
+              {t.export.lxMusicName}
             </span>
             <Sticker
               type="button"
               color="purple"
               rotateDeg={-1}
-              disabled={playerDisabled}
+              disabled={playerDisabled || isExporting}
               onClick={() => handleExport('lx-music')}
               className="font-mono"
               style={{
                 padding: '0.35rem 0.75rem',
                 fontSize: '0.88rem',
                 fontWeight: 600,
-                cursor: playerDisabled ? 'not-allowed' : 'pointer',
-                opacity: playerDisabled ? 0.6 : 1,
+                cursor: playerDisabled || isExporting ? 'not-allowed' : 'pointer',
+                opacity: playerDisabled || isExporting ? 0.6 : 1,
                 whiteSpace: 'nowrap',
               }}
-              aria-label={t.export.lxMusicButton}
+              aria-label={`${t.export.lxMusicAction} - ${t.export.lxMusicName}`}
             >
-              导出歌单 ↓
+              {t.export.lxMusicAction}
             </Sticker>
           </div>
           <div
@@ -242,20 +247,20 @@ export const PlayerExportSection: React.FC<PlayerExportSectionProps> = ({
               type="button"
               color="green"
               rotateDeg={1}
-              disabled={playerDisabled}
+              disabled={playerDisabled || isExporting}
               onClick={() => handleExport('listen1')}
               className="font-mono"
               style={{
                 padding: '0.35rem 0.75rem',
                 fontSize: '0.88rem',
                 fontWeight: 600,
-                cursor: playerDisabled ? 'not-allowed' : 'pointer',
-                opacity: playerDisabled ? 0.6 : 1,
+                cursor: playerDisabled || isExporting ? 'not-allowed' : 'pointer',
+                opacity: playerDisabled || isExporting ? 0.6 : 1,
                 whiteSpace: 'nowrap',
               }}
-              aria-label={t.export.listen1Button}
+              aria-label={`${t.export.listen1Action} - Listen 1`}
             >
-              导出备份 ↓
+              {t.export.listen1Action}
             </Sticker>
           </div>
           <div
@@ -310,20 +315,20 @@ export const PlayerExportSection: React.FC<PlayerExportSectionProps> = ({
               type="button"
               color="yellow"
               rotateDeg={-1}
-              disabled={isDisabled}
+              disabled={isDisabled || isExporting}
               onClick={() => handleExport('json')}
               className="font-mono"
               style={{
                 padding: '0.35rem 0.75rem',
                 fontSize: '0.88rem',
                 fontWeight: 600,
-                cursor: isDisabled ? 'not-allowed' : 'pointer',
-                opacity: isDisabled ? 0.6 : 1,
+                cursor: isDisabled || isExporting ? 'not-allowed' : 'pointer',
+                opacity: isDisabled || isExporting ? 0.6 : 1,
                 whiteSpace: 'nowrap',
               }}
-              aria-label={t.export.musicFreeButton}
+              aria-label={`${t.export.musicFreeAction} - MusicFree`}
             >
-              标准 JSON ↓
+              {t.export.musicFreeAction}
             </Sticker>
           </div>
           <div

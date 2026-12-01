@@ -2,6 +2,7 @@
 <html lang="zh-CN" data-layout-demo="a">
   <head>
     <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <script>try{document.documentElement.dataset.layoutDemo=window.matchMedia('(max-width: 768px)').matches?'b':'a';}catch{}</script>
     <script>try{const s=localStorage.getItem('playlistout-theme');const d=s==='dark'||(s!=='light'&&window.matchMedia('(prefers-color-scheme: dark)').matches);const r=document.documentElement;r.dataset.theme=d?'dark':'light';r.style.colorScheme=d?'dark':'light';if(s)r.dataset.themeMode=s;}catch{}</script>
     <link rel="icon" type="image/x-icon" href="/favicon.ico" />
@@ -14,8 +15,6 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="preconnect" href="https://fonts.font.im">
-    <!-- Preload author avatar for seamless instant display without white flash -->
-    <link rel="preload" as="image" href="https://github.com/LengxiQwQ.png?size=120" />
     <!-- Non-blocking asynchronous loading for default journal fonts only -->
     <link
       rel="preload"
@@ -98,7 +97,7 @@
         "可无缝联动并带入其他开源音乐播放器",
         "多歌单批量打包为多 Sheet 工作簿或 ZIP",
         "自动识别 VIP、下架、付费专辑等歌曲状态",
-        "所有导出在浏览器本地完成，服务器零存储"
+        "所有导出在浏览器本地完成，服务器不存储歌单内容"
       ],
       "author": {
         "@type": "Person",
@@ -133,7 +132,7 @@
       }
     </style>
     <div id="root"></div>
-    <div class="seo-fallback" role="navigation" aria-label="站点简介">
+    <div class="seo-fallback" aria-hidden="true">
       <h1>把你的歌单带走 - Playlist Out</h1>
       <p>你的歌单，不应该只困在一个平台。Playlist Out 支持网易云、QQ音乐、酷狗、酷我、汽水、咪咕、Spotify、Apple Music 与 YouTube Music 公开歌单解析。一键在浏览器本地导出为 JSON、Excel、CSV、TXT、M3U8、Markdown 等格式，并带到其他开源音乐播放器。</p>
       <h2>支持的音乐平台</h2>
@@ -147,9 +146,9 @@
         <li>Spotify、Apple Music 与 YouTube Music：公开歌单免登录解析，保留未知的可用性与付费状态。</li>
       </ul>
       <h2>导出格式与播放器生态</h2>
-      <p>支持导出为 JSON、Excel (XLSX)、CSV、TXT、M3U8、Markdown，或一键复制到剪贴板；多歌单可批量打包为多 Sheet Excel 工作簿或 ZIP 压缩包。更可一键联动带入 MusicFree、BBPlayer 等开源音乐播放器。</p>
+      <p>支持导出为 JSON、Excel (XLSX)、CSV、TXT、M3U8、Markdown，或一键复制到剪贴板；多歌单可批量打包为多 Sheet Excel 工作簿或 ZIP 压缩包。更可配合 MusicFree 官方插件或导出为洛雪音乐、Listen 1 支持的格式带入开源音乐播放器。</p>
       <h2>隐私与安全</h2>
-      <p>所有导出文件均在用户浏览器本地内存中生成，不回传服务器。酷狗授权凭据仅保存在浏览器本地，服务器零存储。Playlist Out 不是播放器，不下载音频文件，只专注解决歌单数据导出备份、迁移与开源播放器联动这一件事。</p>
+      <p>所有导出文件均在用户浏览器本地内存中生成，不回传服务器。酷狗授权凭据仅保存在浏览器本地，服务器不存储歌单内容。Playlist Out 不是播放器，不下载音频文件，只专注解决歌单数据导出备份、迁移与开源播放器联动这一件事。</p>
       <p>项目开源：<a href="https://github.com/LengxiQwQ/playlistout">github.com/LengxiQwQ/playlistout</a>。</p>
     </div>
     <noscript>

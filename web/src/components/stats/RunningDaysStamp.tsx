@@ -7,7 +7,7 @@ export interface RunningDaysStampProps {
   today?: Date | string;
 }
 
-export const RunningDaysStamp: React.FC<RunningDaysStampProps> = ({ today }) => {
+export const RunningDaysStamp: React.FC<RunningDaysStampProps> = React.memo(({ today }) => {
   const { t, format: formatString } = useTranslation();
   const [launchedAt, setLaunchedAt] = useState<string | undefined>(undefined);
 
@@ -89,6 +89,7 @@ export const RunningDaysStamp: React.FC<RunningDaysStampProps> = ({ today }) => 
       </Reveal>
     </div>
   );
-};
+});
+RunningDaysStamp.displayName = 'RunningDaysStamp';
 
 export default RunningDaysStamp;

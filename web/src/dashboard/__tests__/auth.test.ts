@@ -8,6 +8,10 @@ describe('Dashboard Auth Unit Tests', () => {
     vi.restoreAllMocks();
   });
 
+  it('defaults isRemembered to false when no preference is stored', () => {
+    expect(isRemembered()).toBe(false);
+  });
+
   it('saves token to sessionStorage when remember is false', () => {
     saveAuthToken('secret_token_123', false);
     expect(getAuthToken()).toBe('secret_token_123');
@@ -30,7 +34,7 @@ describe('Dashboard Auth Unit Tests', () => {
     expect(getAuthToken()).toBeNull();
     expect(localStorage.getItem('playlistout_admin_token')).toBeNull();
     expect(sessionStorage.getItem('playlistout_admin_token')).toBeNull();
-    expect(isRemembered()).toBe(true);
+    expect(isRemembered()).toBe(false);
   });
 
   it('verifyAuthToken returns true on 200 success response', async () => {
@@ -63,5 +67,23 @@ describe('Dashboard Auth Unit Tests', () => {
 
     const ok = await verifyAuthToken('invalid_token');
     expect(ok).toBe(false);
+  });
+
+  it('renders login form with rememberMe unchecked by default', async () => {
+    const { DashboardApp } = await import('../main');
+    document.body.innerHTML = '';
+    const container = document.createElement('div');
+    container.id = 'auth-test-app';
+    document.body.appendChild(container);
+    try {
+      const app = new DashboardApp(container);
+      await app.start();
+      const checkbox = container.querySelector('#rememberMe') as HTMLInputElement | null;
+      expect(checkbox).not.toBeNull();
+      expect(checkbox?.checked).toBe(false);
+    } finally {
+      container.remove();
+      document.body.innerHTML = '';
+    }
   });
 });

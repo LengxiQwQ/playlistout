@@ -42,31 +42,6 @@ export class ExportRegistry {
     return this.plugins.has(id.toLowerCase());
   }
 
-  exportSync(
-    format: string,
-    playlist: Playlist,
-    options?: Record<string, unknown>,
-  ): { filename: string } {
-    const plugin = this.get(format);
-    if (!plugin) {
-      throw new Error(`Unsupported export format: "${format}"`);
-    }
-
-    const ctx: ExportContext = {
-      playlist,
-      tracks: playlist.tracks,
-      options,
-    };
-
-    const result = plugin.export(ctx);
-    if (result instanceof Promise) {
-      throw new Error(`Plugin "${format}" is asynchronous, use async export() instead`);
-    }
-
-    triggerDownload(result.content, result.filename, result.mimeType);
-    return { filename: result.filename };
-  }
-
   async export(
     format: string,
     playlist: Playlist,

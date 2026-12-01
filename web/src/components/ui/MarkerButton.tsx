@@ -62,7 +62,7 @@ export const MarkerButton: React.FC<MarkerButtonProps> = ({
   children,
   ...props
 }) => {
-  const { transform: inlineTransform } = (style || {}) as Record<string, any>;
+  const { transform: inlineTransform } = style || {};
   let rot = `${rotateDeg}deg`;
   if (inlineTransform && typeof inlineTransform === 'string') {
     const match = inlineTransform.match(/rotate\(([^)]+)\)/);
@@ -73,7 +73,7 @@ export const MarkerButton: React.FC<MarkerButtonProps> = ({
 
   let baseClass = 'font-marker';
   let variantFaceStyle: React.CSSProperties = {
-    ['--rot' as any]: rot,
+    '--rot': rot,
     userSelect: 'none',
   };
 

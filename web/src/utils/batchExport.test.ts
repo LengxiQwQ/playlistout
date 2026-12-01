@@ -19,7 +19,7 @@ describe('batchExport utilities', () => {
   });
 
   describe('exportToMultiSheetExcel', () => {
-    it('creates workbook with index sheet and playlist sheets', () => {
+    it('creates workbook with index sheet and playlist sheets', async () => {
       const mockPlaylists: Playlist[] = [
         {
           platform: 'qqmusic',
@@ -44,12 +44,58 @@ describe('batchExport utilities', () => {
         },
       ];
 
-      const res = exportToMultiSheetExcel(mockPlaylists, '测试用户');
+      const res = await exportToMultiSheetExcel(mockPlaylists, '测试用户');
       expect(res.filename).toContain('【QQ 音乐歌单合集】测试用户');
       expect(res.filename).toContain('.xlsx');
 
-      const neteaseRes = exportToMultiSheetExcel(mockPlaylists, '网易云测试', 'netease');
+      const neteaseRes = await exportToMultiSheetExcel(mockPlaylists, '网易云测试', 'netease');
       expect(neteaseRes.filename).toContain('【网易云音乐歌单合集】网易云测试');
+    });
+
+    it('escapes formula injection payloads in index sheet and playlist metadata cells', async () => {
+      const capturedBlobs: Blob[] = [];
+      window.URL.createObjectURL = vi.fn((blob: Blob) => {
+        capturedBlobs.push(blob);
+        return 'blob:mock-url';
+      });
+
+      const formulaName = '=HYPERLINK("https://evil.example","Click")';
+      const maliciousPlaylists: Playlist[] = [
+        {
+          platform: 'qqmusic',
+          id: '101',
+          name: formulaName,
+          creator: '+CMD("calc")',
+          tags: ['@SUM(A1:A2)'],
+          description: '-1+1',
+          sourceUrl: '=IMPORTXML("https://evil.example","//a")',
+          trackCount: 1,
+          tracks: [
+            { index: 1, title: '=1+1', artist: '@Artist', album: '+Album', durationMs: 120000 },
+          ],
+        },
+      ];
+
+      await exportToMultiSheetExcel(maliciousPlaylists, '=EVIL_USER');
+
+      const XLSX = await import('xlsx');
+      const wb = XLSX.read(await capturedBlobs[0].arrayBuffer(), { type: 'array' });
+
+      const indexSheet = wb.Sheets['【目录】歌单索引'];
+      const indexRows = XLSX.utils.sheet_to_json<(string | number)[]>(indexSheet, { header: 1 });
+      expect(indexRows[0][1]).toBe("'=EVIL_USER 的公开歌单合集");
+      expect(indexRows[4][1]).toBe(`'${formulaName}`);
+      expect(indexRows[4][3]).toBe("'+CMD(\"calc\")");
+      expect(indexRows[4][4]).toBe("'@SUM(A1:A2)");
+      expect(indexRows[4][6]).toBe('https://y.qq.com/n/ryqq/playlist/101');
+
+      const playlistSheetName = wb.SheetNames[1];
+      const playlistRows = XLSX.utils.sheet_to_json<(string | number)[]>(wb.Sheets[playlistSheetName], { header: 1 });
+      expect(playlistRows[0][1]).toBe(`'${formulaName}`);
+      expect(playlistRows[1][1]).toBe("'+CMD(\"calc\")");
+      expect(playlistRows[2][1]).toBe("'@SUM(A1:A2)");
+      expect(playlistRows[3][1]).toBe('https://y.qq.com/n/ryqq/playlist/101');
+      expect(playlistRows[4][1]).toBe("'-1+1");
     });
   });
 
@@ -78,6 +124,32 @@ describe('batchExport utilities', () => {
       const m3u8Res = await exportToZip(mockPlaylists, 'M3U8用户', 'm3u8');
       expect(m3u8Res.filename).toContain('(M3U8)');
       expect(m3u8Res.filename).toContain('.zip');
+    });
+
+    it('skips the download when the signal is aborted before the archive is ready', async () => {
+      const createObjectURL = vi.fn(() => 'blob:mock-url');
+      window.URL.createObjectURL = createObjectURL;
+      const controller = new AbortController();
+      controller.abort();
+
+      const res = await exportToZip(
+        [
+          {
+            platform: 'qqmusic',
+            id: '101',
+            name: '民谣合集',
+            trackCount: 1,
+            tracks: [{ index: 1, title: '南山南', artist: '马頔', album: '孤岛', durationMs: 240000 }],
+          },
+        ],
+        '测试用户',
+        'csv',
+        undefined,
+        controller.signal,
+      );
+
+      expect(res.aborted).toBe(true);
+      expect(createObjectURL).not.toHaveBeenCalled();
     });
 
     it('names archive entries 歌单名 - 作者.ext and deduplicates with (2)', async () => {

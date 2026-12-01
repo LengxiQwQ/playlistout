@@ -37,10 +37,12 @@ describe('useReveal & Reveal System', () => {
     const unobserveMock = vi.fn();
     const disconnectMock = vi.fn();
     let observerCallback: IntersectionObserverCallback | null = null;
+    let observerOptions: IntersectionObserverInit | undefined;
 
     class MockIntersectionObserver {
-      constructor(cb: IntersectionObserverCallback) {
+      constructor(cb: IntersectionObserverCallback, options?: IntersectionObserverInit) {
         observerCallback = cb;
+        observerOptions = options;
       }
       observe = observeMock;
       unobserve = unobserveMock;
@@ -76,6 +78,7 @@ describe('useReveal & Reveal System', () => {
     );
 
     const box = screen.getByTestId('reveal-box');
+    expect(observerOptions).toEqual({ threshold: 0, rootMargin: '0px 0px -8% 0px' });
     expect(box).toHaveAttribute('data-revealed', 'false');
     expect(observeMock).toHaveBeenCalledWith(box);
 
@@ -195,5 +198,18 @@ describe('useReveal & Reveal System', () => {
 
     rerender(React.createElement(AnimatedCounter, { value: 1234, start: true }));
     expect(container).toBeInTheDocument();
+  });
+
+  it('omits data-reveal on stagger containers so effect mappings do not override revealFade', () => {
+    render(
+      React.createElement(
+        Reveal,
+        { 'data-testid': 'stagger-box', stagger: true, effect: 'grow-bar' } as any,
+        React.createElement('div', { 'data-reveal-item': '' }, 'child'),
+      ),
+    );
+    const box = screen.getByTestId('stagger-box');
+    expect(box).toHaveAttribute('data-reveal-stagger', 'true');
+    expect(box).not.toHaveAttribute('data-reveal');
   });
 });

@@ -29,14 +29,15 @@ export {
 } from './kugouAuth';
 
 // Playlist & User Playlists
-export { parsePlaylist, clearParseCache, getCachedPlaylist } from './playlist';
+export { parsePlaylist, clearParseCache } from './playlist';
 export { fetchUserPlaylists } from './user';
 
 // Statistics
 export {
   fetchStats,
-  notifyStatsRefresh,
   notifyStatsIncrement,
+  applyStatsIncrement,
+  _resetStatsCacheForTesting,
   type PlatformBreakdown,
   type DailyTrendEntry,
   type StatsResponse,

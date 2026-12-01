@@ -1,11 +1,13 @@
-import React from 'react';
-import type { Playlist } from '../../api/types';
+import React, { useState, useEffect } from 'react';
+import type { ApiError, Playlist } from '../../api/types';
 import { useTranslation } from '../../i18n';
 import { Paper } from '../ui/Paper';
 import { Tape } from '../ui/Tape';
 import { PlaylistSummary } from '../PlaylistSummary';
 import { TrackTable } from '../TrackTable';
 import { ExportToolbar } from '../ExportToolbar';
+import { ParseErrorAlert } from './ParseErrorAlert';
+import { useOffscreenPause } from '../../hooks/useOffscreenPause';
 
 export interface ResultPaperProps {
   playlist: Playlist;
@@ -15,9 +17,13 @@ export interface ResultPaperProps {
   onSwitchChannel?: (channel: 'qishui' | 'douyin') => void;
   isReloading?: boolean;
   onViewAllUserPlaylists?: () => void;
+  inlineError?: ApiError | null;
+  onRetry?: () => void;
+  onFeedback?: () => void;
+  feedbackSubmitted?: boolean;
 }
 
-export const ResultPaper: React.FC<ResultPaperProps> = ({
+export const ResultPaper: React.FC<ResultPaperProps> = React.memo(({
   playlist,
   onReset,
   onReturnToBatch,
@@ -25,8 +31,21 @@ export const ResultPaper: React.FC<ResultPaperProps> = ({
   onSwitchChannel,
   isReloading,
   onViewAllUserPlaylists,
+  inlineError,
+  onRetry,
+  onFeedback,
+  feedbackSubmitted = false,
 }) => {
   const { t } = useTranslation();
+  const resultSectionRef = useOffscreenPause<HTMLElement>();
+  const [retryCount, setRetryCount] = useState(0);
+
+  useEffect(() => {
+    setRetryCount(0);
+  }, [playlist.id]);
+
+  const isKugouUnlockReload =
+    playlist.platform === 'kugou' && playlist.retrieval?.mode === 'preview';
 
   return (
     <div>
@@ -83,6 +102,7 @@ export const ResultPaper: React.FC<ResultPaperProps> = ({
       </div>
 
       <section
+        ref={resultSectionRef}
         id="result"
         className="result-paper-section"
         style={{
@@ -102,7 +122,7 @@ export const ResultPaper: React.FC<ResultPaperProps> = ({
             fontSize: '2.5rem',
             userSelect: 'none',
             zIndex: 15,
-            ['--rot' as any]: '12deg',
+            '--rot': '12deg',
           }}
           aria-hidden="true"
         >
@@ -127,7 +147,7 @@ export const ResultPaper: React.FC<ResultPaperProps> = ({
             style={{
               width: '6.5rem',
               height: '1.55rem',
-              ['--rot' as any]: '-5deg',
+              '--rot': '-5deg',
             }}
           />
         </div>
@@ -191,9 +211,22 @@ export const ResultPaper: React.FC<ResultPaperProps> = ({
                     fontWeight: 700,
                   }}
                 >
-                  {t.result.reloadingHint}
+                  {isKugouUnlockReload ? t.result.reloadingKugouUnlockHint : t.result.reloadingHint}
                 </span>
               </div>
+            </div>
+          )}
+          {inlineError && onRetry && !isReloading && (
+            <div style={{ marginBottom: '1.5rem' }}>
+              <ParseErrorAlert
+                error={inlineError}
+                onRetry={onRetry}
+                retryCount={retryCount}
+                onRetryCountIncrement={() => setRetryCount((prev) => prev + 1)}
+                onReturnToBatch={onReturnToBatch}
+                onFeedback={onFeedback}
+                feedbackSubmitted={feedbackSubmitted}
+              />
             </div>
           )}
           <div data-clarity-mask="true">
@@ -213,4 +246,5 @@ export const ResultPaper: React.FC<ResultPaperProps> = ({
       </section>
     </div>
   );
-};
+});
+ResultPaper.displayName = 'ResultPaper';

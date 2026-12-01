@@ -400,7 +400,7 @@ h1 {
   border: 1px solid var(--border-color);
   padding: 0.3rem 0.65rem;
   border-radius: 6px;
-  transition: all 0.15s;
+  transition: background-color var(--transition-fast), border-color var(--transition-fast);
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -484,7 +484,7 @@ h1 {
 
 @media (hover: hover) and (pointer: fine) {
   .track-row:hover td {
-    background-color: var(--bg-surface);
+    background-color: color-mix(in srgb, var(--bg-sunken) 90%, var(--bg-surface));
   }
 }
 
@@ -572,7 +572,7 @@ h1 {
   border: 1px solid var(--border-color);
   background: var(--bg-surface);
   color: var(--text-main);
-  transition: all 0.15s;
+  transition: background-color var(--transition-fast), border-color var(--transition-fast), opacity var(--transition-fast);
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -615,8 +615,8 @@ h1 {
   bottom: -3.2rem;
   left: 50%;
   transform: translateX(-50%);
-  background: var(--toast-bg);
-  color: var(--toast-text);
+  background: var(--bg-surface);
+  color: var(--text);
   padding: 0.5rem 1.25rem;
   border-radius: 9999px;
   font-size: 0.85rem;
@@ -630,9 +630,19 @@ h1 {
   white-space: nowrap;
 }
 
-.export-toast span {
+.export-toast .export-toast-icon {
   color: var(--toast-accent);
   font-weight: bold;
+}
+
+.export-toast[data-variant='error'] {
+  background-color: var(--status-error-bg) !important;
+  color: var(--status-error-text) !important;
+  border-color: var(--status-error-border) !important;
+}
+
+.export-toast[data-variant='error'] .export-toast-icon {
+  color: var(--status-error-text);
 }
 
 @keyframes toastFadeIn {
@@ -717,6 +727,11 @@ a:focus-visible {
   animation: modalBackdropFadeIn 0.18s ease-out forwards;
 }
 
+.modal-backdrop.is-closing {
+  animation: modalBackdropFadeOut 150ms ease-in forwards;
+  pointer-events: none;
+}
+
 @keyframes modalBackdropFadeIn {
   from {
     opacity: 0;
@@ -736,18 +751,11 @@ a:focus-visible {
   flex-direction: column;
   box-shadow: var(--shadow-modal);
   border: 1px solid var(--border-color);
-  animation: modalScale 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  animation: paperModalIn 220ms var(--ease-journal) both;
 }
 
-@keyframes modalScale {
-  from {
-    opacity: 0;
-    transform: scale(0.96) translateY(8px);
-  }
-  to {
-    opacity: 1;
-    transform: scale(1) translateY(0);
-  }
+.modal-container.is-closing {
+  animation: paperModalOut 150ms ease-in forwards;
 }
 
 .modal-header {
@@ -776,7 +784,7 @@ a:focus-visible {
   font-size: 1rem;
   color: var(--text-muted);
   cursor: pointer;
-  transition: all 0.15s;
+  transition: background-color var(--transition-fast), color var(--transition-fast);
 }
 
 @media (hover: hover) and (pointer: fine) {

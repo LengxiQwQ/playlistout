@@ -77,6 +77,7 @@ describe('design/tokens.css contract & contrast', () => {
       '--text-muted',
       '--text-faint',
       '--text-on-accent',
+      '--btn-sky-text',
       '--line',
       '--line-strong',
       '--line-ink',
@@ -128,11 +129,15 @@ describe('design/tokens.css contract & contrast', () => {
       expect(
         contrastRatio(vars['--text-faint'], vars['--bg-surface']),
         `${name}: --text-faint vs --bg-surface`
-      ).toBeGreaterThanOrEqual(3);
+      ).toBeGreaterThanOrEqual(4.5);
       expect(
         contrastRatio(vars['--text-on-accent'], vars['--btn-primary-bg']),
         `${name}: --text-on-accent vs --btn-primary-bg`
-      ).toBeGreaterThanOrEqual(3);
+      ).toBeGreaterThanOrEqual(4.5);
+      expect(
+        contrastRatio(vars['--btn-sky-text'], vars['--hue-sky']),
+        `${name}: --btn-sky-text vs --hue-sky`
+      ).toBeGreaterThanOrEqual(4.5);
       expect(
         contrastRatio(vars['--line-ink'], vars['--bg-page']),
         `${name}: --line-ink vs --bg-page`

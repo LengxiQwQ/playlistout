@@ -127,25 +127,8 @@ export type ApiErrorCode =
 export interface ApiError {
   code: ApiErrorCode | string;
   message: string;
+  retryAfter?: number;
   details?: unknown;
-}
-
-export type ResolveKind = 'playlist' | 'user_playlists';
-
-export interface DisambiguationCandidate {
-  id: string;
-  kind: ResolveKind;
-  platform: string;
-  title: string;
-  subtitle?: string;
-  trackCount?: number;
-  coverUrl?: string;
-}
-
-export interface ResolveData<T = Playlist | UserPlaylistsData> {
-  kind: ResolveKind;
-  platform: string;
-  result: T;
 }
 
 export interface ApiSuccessResponse<T> {

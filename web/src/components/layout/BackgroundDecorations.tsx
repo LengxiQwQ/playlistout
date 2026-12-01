@@ -23,13 +23,13 @@ export const BackgroundDecorations: React.FC = () => {
           position: 'absolute',
           top: '185px',
           left: '0.5rem',
-          ['--rot' as any]: '-9deg',
+          '--rot': '-9deg',
         }}
       >
         <div
           className="stationery-sticker delay-1"
           style={{
-            ['--sticker-rot' as any]: '-9deg',
+            '--sticker-rot': '-9deg',
             opacity: 0.92,
           }}
         >
@@ -57,13 +57,13 @@ export const BackgroundDecorations: React.FC = () => {
           position: 'absolute',
           top: '215px',
           right: '1.1rem',
-          ['--rot' as any]: '11deg',
+          '--rot': '11deg',
         }}
       >
         <div
           className="stationery-sticker delay-2"
           style={{
-            ['--sticker-rot' as any]: '11deg',
+            '--sticker-rot': '11deg',
             opacity: 0.92,
           }}
         >

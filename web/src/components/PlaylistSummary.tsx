@@ -1,8 +1,9 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { Suspense, useState, useMemo, useEffect } from 'react';
 import type { Playlist } from '../api/types';
 import { useTranslation } from '../i18n';
 import { Sticker } from './ui/Sticker';
-import { KugouAuthModal } from './auth/KugouAuthModal';
+import { LazyKugouAuthModal } from './auth/LazyKugouAuthModal';
+import { ModalShellFallback } from './ui/ModalShellFallback';
 import { hasKugouAuth } from '../utils/kugouAuth';
 import { buildArtworkCandidates } from '../utils/artwork';
 import {
@@ -38,6 +39,7 @@ export const PlaylistSummary: React.FC<PlaylistSummaryProps> = ({
   const coverCandidates = useMemo(() => buildArtworkCandidates(playlist.coverUrl, 92), [playlist.coverUrl]);
   const [coverAttempt, setCoverAttempt] = useState(0);
   const [isKugouModalOpen, setIsKugouModalOpen] = useState(false);
+  const [hasOpenedKugouModal, setHasOpenedKugouModal] = useState(false);
   const isLoggedIn = hasKugouAuth();
 
   useEffect(() => {
@@ -473,16 +475,23 @@ export const PlaylistSummary: React.FC<PlaylistSummaryProps> = ({
         playlist={playlist}
         isLoggedIn={isLoggedIn}
         onReload={onReload}
-        onOpenModal={() => setIsKugouModalOpen(true)}
-      />
-
-      <KugouAuthModal
-        isOpen={isKugouModalOpen}
-        onClose={() => setIsKugouModalOpen(false)}
-        onSuccess={() => {
-          onReload?.();
+        onOpenModal={() => {
+          setHasOpenedKugouModal(true);
+          setIsKugouModalOpen(true);
         }}
       />
+
+      {(isKugouModalOpen || hasOpenedKugouModal) && (
+        <Suspense fallback={isKugouModalOpen ? <ModalShellFallback maxWidth="480px" /> : null}>
+          <LazyKugouAuthModal
+            isOpen={isKugouModalOpen}
+            onClose={() => setIsKugouModalOpen(false)}
+            onSuccess={() => {
+              onReload?.();
+            }}
+          />
+        </Suspense>
+      )}
     </div>
   );
 };

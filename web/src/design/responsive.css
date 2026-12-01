@@ -199,7 +199,12 @@
   font-family: var(--font-handwriting, cursive);
   border-radius: 6px;
   line-height: 1.2;
-  transition: all 0.15s ease;
+  transition:
+    background-color var(--transition-fast),
+    border-color var(--transition-fast),
+    color var(--transition-fast),
+    box-shadow var(--transition-fast),
+    transform var(--transition-fast);
   user-select: none;
 }
 
@@ -1614,5 +1619,17 @@
   .journal-hero-title {
     font-size: clamp(1.85rem, 4.5vw, 2.75rem) !important;
     line-height: 1.2 !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero-doodle-mobile {
+    animation: none !important;
+  }
+}
+
+@media (pointer: coarse) {
+  .clipboard-json-section {
+    display: none !important;
   }
 }

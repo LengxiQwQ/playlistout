@@ -83,10 +83,10 @@ describe('ExportRegistry & Plugin System', () => {
     expect(md).toContain('| 2 | 搁浅 | 周杰伦 | 七里香 | 239s | 下架/无版权 |');
   });
 
-  it('throws error when exporting unsupported format', () => {
+  it('throws error when exporting unsupported format', async () => {
     const registry = new ExportRegistry();
-    expect(() => {
-      registry.exportSync('non_existent', mockPlaylist);
-    }).toThrow('Unsupported export format: "non_existent"');
+    await expect(registry.export('non_existent', mockPlaylist)).rejects.toThrow(
+      'Unsupported export format: "non_existent"',
+    );
   });
 });

@@ -74,8 +74,6 @@ export const DisambiguationModal: React.FC<DisambiguationModalProps> = ({
 }) => {
   const { t } = useTranslation();
 
-  if (!isOpen) return null;
-
   const qqCandidates = candidates.filter((c) => c.platform === 'qqmusic');
   const neteaseCandidates = candidates.filter((c) => c.platform === 'netease');
 
@@ -86,25 +84,14 @@ export const DisambiguationModal: React.FC<DisambiguationModalProps> = ({
     const accentBg = isQQ ? 'var(--status-normal-bg)' : 'var(--status-error-bg)';
 
     return (
-      <div
+      <button
         key={`${item.platform}-${item.type}-${item.id}-${idx}`}
+        type="button"
         onClick={() => {
           if (isPlaylist) {
             onSelectPlaylist(item.data as Playlist);
           } else {
             onSelectUserPlaylists(item.data as UserPlaylistsData);
-          }
-        }}
-        role="button"
-        tabIndex={0}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault();
-            if (isPlaylist) {
-              onSelectPlaylist(item.data as Playlist);
-            } else {
-              onSelectUserPlaylists(item.data as UserPlaylistsData);
-            }
           }
         }}
         data-testid={`disambiguation-card-${item.platform}-${item.type}`}
@@ -122,6 +109,8 @@ export const DisambiguationModal: React.FC<DisambiguationModalProps> = ({
           textAlign: 'left',
           width: '100%',
           boxSizing: 'border-box',
+          font: 'inherit',
+          color: 'inherit',
         }}
         className="disambiguation-card hand-drawn-border-subtle shadow-cutout-sm"
       >
@@ -183,10 +172,9 @@ export const DisambiguationModal: React.FC<DisambiguationModalProps> = ({
           </div>
         </div>
 
-        {/* Action Button */}
-        <button
-          type="button"
-          tabIndex={-1}
+        {/* Action Label (decorative; outer card is the single interactive button) */}
+        <span
+          aria-hidden="true"
           style={{
             flexShrink: 0,
             padding: '0.35rem 0.75rem',
@@ -196,14 +184,12 @@ export const DisambiguationModal: React.FC<DisambiguationModalProps> = ({
             border: '1.5px solid var(--line-ink)',
             backgroundColor: 'var(--bg-surface)',
             color: 'var(--text)',
-            cursor: 'pointer',
-            pointerEvents: 'none',
           }}
           className="shadow-cutout-sm disambiguation-card-action"
         >
           {isPlaylist ? t.disambiguation.selectPlaylistAction : t.disambiguation.selectUserAction} →
-        </button>
-      </div>
+        </span>
+      </button>
     );
   };
 
@@ -232,6 +218,8 @@ export const DisambiguationModal: React.FC<DisambiguationModalProps> = ({
       isOpen={isOpen}
       onClose={onClose}
       title={t.disambiguation.modalTitle}
+      titleId="disambiguation-modal-title"
+      closeLabel={t.disambiguation.cancel}
       footer={footer}
       testId="disambiguation-modal"
     >

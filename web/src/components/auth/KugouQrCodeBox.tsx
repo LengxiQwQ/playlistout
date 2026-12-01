@@ -41,7 +41,7 @@ export const KugouQrCodeBox: React.FC<KugouQrCodeBoxProps> = ({
       {loading ? (
         <div style={{ color: 'var(--text-faint)', fontSize: '0.9rem' }}>
           <div style={{ fontSize: '1.75rem', marginBottom: '0.5rem' }}>⏳</div>
-          <div>生成中...</div>
+          <div>{t.kugouAuth.generatingQr}</div>
         </div>
       ) : status === 'expired' ? (
         <div
@@ -101,7 +101,7 @@ export const KugouQrCodeBox: React.FC<KugouQrCodeBoxProps> = ({
         />
       ) : (
         <div style={{ color: 'var(--status-error-text)', padding: '1rem', fontSize: '0.85rem' }}>
-          {errorMessage || '无法载入二维码'}
+          {errorMessage || t.kugouAuth.qrLoadError}
           <div style={{ marginTop: '0.75rem' }}>
             <MarkerButton variant="paper" onClick={onReload}>
               {t.kugouAuth.refreshQr}

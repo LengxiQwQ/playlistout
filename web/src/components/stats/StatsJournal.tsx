@@ -1,5 +1,10 @@
 import React, { useEffect, useState, useMemo, useCallback, useRef } from 'react';
-import { fetchStats, type StatsResponse, type StatsIncrementDetail } from '../../api/client';
+import {
+  fetchStats,
+  applyStatsIncrement,
+  type StatsResponse,
+  type StatsIncrementDetail,
+} from '../../api/client';
 import { useTranslation } from '../../i18n';
 import { Paper } from '../ui/Paper';
 import { Sticker } from '../ui/Sticker';
@@ -10,6 +15,7 @@ import { AnimatedCounter } from './AnimatedCounter';
 import { RunningDaysStamp, type RunningDaysStampProps } from './RunningDaysStamp';
 import { Reveal } from '../motion/Reveal';
 import { useReveal } from '../../hooks/useReveal';
+import { useOffscreenPause } from '../../hooks/useOffscreenPause';
 import { isRevealEnabled } from '../../motion/revealEnv';
 
 export { RunningDaysStamp, type RunningDaysStampProps };
@@ -51,14 +57,14 @@ const RevealStampCard: React.FC<{
   );
 };
 
-export const StatsJournal: React.FC<StatsJournalProps> = ({ today }) => {
+export const StatsJournal: React.FC<StatsJournalProps> = React.memo(({ today }) => {
   const { t, format: formatString, language } = useTranslation();
   const [stats, setStats] = useState<StatsResponse | null>(null);
   const [statsSettled, setStatsSettled] = useState(false);
   const [activeTrendIdx, setActiveTrendIdx] = useState<number | null>(null);
 
-  const refreshStats = useCallback(() => {
-    fetchStats()
+  const refreshStats = useCallback((force = false) => {
+    fetchStats(force ? { force: true } : undefined)
       .then((res) => {
         if (res.success) {
           setStats(res.data);
@@ -77,43 +83,21 @@ export const StatsJournal: React.FC<StatsJournalProps> = ({ today }) => {
   }, []);
 
   useEffect(() => {
-    // Initial fetch (the only full refetch besides the slow background poll)
-    refreshStats();
+    // Initial fetch (shared via in-flight promise deduplication with TimelineLayout)
+    refreshStats(false);
 
     // Bump displayed counters locally after recorded events; no refetch
     const handleIncrement = (event: Event) => {
       const detail = (event as CustomEvent<StatsIncrementDetail>).detail;
       if (!detail) return;
-      setStats((prev) => {
-        // If the initial fetch has not landed yet, ignore: it will include the event.
-        if (!prev) return prev;
-        const next = { ...prev };
-        if (detail.kind === 'visit') {
-          next.visitorsToday = prev.visitorsToday + 1;
-          next.cumulativeDailyVisitors = (prev.cumulativeDailyVisitors ?? 0) + 1;
-          next.totalVisitors = prev.totalVisitors + 1;
-          next.pageViewsToday = prev.pageViewsToday + 1;
-          next.totalPageViews = prev.totalPageViews + 1;
-        } else if (detail.kind === 'parse') {
-          next.playlistsParsedToday = prev.playlistsParsedToday + 1;
-          next.totalPlaylistsParsed = prev.totalPlaylistsParsed + 1;
-          const addedTracks = detail.trackCount ?? 0;
-          next.tracksProcessedToday = prev.tracksProcessedToday + addedTracks;
-          next.totalTracksProcessed = prev.totalTracksProcessed + addedTracks;
-        } else if (detail.kind === 'export') {
-          next.exportsToday = prev.exportsToday + 1;
-          next.totalExports = prev.totalExports + 1;
-        }
-        return next;
-      });
+      setStats((prev) => applyStatsIncrement(prev, detail));
     };
     window.addEventListener('playlistout:stats-increment', handleIncrement);
 
-    // Slow background poll while the tab is visible (5 minutes); the server also
-    // edge-caches the response. No refresh on tab switch and no fast polling.
+    // Slow background poll while the tab is visible (5 minutes); bypasses short client TTL
     const interval = setInterval(() => {
       if (document.visibilityState === 'visible') {
-        refreshStats();
+        refreshStats(true);
       }
     }, 5 * 60 * 1000);
 
@@ -293,8 +277,11 @@ export const StatsJournal: React.FC<StatsJournalProps> = ({ today }) => {
     return 50;
   }, [activeTrendIdx, trendBars]);
 
+  const statsSectionRef = useOffscreenPause<HTMLElement>();
+
   return (
     <section
+      ref={statsSectionRef}
       id="stats"
       className="stats-journal-section"
       style={{
@@ -372,7 +359,7 @@ export const StatsJournal: React.FC<StatsJournalProps> = ({ today }) => {
         className="stats-deco-headphones"
         aria-hidden="true"
       >
-        <div className="stationery-sticker delay-3" style={{ ['--sticker-rot' as any]: '-8deg', opacity: 0.92 }}>
+        <div className="stationery-sticker delay-3" style={{ '--sticker-rot': '-8deg', opacity: 0.92 }}>
           <svg width="62" height="58" viewBox="0 0 68 64" fill="none">
             <path d="M14 36V30C14 18.9543 22.9543 10 34 10C45.0457 10 54 18.9543 54 30V36" stroke="var(--bg-surface)" strokeWidth="9" strokeLinecap="round" />
             <path d="M14 36V30C14 18.9543 22.9543 10 34 10C45.0457 10 54 18.9543 54 30V36" stroke="var(--line-ink)" strokeWidth="3.2" strokeLinecap="round" />
@@ -434,7 +421,7 @@ export const StatsJournal: React.FC<StatsJournalProps> = ({ today }) => {
       >
         <div
           className="stationery-sticker delay-1"
-          style={{ ['--sticker-rot' as any]: '-10deg', fontSize: '2.2rem', color: 'var(--accent-peach)', opacity: 0.82 }}
+          style={{ '--sticker-rot': '-10deg', fontSize: '2.2rem', color: 'var(--accent-peach)', opacity: 0.82 }}
         >
           ♪
         </div>
@@ -457,7 +444,7 @@ export const StatsJournal: React.FC<StatsJournalProps> = ({ today }) => {
       >
         <div
           className="stationery-sticker delay-2"
-          style={{ ['--sticker-rot' as any]: '12deg', fontSize: '2rem', color: 'var(--accent-taro)', opacity: 0.82 }}
+          style={{ '--sticker-rot': '12deg', fontSize: '2rem', color: 'var(--accent-taro)', opacity: 0.82 }}
         >
           ♬
         </div>
@@ -484,7 +471,7 @@ export const StatsJournal: React.FC<StatsJournalProps> = ({ today }) => {
         className="stats-deco-stamp"
         aria-hidden="true"
       >
-        <div className="stationery-sticker" style={{ ['--sticker-rot' as any]: '7deg', opacity: 0.92 }}>
+        <div className="stationery-sticker" style={{ '--sticker-rot': '7deg', opacity: 0.92 }}>
           <svg width="64" height="74" viewBox="0 0 64 74" fill="none">
             <rect x="5" y="5" width="54" height="64" rx="4" fill="var(--bg-surface)" stroke="var(--accent-strawberry)" strokeWidth="2.2" strokeDasharray="4 3" />
             <rect x="11" y="11" width="42" height="44" rx="3" fill="var(--tint-lemon-bg)" stroke="var(--line-ink)" strokeWidth="1.6" />
@@ -530,7 +517,7 @@ export const StatsJournal: React.FC<StatsJournalProps> = ({ today }) => {
                   </div>
                   <button
                     type="button"
-                    onClick={refreshStats}
+                    onClick={() => refreshStats(true)}
                     aria-label="Refresh stats"
                     title={language === 'zh-CN' ? '点击刷新实时手账统计' : 'Click to refresh live statistics'}
                     style={{
@@ -630,7 +617,7 @@ export const StatsJournal: React.FC<StatsJournalProps> = ({ today }) => {
         </RevealStampCard>
 
         {/* Card 2: All Time (Cream White Grid Paper, rot 0.4deg) */}
-        <RevealStampCard delay={480} rot={0.4}>
+        <RevealStampCard delay={360} rot={0.4}>
           {(counterStarted) => (
             <Paper
               color="white"
@@ -730,7 +717,7 @@ export const StatsJournal: React.FC<StatsJournalProps> = ({ today }) => {
         </RevealStampCard>
 
         {/* Card 3: Platforms & Preferences (Soft Mint Paper, rot -0.3deg) */}
-        <RevealStampCard delay={660} rot={-0.3}>
+        <RevealStampCard delay={400} rot={-0.3}>
           {() => (
             <Paper
               color="mint"
@@ -783,12 +770,21 @@ export const StatsJournal: React.FC<StatsJournalProps> = ({ today }) => {
                             className="platform-progress-fill"
                             style={{
                               height: '100%',
-                              backgroundColor: p.color,
-                              width: `${p.pct}%`,
-                              transition: 'width 0.6s ease',
-                              ['--i' as any]: idx,
+                              width: '100%',
+                              '--i': idx,
                             }}
-                          />
+                          >
+                            <div
+                              style={{
+                                height: '100%',
+                                width: '100%',
+                                backgroundColor: p.color,
+                                transformOrigin: 'left center',
+                                transform: `scaleX(${p.pct / 100})`,
+                                transition: 'transform 0.6s ease',
+                              }}
+                            />
+                          </div>
                         </div>
                       </div>
                     ))}
@@ -970,7 +966,7 @@ export const StatsJournal: React.FC<StatsJournalProps> = ({ today }) => {
                         justifyContent: 'flex-end',
                         position: 'relative',
                         cursor: 'pointer',
-                        ['--i' as any]: idx,
+                        '--i': idx,
                       }}
                       tabIndex={0}
                       role="graphics-symbol"
@@ -1010,27 +1006,31 @@ export const StatsJournal: React.FC<StatsJournalProps> = ({ today }) => {
                 {/* Pop-on Hand-Journal Tooltip — Single continuous gliding tooltip */}
                 {currentTooltipBar && (
                   <div
-                    className={`stats-trend-tooltip ${activeTrendIdx !== null ? 'is-active' : ''}`.trim()}
-                    role="tooltip"
+                    className="stats-trend-tooltip-track"
                     style={{
-                      left: `${tooltipLeftPercent}%`,
+                      transform: `translateX(${tooltipLeftPercent}%)`,
                     }}
                   >
-                    <div className="stats-trend-tooltip-date font-mono">
-                      {currentTooltipBar.fullDate || currentTooltipBar.date}
-                    </div>
-                    <div className="stats-trend-tooltip-total font-sans">
-                      <span className="stats-trend-tooltip-num">{currentTooltipBar.count}</span>
-                      <span className="stats-trend-tooltip-unit">份流转</span>
-                    </div>
-                    {(currentTooltipBar.parses > 0 || currentTooltipBar.exports > 0) && (
-                      <div className="stats-trend-tooltip-detail font-sans">
-                        <span>解析 {currentTooltipBar.parses}</span>
-                        <span className="stats-trend-tooltip-dot">·</span>
-                        <span>导出 {currentTooltipBar.exports}</span>
+                    <div
+                      className={`stats-trend-tooltip ${activeTrendIdx !== null ? 'is-active' : ''}`.trim()}
+                      role="tooltip"
+                    >
+                      <div className="stats-trend-tooltip-date font-mono">
+                        {currentTooltipBar.fullDate || currentTooltipBar.date}
                       </div>
-                    )}
-                    <div className="stats-trend-tooltip-arrow" aria-hidden="true" />
+                      <div className="stats-trend-tooltip-total font-sans">
+                        <span className="stats-trend-tooltip-num">{currentTooltipBar.count}</span>
+                        <span className="stats-trend-tooltip-unit">份流转</span>
+                      </div>
+                      {(currentTooltipBar.parses > 0 || currentTooltipBar.exports > 0) && (
+                        <div className="stats-trend-tooltip-detail font-sans">
+                          <span>解析 {currentTooltipBar.parses}</span>
+                          <span className="stats-trend-tooltip-dot">·</span>
+                          <span>导出 {currentTooltipBar.exports}</span>
+                        </div>
+                      )}
+                      <div className="stats-trend-tooltip-arrow" aria-hidden="true" />
+                    </div>
                   </div>
                 )}
               </>
@@ -1058,7 +1058,7 @@ export const StatsJournal: React.FC<StatsJournalProps> = ({ today }) => {
                         height: '100%',
                         justifyContent: 'flex-end',
                         opacity: 0.72,
-                        ['--i' as any]: idx,
+                        '--i': idx,
                       }}
                       aria-hidden="true"
                     >
@@ -1097,4 +1097,5 @@ export const StatsJournal: React.FC<StatsJournalProps> = ({ today }) => {
       </Reveal>
     </section>
   );
-};
+});
+StatsJournal.displayName = 'StatsJournal';

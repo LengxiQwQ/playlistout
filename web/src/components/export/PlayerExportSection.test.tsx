@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import '@testing-library/jest-dom/vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { PlayerExportSection } from './PlayerExportSection';
 import * as exportUtils from '../../utils/export';
 import type { Playlist } from '../../api/types';
@@ -48,9 +48,9 @@ describe('PlayerExportSection Component', () => {
     ).toHaveAttribute('href', '#ecosystem');
   });
 
-  it('triggers LX Music export when clicking LX Music button', () => {
+  it('triggers LX Music export when clicking LX Music button', async () => {
     const onExportSuccess = vi.fn();
-    const exportSpy = vi.spyOn(exportUtils, 'exportPlaylist').mockReturnValue({
+    const exportSpy = vi.spyOn(exportUtils, 'exportPlaylist').mockResolvedValue({
       filename: '【洛雪音乐】测试开源播放器歌单.json',
     });
 
@@ -67,13 +67,15 @@ describe('PlayerExportSection Component', () => {
 
     fireEvent.click(lxBtn);
 
-    expect(exportSpy).toHaveBeenCalledWith(mockPlaylist, 'lx-music');
-    expect(onExportSuccess).toHaveBeenCalledWith('【洛雪音乐】测试开源播放器歌单.json');
+    await waitFor(() => {
+      expect(exportSpy).toHaveBeenCalledWith(mockPlaylist, 'lx-music');
+      expect(onExportSuccess).toHaveBeenCalledWith('【洛雪音乐】测试开源播放器歌单.json');
+    });
   });
 
-  it('triggers Listen 1 export when clicking Listen 1 button', () => {
+  it('triggers Listen 1 export when clicking Listen 1 button', async () => {
     const onExportSuccess = vi.fn();
-    const exportSpy = vi.spyOn(exportUtils, 'exportPlaylist').mockReturnValue({
+    const exportSpy = vi.spyOn(exportUtils, 'exportPlaylist').mockResolvedValue({
       filename: '【Listen 1】测试开源播放器歌单.json',
     });
 
@@ -90,13 +92,15 @@ describe('PlayerExportSection Component', () => {
 
     fireEvent.click(l1Btn);
 
-    expect(exportSpy).toHaveBeenCalledWith(mockPlaylist, 'listen1');
-    expect(onExportSuccess).toHaveBeenCalledWith('【Listen 1】测试开源播放器歌单.json');
+    await waitFor(() => {
+      expect(exportSpy).toHaveBeenCalledWith(mockPlaylist, 'listen1');
+      expect(onExportSuccess).toHaveBeenCalledWith('【Listen 1】测试开源播放器歌单.json');
+    });
   });
 
-  it('triggers MusicFree JSON export when clicking MusicFree button', () => {
+  it('triggers MusicFree JSON export when clicking MusicFree button', async () => {
     const onExportSuccess = vi.fn();
-    const exportSpy = vi.spyOn(exportUtils, 'exportPlaylist').mockReturnValue({
+    const exportSpy = vi.spyOn(exportUtils, 'exportPlaylist').mockResolvedValue({
       filename: '【QQ 音乐】测试开源播放器歌单.json',
     });
 
@@ -113,15 +117,15 @@ describe('PlayerExportSection Component', () => {
 
     fireEvent.click(mfBtn);
 
-    expect(exportSpy).toHaveBeenCalledWith(mockPlaylist, 'json');
-    expect(onExportSuccess).toHaveBeenCalledWith('【QQ 音乐】测试开源播放器歌单.json');
+    await waitFor(() => {
+      expect(exportSpy).toHaveBeenCalledWith(mockPlaylist, 'json');
+      expect(onExportSuccess).toHaveBeenCalledWith('【QQ 音乐】测试开源播放器歌单.json');
+    });
   });
 
-  it('handles export error gracefully', () => {
+  it('handles export error gracefully', async () => {
     const onExportError = vi.fn();
-    vi.spyOn(exportUtils, 'exportPlaylist').mockImplementation(() => {
-      throw new Error('Export error');
-    });
+    vi.spyOn(exportUtils, 'exportPlaylist').mockRejectedValue(new Error('Export error'));
 
     render(
       <PlayerExportSection
@@ -134,7 +138,9 @@ describe('PlayerExportSection Component', () => {
     const lxBtn = screen.getByRole('button', { name: /洛雪音乐/ });
     fireEvent.click(lxBtn);
 
-    expect(onExportError).toHaveBeenCalled();
+    await waitFor(() => {
+      expect(onExportError).toHaveBeenCalled();
+    });
   });
 
   it('smoothly scrolls to #ecosystem when clicking the ecosystem link', () => {

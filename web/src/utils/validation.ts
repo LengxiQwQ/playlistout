@@ -1,10 +1,13 @@
+import type { PlatformId } from '../constants/platforms';
+
 export type InputKind = 'single_playlist_url' | 'user_profile_url' | 'numeric' | 'short_link' | 'unknown';
-export type PlatformType = 'qqmusic' | 'netease' | 'kugou' | 'qishui' | 'kuwo' | 'migu' | 'spotify' | 'applemusic' | 'ytmusic' | 'numeric' | 'unknown';
+export type PlatformType = PlatformId | 'numeric' | 'unknown';
 
 export interface ValidationResult {
   valid: boolean;
   error?: string;
   code?: 'INVALID_INPUT' | 'UNSUPPORTED_URL';
+  reason?: 'empty' | 'too_long';
   kind?: InputKind;
   platform?: PlatformType;
   extractedUin?: string;
@@ -282,6 +285,7 @@ export function validatePlaylistInput(input: string): ValidationResult {
     return {
       valid: false,
       code: 'INVALID_INPUT',
+      reason: 'empty',
       error: '请输入歌单链接、歌单 ID 或 QQ号/网易云UID。',
     };
   }
@@ -290,6 +294,7 @@ export function validatePlaylistInput(input: string): ValidationResult {
     return {
       valid: false,
       code: 'INVALID_INPUT',
+      reason: 'too_long',
       error: '输入内容过长，请检查后重试。',
     };
   }

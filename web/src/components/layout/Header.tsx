@@ -40,7 +40,7 @@ const DownloadIcon: React.FC<{ size?: number }> = ({ size = 18 }) => (
   </svg>
 );
 
-export const Header: React.FC<HeaderProps> = ({ onBrandClick }) => {
+export const Header: React.FC<HeaderProps> = React.memo(({ onBrandClick }) => {
   const { t } = useTranslation();
 
   return (
@@ -81,14 +81,17 @@ export const Header: React.FC<HeaderProps> = ({ onBrandClick }) => {
           }}
         >
           <span className="ui-face header-logo-face">
-            <img
-              src="/logo-128.png"
-              srcSet="/logo-128.png 1x, /logo-256.png 2x"
-              alt="Playlist Out Logo"
-              className="header-logo-img"
-              width={52}
-              height={52}
-            />
+            <picture>
+              <source srcSet="/logo-104.webp 1x, /logo-256.webp 2x" type="image/webp" />
+              <img
+                src="/logo-128.png"
+                srcSet="/logo-128.png 1x, /logo-256.png 2x"
+                alt="Playlist Out Logo"
+                className="header-logo-img"
+                width={52}
+                height={52}
+              />
+            </picture>
           </span>
         </a>
 
@@ -112,7 +115,6 @@ export const Header: React.FC<HeaderProps> = ({ onBrandClick }) => {
             cursor: 'pointer',
             userSelect: 'none',
           }}
-          aria-label="Playlist Out"
           title="https://playlistout.lengxiqwq.com/"
         >
           <span
@@ -197,4 +199,5 @@ export const Header: React.FC<HeaderProps> = ({ onBrandClick }) => {
       </div>
     </header>
   );
-};
+});
+Header.displayName = 'Header';

@@ -16,7 +16,7 @@
   }
   to {
     opacity: 1;
-    transform: translateY(0) rotate(-0.25deg) scale(1);
+    transform: translateY(0) rotate(0deg) scale(1);
   }
 }
 
@@ -25,9 +25,33 @@
     opacity: 0;
     transform: translateY(12px) scale(0.96) rotate(-0.5deg);
   }
-  to {
+  70% {
     opacity: 1;
     transform: translateY(0) scale(1) rotate(0.2deg);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1) rotate(0deg);
+  }
+}
+
+@keyframes modalBackdropFadeOut {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes paperModalOut {
+  from {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(8px) scale(0.96);
   }
 }
 
@@ -172,16 +196,55 @@
   text-decoration: none;
   user-select: none;
   transform-origin: center center;
-  transition: transform 0.28s cubic-bezier(0.34, 1.56, 0.64, 1);
+  transition: transform 0.28s var(--ease-bouncy);
 }
 
-.secret-dashboard-heart:hover {
-  transform: scale(1.18);
+@media (hover: hover) and (pointer: fine) {
+  .secret-dashboard-heart:hover {
+    transform: scale(1.18);
+  }
 }
 
 .secret-dashboard-heart:active {
   transform: scale(0.92);
   transition-duration: 0.08s;
+}
+
+/* Pause infinite ambient animations when offscreen or when the browser tab is hidden */
+[data-offscreen='true'] .layout-a-path-svg path,
+[data-offscreen='true'].layout-a-path-svg path,
+[data-offscreen='true'] .sticky-note-card::before,
+[data-offscreen='true'] .hv-spin,
+[data-offscreen='true'] .hv-sparkle,
+[data-offscreen='true'] .hv-mini-tag,
+[data-offscreen='true'] .hv-v1-live-dot,
+[data-offscreen='true'] .hero-doodle-right,
+[data-offscreen='true'] .hero-doodle-mobile,
+[data-offscreen='true'] .layout-a-aside-doodle,
+[data-offscreen='true'].layout-a-aside-doodle,
+[data-offscreen='true'] .mc-splash,
+[data-offscreen='true'] .note-sparkle,
+[data-offscreen='true'] .stationery-sticker,
+[data-offscreen='true'].stationery-sticker,
+[data-offscreen='true'] .result-doodle,
+[data-offscreen='true'].result-doodle,
+[data-page-hidden='true'] .layout-a-path-svg path,
+[data-page-hidden='true'] .sticky-note-card::before,
+[data-page-hidden='true'] .hv-spin,
+[data-page-hidden='true'] .hv-sparkle,
+[data-page-hidden='true'] .hv-mini-tag,
+[data-page-hidden='true'] .hv-v1-live-dot,
+[data-page-hidden='true'] .hero-doodle-right,
+[data-page-hidden='true'] .hero-doodle-mobile,
+[data-page-hidden='true'] .layout-a-aside-doodle,
+[data-page-hidden='true'] .mc-splash,
+[data-page-hidden='true'] .note-sparkle,
+[data-page-hidden='true'] .stationery-sticker,
+[data-page-hidden='true'] .result-doodle,
+[data-page-hidden='true'] .animate-ink-spin,
+[data-page-hidden='true'] .animate-scribble,
+[data-page-hidden='true'] .spinner {
+  animation-play-state: paused !important;
 }
 
 /* Respect user's reduced-motion preference */

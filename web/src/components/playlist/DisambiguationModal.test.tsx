@@ -198,4 +198,21 @@ describe('DisambiguationModal Component', () => {
 
     expect(handleClose).toHaveBeenCalledTimes(1);
   });
+
+  it('renders candidate cards as single button elements without nested buttons', () => {
+    render(
+      <DisambiguationModal
+        isOpen={true}
+        onClose={vi.fn()}
+        queryId="123456"
+        candidates={mockCandidates}
+        onSelectPlaylist={vi.fn()}
+        onSelectUserPlaylists={vi.fn()}
+      />,
+    );
+
+    const card = screen.getByTestId('disambiguation-card-qqmusic-playlist');
+    expect(card.tagName).toBe('BUTTON');
+    expect(card.querySelectorAll('button')).toHaveLength(0);
+  });
 });

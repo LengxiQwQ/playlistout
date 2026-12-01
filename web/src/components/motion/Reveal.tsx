@@ -42,7 +42,7 @@ export const Reveal: React.FC<RevealProps> = ({
     <Tag
       ref={ref}
       className={`reveal ${className}`.trim()}
-      data-reveal={effect}
+      data-reveal={stagger ? undefined : effect}
       data-revealed={revealed ? 'true' : 'false'}
       data-reveal-stagger={stagger ? 'true' : undefined}
       style={{ ...style, '--reveal-delay': `${delay}ms`, '--rot': `${rot}deg` } as React.CSSProperties}

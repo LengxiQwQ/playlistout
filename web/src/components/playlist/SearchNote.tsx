@@ -1,24 +1,27 @@
-import React, { useState, useEffect } from 'react';
+import React, { Suspense, useState, useEffect } from 'react';
 import { useTranslation } from '../../i18n';
 import { StickyNote } from '../ui/StickyNote';
 import { PaperInput } from '../ui/PaperInput';
 import { MarkerButton } from '../ui/MarkerButton';
 import { Sticker } from '../ui/Sticker';
 import { LoadingNote } from './LoadingNote';
-import { StatusAlert } from '../StatusAlert';
+import { ParseErrorAlert } from './ParseErrorAlert';
 import type { ApiError } from '../../api/types';
-import { getFriendlyErrorMessage } from '../../utils/errors';
-import { KugouAuthModal } from '../auth/KugouAuthModal';
+import type { PlatformId } from '../../constants/platforms';
+import { LazyKugouAuthModal } from '../auth/LazyKugouAuthModal';
+import { ModalShellFallback } from '../ui/ModalShellFallback';
 import { hasKugouAuth } from '../../utils/kugouAuth';
 import { extractCleanUrlOrInput } from '../../utils/validation';
 import { getPlatformConfig } from '../../utils/platform';
 import { SamplePresetsGrid } from './SamplePresetsGrid';
+import { useOffscreenPause } from '../../hooks/useOffscreenPause';
 
 export interface SearchNoteProps {
   inputUrl: string;
   onInputChange: (val: string) => void;
   onClear: () => void;
   onParse: () => void;
+  onCancel?: () => void;
   isLoading: boolean;
   error: ApiError | null;
   onRetry: () => void;
@@ -26,7 +29,7 @@ export interface SearchNoteProps {
   feedbackSubmitted?: boolean;
   onSelectSample: (
     sampleId: string,
-    platformHint?: 'qqmusic' | 'netease' | 'kugou' | 'qishui' | 'kuwo' | 'migu' | 'spotify' | 'applemusic' | 'ytmusic',
+    platformHint?: PlatformId,
     modeHint?: 'user' | 'playlist',
   ) => void;
 }
@@ -72,6 +75,7 @@ export const SearchNote: React.FC<SearchNoteProps> = ({
   onInputChange,
   onClear,
   onParse,
+  onCancel,
   isLoading,
   error,
   onRetry,
@@ -79,8 +83,12 @@ export const SearchNote: React.FC<SearchNoteProps> = ({
   feedbackSubmitted = false,
   onSelectSample,
 }) => {
-  const { t, language } = useTranslation();
+  const { t } = useTranslation();
+  const searchSectionRef = useOffscreenPause<HTMLElement>();
   const [isKugouModalOpen, setIsKugouModalOpen] = useState<boolean>(() =>
+    shouldOpenKugouLoginFromUrl(),
+  );
+  const [hasOpenedKugouModal, setHasOpenedKugouModal] = useState<boolean>(() =>
     shouldOpenKugouLoginFromUrl(),
   );
   const [hasKugou, setHasKugou] = useState(false);
@@ -97,6 +105,8 @@ export const SearchNote: React.FC<SearchNoteProps> = ({
     return () => window.removeEventListener('playlistout:kugou-auth-changed', handleAuthChange);
   }, []);
 
+  const showCancelAction = isLoading && Boolean(onCancel);
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (inputUrl.trim()) {
@@ -104,45 +114,9 @@ export const SearchNote: React.FC<SearchNoteProps> = ({
     }
   };
 
-  const getErrorMessage = (err: ApiError): string => {
-    const isKugouAuth =
-      Boolean((err.details as any)?.authRequired) ||
-      ((err.details as any)?.platform === 'kugou') ||
-      (err.code === 'FORBIDDEN' && (err.message?.toLowerCase().includes('kugou') || (err.details as any)?.platform === 'kugou')) ||
-      (err.code === 'INVALID_INPUT' && err.message?.toLowerCase().includes('kugou') && (err.message?.toLowerCase().includes('authorization') || err.message?.toLowerCase().includes('token')));
-
-    if (isKugouAuth) {
-      return t.errors.kugouAuthRequired;
-    }
-
-    switch (err.code) {
-      case 'INVALID_INPUT':
-        return t.errors.invalidInput;
-      case 'UNSUPPORTED_URL':
-        return t.errors.unsupportedUrl;
-      case 'PLAYLIST_NOT_FOUND':
-        return t.errors.playlistNotFound;
-      case 'INCOMPLETE_PLAYLIST':
-        return t.errors.incompletePlaylist;
-      case 'UPSTREAM_TIMEOUT':
-        return t.errors.upstreamTimeout;
-      case 'UPSTREAM_ERROR':
-        return t.errors.upstreamError;
-      case 'RATE_LIMITED':
-        return t.errors.rateLimited;
-      case 'NETWORK_ERROR':
-        return t.errors.networkError;
-      case 'INTERNAL_ERROR':
-        return t.errors.internalError;
-      default:
-        return language === 'zh-CN'
-          ? getFriendlyErrorMessage(err.code, err.message)
-          : err.message || t.errors.genericError;
-    }
-  };
-
   return (
     <section
+      ref={searchSectionRef}
       id="search-box"
       className={`search-note-section${inputUrl.trim().length > 0 ? ' has-input' : ''}`}
       style={{
@@ -180,7 +154,7 @@ export const SearchNote: React.FC<SearchNoteProps> = ({
                 backgroundColor: 'var(--tint-taro-bg-soft)',
                 fontSize: '0.75rem',
                 padding: '0.22rem 0.65rem',
-                color: 'var(--accent-taro)',
+                color: 'var(--tint-taro-fg)',
               }}
             >
               {t.search.badge}
@@ -224,14 +198,27 @@ export const SearchNote: React.FC<SearchNoteProps> = ({
               </div>
 
               <MarkerButton
-                type="submit"
+                type={showCancelAction ? 'button' : 'submit'}
                 variant="ink"
                 rotateDeg={-1}
-                disabled={!inputUrl.trim()}
-                aria-label={t.search.parseButton}
+                disabled={showCancelAction ? false : !inputUrl.trim()}
+                onClick={
+                  showCancelAction
+                    ? (e) => {
+                        e.preventDefault();
+                        onCancel?.();
+                      }
+                    : undefined
+                }
+                aria-busy={isLoading ? 'true' : undefined}
+                aria-label={showCancelAction ? t.search.cancelParseAria : t.search.parseButton}
                 style={{ flexShrink: 0 }}
               >
-                {isLoading ? t.search.parsingButton : t.search.parseButton}
+                {showCancelAction
+                  ? t.search.cancelParseButton
+                  : isLoading
+                    ? t.search.parsingButton
+                    : t.search.parseButton}
               </MarkerButton>
             </div>
           </div>
@@ -301,7 +288,10 @@ export const SearchNote: React.FC<SearchNoteProps> = ({
             type="button"
             color={getPlatformConfig('kugou').color}
             rotateDeg={1}
-            onClick={() => setIsKugouModalOpen(true)}
+            onClick={() => {
+              setHasOpenedKugouModal(true);
+              setIsKugouModalOpen(true);
+            }}
             style={{
               ...platformStickerStyle,
               cursor: 'pointer',
@@ -316,84 +306,40 @@ export const SearchNote: React.FC<SearchNoteProps> = ({
         {isLoading && <LoadingNote />}
 
         {/* Error Feedback */}
-        {error && !isLoading && (() => {
-          const isKugouAuth =
-            Boolean((error.details as any)?.authRequired) ||
-            ((error.details as any)?.platform === 'kugou') ||
-            (error.code === 'FORBIDDEN' && (error.message?.toLowerCase().includes('kugou') || (error.details as any)?.platform === 'kugou')) ||
-            (error.code === 'INVALID_INPUT' && error.message?.toLowerCase().includes('kugou') && (error.message?.toLowerCase().includes('authorization') || error.message?.toLowerCase().includes('token')));
-
-          const isUpstreamError = error.code === 'UPSTREAM_ERROR' || error.code === 'UPSTREAM_TIMEOUT';
-          const isUpstreamOrBusyError =
-            error.code === 'UPSTREAM_ERROR' ||
-            error.code === 'UPSTREAM_TIMEOUT' ||
-            error.code === 'RATE_LIMITED' ||
-            error.code === 'NETWORK_ERROR';
-
-          const showFeedback =
-            Boolean(onFeedback) &&
-            error.code !== 'RATE_LIMITED' &&
-            error.code !== 'NETWORK_ERROR' &&
-            !isKugouAuth &&
-            (!isUpstreamError || retryCount > 0);
-
-          let feedbackNotice = t.errors.feedbackNotice;
-          if (isUpstreamError) {
-            feedbackNotice =
-              retryCount > 0
-                ? t.errors.feedbackNoticeUpstreamRetry
-                : t.errors.feedbackNoticeUpstreamInitial;
-          }
-
-          const handleRetry = () => {
-            setRetryCount((prev) => prev + 1);
-            onRetry();
-          };
-
-          const showDesktopCliHint = isUpstreamOrBusyError && !isKugouAuth;
-
-          return (
-            <StatusAlert
-              type="error"
-              message={getErrorMessage(error)}
-              onAction={isKugouAuth ? () => setIsKugouModalOpen(true) : undefined}
-              actionLabel={isKugouAuth ? t.errors.kugouAuthAction : undefined}
-              onRetry={isKugouAuth ? undefined : handleRetry}
-              retryLabel={isUpstreamError ? t.errors.retryUpstream : t.errors.retry}
-              onFeedback={showFeedback ? onFeedback : undefined}
-              feedbackLabel={t.errors.feedbackButton}
-              feedbackSubmittedLabel={t.errors.feedbackSubmitted}
-              feedbackNotice={feedbackNotice}
-              feedbackSubmitted={feedbackSubmitted}
-              desktopCliHint={
-                showDesktopCliHint
-                  ? {
-                      prefix: t.errors.desktopCliPrefix,
-                      linkText: t.errors.desktopCliLinkText,
-                      suffix: t.errors.desktopCliSuffix,
-                      url: 'https://github.com/LengxiQwQ/playlistout/releases/latest',
-                    }
-                  : undefined
-              }
-            />
-          );
-        })()}
+        {error && !isLoading && (
+          <ParseErrorAlert
+            error={error}
+            onRetry={onRetry}
+            retryCount={retryCount}
+            onRetryCountIncrement={() => setRetryCount((prev) => prev + 1)}
+            onOpenKugouAuth={() => {
+              setHasOpenedKugouModal(true);
+              setIsKugouModalOpen(true);
+            }}
+            onFeedback={onFeedback}
+            feedbackSubmitted={feedbackSubmitted}
+          />
+        )}
 
         {/* Quick Samples Section */}
         <SamplePresetsGrid onSelectSample={onSelectSample} />
       </StickyNote>
-      <KugouAuthModal
-        isOpen={isKugouModalOpen}
-        onClose={() => {
-          setIsKugouModalOpen(false);
-          clearKugouLoginFromUrl();
-        }}
-        onSuccess={() => {
-          if (inputUrl && inputUrl.trim()) {
-            onParse();
-          }
-        }}
-      />
+      {(isKugouModalOpen || hasOpenedKugouModal) && (
+        <Suspense fallback={isKugouModalOpen ? <ModalShellFallback maxWidth="480px" /> : null}>
+          <LazyKugouAuthModal
+            isOpen={isKugouModalOpen}
+            onClose={() => {
+              setIsKugouModalOpen(false);
+              clearKugouLoginFromUrl();
+            }}
+            onSuccess={() => {
+              if (inputUrl && inputUrl.trim()) {
+                onParse();
+              }
+            }}
+          />
+        </Suspense>
+      )}
     </section>
   );
 };

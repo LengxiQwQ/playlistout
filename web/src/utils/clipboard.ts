@@ -15,7 +15,8 @@ export function formatTracksForClipboard(playlist: Playlist, mode: ClipboardMode
 
   for (const track of playlist.tracks) {
     const title = cleanSingleLine(track.title || '');
-    const artists = cleanSingleLine(formatArtists(track.artist || (track as any).artists));
+    const legacyArtists = (track as { artists?: string[] | string }).artists;
+    const artists = cleanSingleLine(formatArtists(track.artist || legacyArtists));
     const album = cleanSingleLine(track.album || '');
 
     switch (mode) {

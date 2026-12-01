@@ -4,18 +4,20 @@ import { Paper } from '../ui/Paper';
 import { Tape } from '../ui/Tape';
 import { Sticker } from '../ui/Sticker';
 import { Reveal } from '../motion/Reveal';
+import { useOffscreenPause } from '../../hooks/useOffscreenPause';
 
 export interface InfoNotesProps {
   onOpenPrivacy?: () => void;
 }
 
-export const InfoNotes: React.FC<InfoNotesProps> = () => {
+export const InfoNotes: React.FC<InfoNotesProps> = React.memo(() => {
   const { t } = useTranslation();
+  const infoSectionRef = useOffscreenPause<HTMLElement>();
   const isWhyLong = t.infoNotes.whyContent.length > 40;
   const isNoteLong = t.infoNotes.noteContent.length > 40;
 
   return (
-    <section className="info-notes-section">
+    <section ref={infoSectionRef} className="info-notes-section">
       <div className="info-notes-grid">
         {/* Note 1: Why this exists (Lemon, rot -2deg, toss-left) */}
         <Reveal effect="toss-left" delay={0} rot={-2}>
@@ -156,7 +158,7 @@ export const InfoNotes: React.FC<InfoNotesProps> = () => {
         <div
           className="stationery-sticker delay-1"
           style={{
-            ['--sticker-rot' as any]: '-8deg',
+            '--sticker-rot': '-8deg',
             fontSize: '2.1rem',
             color: 'var(--accent-strawberry)',
             opacity: 0.85,
@@ -197,4 +199,5 @@ export const InfoNotes: React.FC<InfoNotesProps> = () => {
       </Reveal>
     </section>
   );
-};
+});
+InfoNotes.displayName = 'InfoNotes';

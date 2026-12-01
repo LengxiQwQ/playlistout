@@ -8,16 +8,19 @@ export const LoadingNote: React.FC = () => {
   const steps = [t.loading.step1, t.loading.step2, t.loading.step3];
 
   useEffect(() => {
-    const timer = setInterval(() => {
-      setStepIndex((prev) => (prev + 1) % steps.length);
+    if (stepIndex >= steps.length - 1) return;
+    const timer = window.setTimeout(() => {
+      setStepIndex((prev) => Math.min(prev + 1, steps.length - 1));
     }, 1400);
-    return () => clearInterval(timer);
-  }, [steps.length]);
+    return () => window.clearTimeout(timer);
+  }, [stepIndex, steps.length]);
 
   return (
     <div
       className="loading-note-container"
       data-testid="loading-indicator"
+      role="status"
+      aria-live="polite"
       style={{
         display: 'flex',
         flexDirection: 'column',
@@ -45,7 +48,6 @@ export const LoadingNote: React.FC = () => {
           fontSize: '1.4rem',
           fontWeight: 700,
           color: 'var(--text)',
-          transition: 'opacity 0.2s ease',
         }}
       >
         {steps[stepIndex]}

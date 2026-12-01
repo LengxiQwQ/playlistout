@@ -24,6 +24,8 @@ import {
 import { KugouApiCredentials } from './KugouApiCredentials';
 import { KugouProfileCard } from './KugouProfileCard';
 import { KugouQrCodeBox } from './KugouQrCodeBox';
+import { useModalPresence } from '../../hooks/useModalPresence';
+import { useDialog } from '../../hooks/useDialog';
 
 export interface KugouAuthModalProps {
   isOpen: boolean;
@@ -48,8 +50,12 @@ export const KugouAuthModal: React.FC<KugouAuthModalProps> = ({
   const pollTimerRef = useRef<any>(null);
   const consecutiveErrorsRef = useRef<number>(0);
   const pendingSuccessRef = useRef<boolean>(false);
+  const modalRef = useRef<HTMLDivElement>(null);
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
+  const { shouldRender, isClosing } = useModalPresence(isOpen);
 
   const handleModalClose = () => {
+    if (isClosing) return;
     const shouldNotifySuccess = pendingSuccessRef.current;
     pendingSuccessRef.current = false;
     onClose();
@@ -57,6 +63,13 @@ export const KugouAuthModal: React.FC<KugouAuthModalProps> = ({
       onSuccess?.();
     }
   };
+
+  useDialog({
+    isOpen: isOpen && shouldRender,
+    onClose: handleModalClose,
+    dialogRef: modalRef,
+    initialFocusRef: closeButtonRef,
+  });
 
   const loadQrCode = async () => {
     setLoading(true);
@@ -68,11 +81,11 @@ export const KugouAuthModal: React.FC<KugouAuthModalProps> = ({
       if (res.success) {
         setQrSession(res.data);
       } else {
-        setErrorMessage(res.error.message || '获取二维码失败');
+        setErrorMessage(res.error.message || t.kugouAuth.qrFetchFailed);
         setStatus('failed');
       }
     } catch (err: unknown) {
-      setErrorMessage(err instanceof Error ? err.message : '获取二维码失败');
+      setErrorMessage(err instanceof Error ? err.message : t.kugouAuth.qrFetchFailed);
       setStatus('failed');
     } finally {
       setLoading(false);
@@ -100,17 +113,7 @@ export const KugouAuthModal: React.FC<KugouAuthModalProps> = ({
         loadQrCode();
       }
 
-      const handleKeyDown = (e: KeyboardEvent) => {
-        if (e.key === 'Escape') {
-          handleModalClose();
-        }
-      };
-      document.addEventListener('keydown', handleKeyDown);
-      document.body.style.overflow = 'hidden';
-
       return () => {
-        document.removeEventListener('keydown', handleKeyDown);
-        document.body.style.overflow = '';
         if (pollTimerRef.current) {
           clearInterval(pollTimerRef.current);
           pollTimerRef.current = null;
@@ -232,7 +235,7 @@ export const KugouAuthModal: React.FC<KugouAuthModalProps> = ({
           consecutiveErrorsRef.current++;
           if (consecutiveErrorsRef.current >= 3) {
             setStatus('failed');
-            setErrorMessage('登录状态检查失败，请检查网络');
+            setErrorMessage(t.kugouAuth.statusCheckFailed);
             stopPolling();
           }
         }
@@ -240,7 +243,7 @@ export const KugouAuthModal: React.FC<KugouAuthModalProps> = ({
         consecutiveErrorsRef.current++;
         if (consecutiveErrorsRef.current >= 3) {
           setStatus('failed');
-          setErrorMessage('登录状态检查遇到网络异常，请重试');
+          setErrorMessage(t.kugouAuth.statusCheckNetworkError);
           stopPolling();
         }
       }
@@ -283,7 +286,7 @@ export const KugouAuthModal: React.FC<KugouAuthModalProps> = ({
           setErrorMessage(data.message || null);
           setStatus('expired');
         } else {
-          setErrorMessage(data.message || '登录检查异常，请重试');
+          setErrorMessage(data.message || t.kugouAuth.statusCheckError);
           setStatus('failed');
         }
       },
@@ -305,13 +308,14 @@ export const KugouAuthModal: React.FC<KugouAuthModalProps> = ({
     };
   }, [isOpen, qrSession?.qrcode, authState]);
 
-  if (!isOpen) return null;
+  if (!shouldRender) return null;
 
   const modalContent = (
     <div
-      className="modal-backdrop"
+      className={`modal-backdrop${isClosing ? ' is-closing' : ''}`}
       onClick={handleModalClose}
       data-testid="kugou-auth-modal-backdrop"
+      data-closing={isClosing ? 'true' : undefined}
       style={{
         position: 'fixed',
         inset: 0,
@@ -324,12 +328,14 @@ export const KugouAuthModal: React.FC<KugouAuthModalProps> = ({
         padding: '1.25rem',
         zIndex: 9999,
         overflowY: 'auto',
-        animation: 'modalBackdropFadeIn 0.18s ease-out forwards',
       }}
     >
       <div
-        className="modal-container hand-drawn-border paper-shadow"
+        ref={modalRef}
+        tabIndex={-1}
+        className={`modal-container hand-drawn-border paper-shadow${isClosing ? ' is-closing' : ''}`}
         data-clarity-mask="true"
+        data-closing={isClosing ? 'true' : undefined}
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
@@ -360,9 +366,10 @@ export const KugouAuthModal: React.FC<KugouAuthModalProps> = ({
 
         {/* Top-Right "✕" Close Button */}
         <button
+          ref={closeButtonRef}
           type="button"
           onClick={handleModalClose}
-          aria-label="关闭"
+          aria-label={t.kugouAuth.closeLabel}
           data-testid="kugou-modal-close-btn"
           className="kugou-modal-close-btn"
           style={{
@@ -387,14 +394,22 @@ export const KugouAuthModal: React.FC<KugouAuthModalProps> = ({
         </button>
 
         {/* Title */}
-        <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '0.5rem' }}>
-          <Sticker color="blue" rotateDeg={-1.5}>
+        <h2
+          id="kugou-auth-title"
+          style={{
+            display: 'flex',
+            justifyContent: 'center',
+            margin: '0 0 0.5rem 0',
+            fontSize: 'inherit',
+            fontWeight: 'inherit',
+          }}
+        >
+          <Sticker as="span" color="blue" rotateDeg={-1.5}>
             {t.kugouAuth.modalTitle}
           </Sticker>
-        </div>
+        </h2>
 
         <p
-          id="kugou-auth-title"
           className="font-sans"
           style={{
             fontSize: '0.92rem',
@@ -420,7 +435,7 @@ export const KugouAuthModal: React.FC<KugouAuthModalProps> = ({
           >
             <div style={{ fontSize: '2rem', marginBottom: '0.75rem' }}>⏳</div>
             <div className="font-sans" style={{ fontWeight: 600, color: 'var(--text-muted)', fontSize: '1rem' }}>
-              正在验证登录状态...
+              {t.kugouAuth.checkingSession}
             </div>
           </div>
         )}
@@ -442,14 +457,14 @@ export const KugouAuthModal: React.FC<KugouAuthModalProps> = ({
               className="font-sans"
               style={{ fontWeight: 700, fontSize: '1.05rem', color: 'var(--status-pay-text)', marginBottom: '0.5rem' }}
             >
-              暂时无法验证酷狗登录状态
+              {t.kugouAuth.unknownStateTitle}
             </div>
             <p className="font-sans" style={{ fontSize: '0.85rem', color: 'var(--status-pay-text)', marginBottom: '1rem' }}>
-              网络连接可能存在波动或酷狗接口暂时不可达。本地保存的凭据已保留。
+              {t.kugouAuth.unknownStateDesc}
             </p>
             <div style={{ display: 'flex', justifyContent: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
               <MarkerButton variant="ink" onClick={runValidation}>
-                重试验证
+                {t.kugouAuth.retryValidationBtn}
               </MarkerButton>
               <MarkerButton
                 variant="paper"
@@ -462,10 +477,10 @@ export const KugouAuthModal: React.FC<KugouAuthModalProps> = ({
                   loadQrCode();
                 }}
               >
-                重新登录
+                {t.kugouAuth.reLoginBtn}
               </MarkerButton>
               <MarkerButton variant="paper" onClick={handleModalClose}>
-                关闭
+                {t.kugouAuth.closeBtn}
               </MarkerButton>
             </div>
           </div>
@@ -486,7 +501,7 @@ export const KugouAuthModal: React.FC<KugouAuthModalProps> = ({
             <KugouProfileCard profile={profile} profileLoading={profileLoading} />
 
             <p className="font-sans" style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginBottom: '1.25rem' }}>
-              已安全保存本地登录凭证，可直接读取当前账号的完整云歌单。
+              {t.kugouAuth.validSessionDesc}
             </p>
             <div
               style={{
@@ -540,7 +555,7 @@ export const KugouAuthModal: React.FC<KugouAuthModalProps> = ({
                   marginBottom: '1rem',
                 }}
               >
-                酷狗登录已过期，请重新登录
+                {t.kugouAuth.sessionExpiredBanner}
               </div>
             )}
             {/* Steps mini list */}
@@ -602,7 +617,7 @@ export const KugouAuthModal: React.FC<KugouAuthModalProps> = ({
                     width: '100%',
                     maxWidth: '300px',
                     padding: '0.6rem 1rem',
-                    color: 'var(--text-on-accent)',
+                    color: 'var(--btn-sky-text)',
                     borderRadius: '6px',
                     fontSize: '0.95rem',
                     fontWeight: 600,

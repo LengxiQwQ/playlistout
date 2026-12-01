@@ -3,7 +3,7 @@ import ReactDOM from 'react-dom/client';
 import App from './App';
 import './index.css';
 
-import { initClarity } from './analytics/clarity';
+import { scheduleClarityInit } from './analytics/clarity';
 import { initRevealEnv } from './motion/revealEnv';
 
 // Canonical origin enforcement: redirect legacy/secondary origins to canonical domain
@@ -20,8 +20,8 @@ if (typeof window !== 'undefined' && window.location) {
     canonicalUrl.searchParams.delete('kugou_token');
     window.location.replace(canonicalUrl.toString());
   } else {
-    // Only initialize Clarity on canonical/production host, never on legacy domains prior to redirect
-    initClarity();
+    // Only initialize Clarity on canonical/production host after load+idle, never on legacy domains prior to redirect
+    scheduleClarityInit();
   }
 }
 

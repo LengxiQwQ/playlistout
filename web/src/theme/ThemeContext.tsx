@@ -46,12 +46,18 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode; defaultTheme?:
       setSystemTheme(matches ? 'dark' : 'light');
     };
 
+    type LegacyMediaQueryList = MediaQueryList & {
+      addListener?: (listener: (ev: MediaQueryListEvent) => void) => void;
+      removeListener?: (listener: (ev: MediaQueryListEvent) => void) => void;
+    };
+    const legacyMediaQuery = mediaQuery as LegacyMediaQueryList;
+
     if (typeof mediaQuery.addEventListener === 'function') {
       mediaQuery.addEventListener('change', handleChange);
       return () => mediaQuery.removeEventListener('change', handleChange);
-    } else if (typeof (mediaQuery as any).addListener === 'function') {
-      (mediaQuery as any).addListener(handleChange);
-      return () => (mediaQuery as any).removeListener(handleChange);
+    } else if (typeof legacyMediaQuery.addListener === 'function') {
+      legacyMediaQuery.addListener(handleChange);
+      return () => legacyMediaQuery.removeListener?.(handleChange);
     }
   }, []);
 

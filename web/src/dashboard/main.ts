@@ -3947,7 +3947,10 @@ export class DashboardApp {
       const cmpSelect = document.getElementById('dauCompareSelect') as HTMLSelectElement | null;
       if (cmpSelect) {
         cmpSelect.onchange = () => {
-          this.dauCompareMode = cmpSelect.value as any;
+          const val = cmpSelect.value;
+          if (val === 'auto' || val === 'seven_day_baseline' || val === 'prev_period' || val === 'none') {
+            this.dauCompareMode = val;
+          }
           if (this.dauCompareMode === 'none') {
             this.dauActiveSeries.delete('prevPeriod');
           } else if (this.dauCompareMode === 'auto' && !isSingle) {

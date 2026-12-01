@@ -1,12 +1,13 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { createPortal } from 'react-dom';
-import type { UserPlaylistsData, UserPlaylistSummary } from '../../api/types';
+import type { ApiError, UserPlaylistsData, UserPlaylistSummary } from '../../api/types';
 import { recordBatchExportPlaylists } from '../../api/client';
 import { useTranslation } from '../../i18n';
 import { Paper } from '../ui/Paper';
 import { Tape } from '../ui/Tape';
 import { Sticker } from '../ui/Sticker';
 import { MarkerButton } from '../ui/MarkerButton';
+import { ParseErrorAlert } from './ParseErrorAlert';
 import {
   type BatchExportFormat,
   type BatchFetchProgress,
@@ -15,27 +16,41 @@ import {
   exportToMultiSheetExcel,
   exportToZip,
 } from '../../utils/batchExport';
+import { prefetchJszip, prefetchXlsx, scheduleIdlePrefetch } from '../../utils/export';
 import {
   getPlatformConfig,
   getPlatformName,
   getPlatformUserIdLabel,
 } from '../../utils/platform';
 import { resolveDisplayArtworkUrl } from '../../utils/artwork';
+import { useToast } from '../../hooks/useToast';
+import { devOnlyHint } from '../../api/devHint';
 
 export interface UserPlaylistsPaperProps {
   userData: UserPlaylistsData;
   onReset: () => void;
   onSelectSinglePlaylist: (playlistIdOrUrl: string, platform?: 'qqmusic' | 'netease' | 'kugou') => void;
-  hasSinglePlaylistCollision?: boolean;
+  inlineError?: ApiError | null;
+  onRetry?: () => void;
+  onFeedback?: () => void;
+  feedbackSubmitted?: boolean;
 }
 
 export const UserPlaylistsPaper: React.FC<UserPlaylistsPaperProps> = ({
   userData,
   onReset,
   onSelectSinglePlaylist,
-  hasSinglePlaylistCollision = false,
+  inlineError,
+  onRetry,
+  onFeedback,
+  feedbackSubmitted = false,
 }) => {
   const { t, format: formatString, language } = useTranslation();
+  const [retryCount, setRetryCount] = useState(0);
+
+  useEffect(() => {
+    setRetryCount(0);
+  }, [userData.userId]);
 
   // Selected playlist IDs (capped at 50 for optimal batch stability)
   const [selectedIds, setSelectedIds] = useState<string[]>(() =>
@@ -48,7 +63,7 @@ export const UserPlaylistsPaper: React.FC<UserPlaylistsPaperProps> = ({
   // Export progress & state
   const [isExporting, setIsExporting] = useState<boolean>(false);
   const [progress, setProgress] = useState<BatchFetchProgress | null>(null);
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const { message: toastMessage, variant: toastVariant, show: showToast } = useToast(3000);
   const [batchFailures, setBatchFailures] = useState<BatchPlaylistFailure[]>([]);
   const [batchResultBanner, setBatchResultBanner] = useState<{
     total: number;
@@ -59,12 +74,20 @@ export const UserPlaylistsPaper: React.FC<UserPlaylistsPaperProps> = ({
   // Abort controller for batch operations
   const abortControllerRef = useRef<AbortController | null>(null);
 
-  const showToast = (msg: string) => {
-    setToastMessage(msg);
-    setTimeout(() => {
-      setToastMessage(null);
-    }, 3000);
-  };
+  // Abort any in-flight batch export when the paper unmounts (e.g. user resets or drills down).
+  useEffect(() => {
+    return () => {
+      abortControllerRef.current?.abort();
+      abortControllerRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    return scheduleIdlePrefetch(() => {
+      prefetchXlsx();
+      prefetchJszip();
+    });
+  }, []);
 
   // Cooldown countdown state (max 2 batch operations per minute)
   const [cooldownSeconds, setCooldownSeconds] = useState<number>(() => userData.batchCooldownSeconds || 0);
@@ -81,13 +104,17 @@ export const UserPlaylistsPaper: React.FC<UserPlaylistsPaperProps> = ({
 
   const totalTracks = userData.playlists.reduce((acc, p) => acc + p.trackCount, 0);
 
+  // Batch selection is capped at 50 playlists, so "all selected" means "the cap is reached".
+  const maxSelectable = Math.min(userData.playlists.length, 50);
+  const isAllSelected = maxSelectable > 0 && selectedIds.length >= maxSelectable;
+
   const handleToggleSelectAll = () => {
-    if (selectedIds.length === userData.playlists.length) {
+    if (isAllSelected) {
       setSelectedIds([]);
     } else {
       setSelectedIds(userData.playlists.slice(0, 50).map((p) => p.id));
       if (userData.playlists.length > 50) {
-        showToast('为保障导出稳定性，已自动勾选前 50 个歌单');
+        showToast(t.userPlaylists.selectCapToast, 'info');
       }
     }
   };
@@ -105,23 +132,23 @@ export const UserPlaylistsPaper: React.FC<UserPlaylistsPaperProps> = ({
     }
     setIsExporting(false);
     setProgress(null);
-    showToast('已取消批量导出');
+    showToast(t.userPlaylists.exportCancelled, 'info');
   };
 
   const handleStartBatchExport = async () => {
     if (isCooldownActive) {
-      showToast(`批量通道冷却中（1分钟内最多2次），请等待 ${cooldownSeconds} 秒后再试`);
+      showToast(formatString(t.userPlaylists.cooldownToast, { seconds: cooldownSeconds }), 'info');
       return;
     }
 
     let targets = userData.playlists.filter((p) => selectedIds.includes(p.id));
     if (targets.length === 0) {
-      showToast('请至少选择一个歌单');
+      showToast(t.userPlaylists.selectAtLeastOne, 'info');
       return;
     }
 
     if (targets.length > 50) {
-      showToast('单次最多支持批量导出 50 个歌单，已自动选取前 50 个');
+      showToast(t.userPlaylists.batchCapToast, 'info');
       targets = targets.slice(0, 50);
     }
 
@@ -135,11 +162,16 @@ export const UserPlaylistsPaper: React.FC<UserPlaylistsPaperProps> = ({
       const platform = userData.platform === 'netease' ? 'netease' : (userData.platform === 'kugou' ? 'kugou' : 'qqmusic');
       const { successfulPlaylists, failedCount, failures } = await fetchMultiplePlaylists(
         targets,
-        (p) => setProgress(p),
+        (p) => {
+          if (!controller.signal.aborted) setProgress(p);
+        },
         controller.signal,
         platform,
         userData.batchTicket,
       );
+
+      // Cancelled (or unmounted) while fetching: no export, no banner, no toast, no telemetry.
+      if (controller.signal.aborted) return;
 
       setBatchFailures(failures);
       setBatchResultBanner({
@@ -150,32 +182,49 @@ export const UserPlaylistsPaper: React.FC<UserPlaylistsPaperProps> = ({
 
       if (successfulPlaylists.length === 0) {
         const firstErr = failures[0];
-        const detailSuffix = firstErr?.code ? ` [${firstErr.code}]` : '';
-        showToast(`批量导出失败${detailSuffix}：未能成功获取歌单详情`);
+        showToast(
+          firstErr?.code
+            ? formatString(t.userPlaylists.batchFailAllWithCodeToast, { code: firstErr.code })
+            : t.userPlaylists.batchFailAllToast,
+          'error',
+        );
         return;
       }
 
       if (batchFormat === 'multi_sheet_xlsx') {
-        exportToMultiSheetExcel(successfulPlaylists, userData.nickname, userData.platform);
+        await exportToMultiSheetExcel(successfulPlaylists, userData.nickname, userData.platform);
       } else {
-        await exportToZip(successfulPlaylists, userData.nickname, batchFormat, userData.platform);
+        const zipResult = await exportToZip(
+          successfulPlaylists,
+          userData.nickname,
+          batchFormat,
+          userData.platform,
+          controller.signal,
+        );
+        // Cancelled while the archive was being compressed: the download was skipped.
+        if (zipResult.aborted || controller.signal.aborted) return;
       }
 
       // Record batch export telemetry in single packed HTTP request
       recordBatchExportPlaylists(successfulPlaylists, batchFormat, userData.platform);
 
       if (failedCount > 0) {
-        showToast(formatString(t.userPlaylists.exportPartialFail, { count: failedCount }));
+        // Partial success: the file was downloaded, so this is a notice rather than an error.
+        showToast(formatString(t.userPlaylists.exportPartialFail, { count: failedCount }), 'info');
       } else {
-        showToast(t.userPlaylists.exportSuccess);
+        showToast(t.userPlaylists.exportSuccess, 'success');
       }
     } catch (err) {
+      if (controller.signal.aborted) return;
       console.error('Batch export failed:', err);
-      showToast('批量导出过程中出现异常，请重试');
+      showToast(t.userPlaylists.batchErrorToast, 'error');
     } finally {
-      setIsExporting(false);
-      setProgress(null);
-      abortControllerRef.current = null;
+      // Only the task that still owns the ref may reset shared state; a newer task keeps its own.
+      if (abortControllerRef.current === controller) {
+        abortControllerRef.current = null;
+        setIsExporting(false);
+        setProgress(null);
+      }
     }
   };
 
@@ -221,7 +270,7 @@ export const UserPlaylistsPaper: React.FC<UserPlaylistsPaperProps> = ({
             fontSize: '4rem',
             userSelect: 'none',
             zIndex: 15,
-            ['--rot' as any]: '12deg',
+            '--rot': '12deg',
           }}
           aria-hidden="true"
         >
@@ -237,7 +286,7 @@ export const UserPlaylistsPaper: React.FC<UserPlaylistsPaperProps> = ({
             style={{
               width: '10.5rem',
               height: '2.5rem',
-              ['--rot' as any]: '-12deg',
+              '--rot': '-12deg',
             }}
           />
         </div>
@@ -250,6 +299,18 @@ export const UserPlaylistsPaper: React.FC<UserPlaylistsPaperProps> = ({
           interactive={false}
           style={{ padding: '2.5rem' }}
         >
+          {inlineError && onRetry && (
+            <div style={{ marginBottom: '1.5rem' }}>
+              <ParseErrorAlert
+                error={inlineError}
+                onRetry={onRetry}
+                retryCount={retryCount}
+                onRetryCountIncrement={() => setRetryCount((prev) => prev + 1)}
+                onFeedback={onFeedback}
+                feedbackSubmitted={feedbackSubmitted}
+              />
+            </div>
+          )}
           {/* Header Area */}
           <div
             style={{
@@ -312,40 +373,6 @@ export const UserPlaylistsPaper: React.FC<UserPlaylistsPaperProps> = ({
             </MarkerButton>
           </div>
 
-          {/* Collision banner: if input also matched a single playlist */}
-          {hasSinglePlaylistCollision && (
-            <div
-              style={{
-                backgroundColor: 'var(--tint-lemon-bg-soft)',
-                border: '1.5px dashed var(--status-pay-border)',
-                padding: '0.75rem 1.25rem',
-                borderRadius: '6px',
-                marginBottom: '1.5rem',
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                flexWrap: 'wrap',
-                gap: '0.5rem',
-              }}
-            >
-              <span style={{ fontSize: '0.95rem', color: 'var(--status-pay-text)' }}>
-                💡 {t.userPlaylists.switchSingleHint}
-              </span>
-              <button
-                type="button"
-                className="user-playlists-switch-link"
-                onClick={() =>
-                  onSelectSinglePlaylist(
-                    userData.userId,
-                    userData.platform === 'netease' ? 'netease' : (userData.platform === 'kugou' ? 'kugou' : 'qqmusic'),
-                  )
-                }
-              >
-                {t.userPlaylists.switchToSingle}
-              </button>
-            </div>
-          )}
-
           {/* Batch Export Control Panel (Sticky Note Style) */}
           <div
             style={{
@@ -377,6 +404,8 @@ export const UserPlaylistsPaper: React.FC<UserPlaylistsPaperProps> = ({
 
             {/* Format Selection Stickers */}
             <div
+              role="radiogroup"
+              aria-label={t.userPlaylists.batchExportTitle}
               style={{
                 display: 'flex',
                 flexWrap: 'wrap',
@@ -397,6 +426,8 @@ export const UserPlaylistsPaper: React.FC<UserPlaylistsPaperProps> = ({
                   <button
                     key={fmt.id}
                     type="button"
+                    role="radio"
+                    aria-checked={isSelected}
                     onClick={() => setBatchFormat(fmt.id as BatchExportFormat)}
                     disabled={isExporting}
                     className={`ui-hitbox user-playlists-format-chip ${isSelected ? 'is-selected' : ''}`}
@@ -416,8 +447,8 @@ export const UserPlaylistsPaper: React.FC<UserPlaylistsPaperProps> = ({
                         color: 'var(--text)',
                         fontWeight: isSelected ? 800 : 600,
                         opacity: isSelected ? 1 : 0.85,
-                        ['--rot' as any]: isSelected ? `${fmt.rotate}deg` : `${fmt.rotate * 0.5}deg`,
-                        ['--chip-y' as any]: isSelected ? '-2px' : '0px',
+                        '--rot': isSelected ? `${fmt.rotate}deg` : `${fmt.rotate * 0.5}deg`,
+                        '--chip-y': isSelected ? '-2px' : '0px',
                       }}
                     >
                       {isSelected ? '✓ ' : ''}
@@ -467,7 +498,7 @@ export const UserPlaylistsPaper: React.FC<UserPlaylistsPaperProps> = ({
                       fontFamily: 'var(--font-sans, system-ui, -apple-system, sans-serif)',
                     }}
                   >
-                    取消
+                    {t.userPlaylists.cancelExport}
                   </button>
                 </div>
 
@@ -482,10 +513,12 @@ export const UserPlaylistsPaper: React.FC<UserPlaylistsPaperProps> = ({
                 >
                   <div
                     style={{
-                      width: `${Math.round((progress.current / progress.total) * 100)}%`,
+                      width: '100%',
                       height: '100%',
                       backgroundColor: 'var(--status-normal-border)',
-                      transition: 'width 0.2s ease',
+                      transformOrigin: 'left center',
+                      transform: `scaleX(${progress.total > 0 ? progress.current / progress.total : 0})`,
+                      transition: 'transform 0.2s ease',
                     }}
                   />
                 </div>
@@ -495,16 +528,24 @@ export const UserPlaylistsPaper: React.FC<UserPlaylistsPaperProps> = ({
                 <MarkerButton
                   variant="ink"
                   onClick={handleStartBatchExport}
+                  onMouseEnter={() => {
+                    prefetchXlsx();
+                    prefetchJszip();
+                  }}
+                  onFocus={() => {
+                    prefetchXlsx();
+                    prefetchJszip();
+                  }}
                   disabled={selectedIds.length === 0 || isCooldownActive}
                   style={{ padding: '0.65rem 1.5rem', fontSize: '1.05rem' }}
                 >
                   {isCooldownActive
-                    ? `批量通道冷却中 (${cooldownSeconds}s)`
+                    ? formatString(t.userPlaylists.cooldownButton, { seconds: cooldownSeconds })
                     : formatString(t.userPlaylists.batchExportBtn, { count: selectedIds.length })}
                 </MarkerButton>
                 {isCooldownActive && (
                   <span style={{ fontSize: '0.85rem', color: 'var(--status-pay-text)', fontWeight: 500 }}>
-                    ✦ 1分钟内最多支持2次批量操作，稍候即可自动恢复
+                    {t.userPlaylists.cooldownNotice}
                   </span>
                 )}
               </div>
@@ -541,8 +582,11 @@ export const UserPlaylistsPaper: React.FC<UserPlaylistsPaperProps> = ({
                     }}
                   >
                     {batchResultBanner.success === 0
-                      ? `批量导出失败：所有 ${batchResultBanner.total} 个歌单均未能获取`
-                      : `批量导出完成：成功 ${batchResultBanner.success} / ${batchResultBanner.total} 个歌单`}
+                      ? formatString(t.userPlaylists.bannerAllFailed, { total: batchResultBanner.total })
+                      : formatString(t.userPlaylists.bannerCompleted, {
+                          success: batchResultBanner.success,
+                          total: batchResultBanner.total,
+                        })}
                   </h4>
                 </div>
                 <button
@@ -552,8 +596,8 @@ export const UserPlaylistsPaper: React.FC<UserPlaylistsPaperProps> = ({
                   style={{
                     fontFamily: 'var(--font-sans, system-ui, -apple-system, sans-serif)',
                   }}
-                  title="关闭"
-                  aria-label="关闭"
+                  title={t.userPlaylists.closeBanner}
+                  aria-label={t.userPlaylists.closeBanner}
                 >
                   ✕
                 </button>
@@ -579,7 +623,7 @@ export const UserPlaylistsPaper: React.FC<UserPlaylistsPaperProps> = ({
                       fontFamily: 'var(--font-sans, system-ui, -apple-system, sans-serif)',
                     }}
                   >
-                    共有 {batchFailures.length} 个歌单未能导出：
+                    {formatString(t.userPlaylists.failuresCount, { count: batchFailures.length })}
                   </div>
                   <ul
                     className="font-sans"
@@ -612,7 +656,10 @@ export const UserPlaylistsPaper: React.FC<UserPlaylistsPaperProps> = ({
                         fontFamily: 'var(--font-sans, system-ui, -apple-system, sans-serif)',
                       }}
                     >
-                      💡 提示：检测到网络连接或跨域请求异常。若是在生产环境使用，请确保已部署最新包含跨域配置的 Worker API。
+                      💡 {devOnlyHint(
+                        t.userPlaylists.networkFailureHint,
+                        '提示：检测到网络连接或跨域请求异常。若是在生产环境使用，请确保已部署最新包含跨域配置的 Worker API。',
+                      )}
                     </div>
                   )}
                 </div>
@@ -639,7 +686,7 @@ export const UserPlaylistsPaper: React.FC<UserPlaylistsPaperProps> = ({
                 onClick={handleToggleSelectAll}
                 className="font-handwriting user-playlists-select-all-btn"
               >
-                {selectedIds.length === userData.playlists.length
+                {isAllSelected
                   ? t.userPlaylists.deselectAll
                   : formatString(t.userPlaylists.selectAll, { count: userData.playlists.length })}
               </button>
@@ -674,23 +721,40 @@ export const UserPlaylistsPaper: React.FC<UserPlaylistsPaperProps> = ({
                         borderRadius: '10px',
                         gap: '1rem',
                         transition: 'all 0.15s ease',
-                        ...(idx < 10 ? { ['--i' as any]: idx } : {}),
+                        ...(idx < 10 ? { '--i': idx } : {}),
                       }}
                     >
-                      {/* Left: Checkbox + Cover + Info */}
+                      {/* Left: Checkbox (44x44 touch target wrapper, 18x18 visual) + Cover + Info */}
                       <div className="user-playlists-row-info" style={{ display: 'flex', alignItems: 'center', gap: '1rem', flex: 1, minWidth: 0 }}>
-                        <input
-                          type="checkbox"
-                          checked={isChecked}
-                          onChange={() => handleToggleItem(playlist.id)}
-                          aria-label={`选择歌单 ${playlist.name}`}
+                        <label
+                          className="user-playlists-checkbox-hitbox"
                           style={{
-                            width: '18px',
-                            height: '18px',
+                            position: 'relative',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            width: '44px',
+                            height: '44px',
+                            margin: '-13px',
                             cursor: 'pointer',
-                            accentColor: 'var(--accent-strawberry)',
+                            flexShrink: 0,
                           }}
-                        />
+                        >
+                          <input
+                            type="checkbox"
+                            checked={isChecked}
+                            onChange={() => handleToggleItem(playlist.id)}
+                            aria-label={formatString(t.userPlaylists.selectPlaylistAria, { name: playlist.name })}
+                            className="user-playlists-checkbox"
+                            style={{
+                              width: '18px',
+                              height: '18px',
+                              margin: 0,
+                              cursor: 'pointer',
+                              accentColor: 'var(--accent-strawberry)',
+                            }}
+                          />
+                        </label>
 
                         {playlist.coverUrl ? (
                           <img
@@ -768,9 +832,9 @@ export const UserPlaylistsPaper: React.FC<UserPlaylistsPaperProps> = ({
                               marginTop: '0.15rem',
                             }}
                           >
-                            <span>{playlist.trackCount} 首</span>
+                            <span>{formatString(t.userPlaylists.trackCountLabel, { count: playlist.trackCount })}</span>
                             {playlist.listenNum !== undefined && playlist.listenNum > 0 && (
-                              <span>· 试听 {playlist.listenNum.toLocaleString()} 次</span>
+                              <span>{formatString(t.userPlaylists.playCountLabel, { count: playlist.listenNum.toLocaleString() })}</span>
                             )}
                           </div>
                         </div>
@@ -813,18 +877,21 @@ export const UserPlaylistsPaper: React.FC<UserPlaylistsPaperProps> = ({
 
       {/* Floating Toast */}
       {toastMessage && (() => {
+        const isErrorToast = toastVariant === 'error';
         const toastNode = (
           <div
             className="user-playlists-toast"
             role="status"
             aria-live="polite"
+            data-variant={toastVariant}
             style={{
               position: 'fixed',
               bottom: '2rem',
               left: '50%',
               transform: 'translateX(-50%)',
-              backgroundColor: 'var(--toast-bg)',
-              color: 'var(--toast-text)',
+              backgroundColor: isErrorToast ? 'var(--status-error-bg)' : 'var(--toast-bg)',
+              color: isErrorToast ? 'var(--status-error-text)' : 'var(--toast-text)',
+              border: isErrorToast ? '1.5px solid var(--status-error-border)' : undefined,
               padding: '0.75rem 1.35rem',
               borderRadius: '999px',
               maxWidth: 'calc(100vw - 2rem)',
@@ -833,9 +900,10 @@ export const UserPlaylistsPaper: React.FC<UserPlaylistsPaperProps> = ({
               zIndex: 1300,
               fontSize: '0.95rem',
               fontWeight: 500,
-              animation: 'fadeIn 0.2s ease',
+              animation: 'toastFadeIn 0.2s ease-out',
             }}
           >
+            {isErrorToast && <span aria-hidden="true">✕ </span>}
             {toastMessage}
           </div>
         );

@@ -51,7 +51,7 @@ export const KugouPreviewBanner: React.FC<KugouPreviewBannerProps> = ({
           style={{
             fontFamily: 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif',
             fontSize: '0.92rem',
-            color: retrievalReason === 'auth_invalid' ? 'var(--hue-error)' : 'var(--accent-sky)',
+            color: retrievalReason === 'auth_invalid' ? 'var(--status-error-text)' : 'var(--tint-sky-fg)',
             fontWeight: 500,
             lineHeight: 1.4,
           }}
@@ -91,7 +91,7 @@ export const KugouPreviewBanner: React.FC<KugouPreviewBannerProps> = ({
           <MarkerButton
             variant="ink"
             onClick={onOpenModal}
-            style={{ backgroundColor: 'var(--accent-sky)', color: 'var(--text-on-accent)', padding: '0.45rem 1rem' }}
+            style={{ backgroundColor: 'var(--accent-sky)', color: 'var(--btn-sky-text)', padding: '0.45rem 1rem' }}
           >
             {t.result.kugouConnectBtn}
           </MarkerButton>
@@ -101,7 +101,7 @@ export const KugouPreviewBanner: React.FC<KugouPreviewBannerProps> = ({
           <MarkerButton
             variant="ink"
             onClick={onOpenModal}
-            style={{ backgroundColor: 'var(--hue-error)', color: 'var(--text-on-accent)', padding: '0.45rem 1rem' }}
+            style={{ backgroundColor: 'var(--hue-error)', color: 'var(--btn-sky-text)', padding: '0.45rem 1rem' }}
           >
             {t.result.kugouReLoginBtn}
           </MarkerButton>
@@ -119,7 +119,7 @@ export const KugouPreviewBanner: React.FC<KugouPreviewBannerProps> = ({
             <MarkerButton
               variant="ink"
               onClick={onOpenModal}
-              style={{ backgroundColor: 'var(--accent-sky)', color: 'var(--text-on-accent)', padding: '0.45rem 0.85rem' }}
+              style={{ backgroundColor: 'var(--accent-sky)', color: 'var(--btn-sky-text)', padding: '0.45rem 0.85rem' }}
             >
               {t.result.kugouSwitchAccountBtn}
             </MarkerButton>
@@ -130,7 +130,7 @@ export const KugouPreviewBanner: React.FC<KugouPreviewBannerProps> = ({
           <MarkerButton
             variant="ink"
             onClick={onOpenModal}
-            style={{ backgroundColor: 'var(--accent-sky)', color: 'var(--text-on-accent)', padding: '0.45rem 1rem' }}
+            style={{ backgroundColor: 'var(--accent-sky)', color: 'var(--btn-sky-text)', padding: '0.45rem 1rem' }}
           >
             {t.result.kugouSwitchAccountBtn}
           </MarkerButton>
@@ -148,7 +148,7 @@ export const KugouPreviewBanner: React.FC<KugouPreviewBannerProps> = ({
             <MarkerButton
               variant="ink"
               onClick={onOpenModal}
-              style={{ backgroundColor: 'var(--accent-sky)', color: 'var(--text-on-accent)', padding: '0.45rem 0.85rem' }}
+              style={{ backgroundColor: 'var(--accent-sky)', color: 'var(--btn-sky-text)', padding: '0.45rem 0.85rem' }}
             >
               {t.result.kugouSwitchAccountBtn}
             </MarkerButton>
@@ -167,7 +167,7 @@ export const KugouPreviewBanner: React.FC<KugouPreviewBannerProps> = ({
             <MarkerButton
               variant="ink"
               onClick={onOpenModal}
-              style={{ backgroundColor: 'var(--accent-sky)', color: 'var(--text-on-accent)', padding: '0.45rem 0.85rem' }}
+              style={{ backgroundColor: 'var(--accent-sky)', color: 'var(--btn-sky-text)', padding: '0.45rem 0.85rem' }}
             >
               {t.result.kugouReLoginBtn}
             </MarkerButton>
@@ -178,7 +178,7 @@ export const KugouPreviewBanner: React.FC<KugouPreviewBannerProps> = ({
           <MarkerButton
             variant="ink"
             onClick={onOpenModal}
-            style={{ backgroundColor: 'var(--accent-sky)', color: 'var(--text-on-accent)', padding: '0.45rem 1rem' }}
+            style={{ backgroundColor: 'var(--accent-sky)', color: 'var(--btn-sky-text)', padding: '0.45rem 1rem' }}
           >
             {format(t.result.kugouUnlockAllBtn, { totalCount: playlist.trackCount })}
           </MarkerButton>
@@ -200,7 +200,7 @@ export const KugouPreviewBanner: React.FC<KugouPreviewBannerProps> = ({
               onClick={onOpenModal}
               style={{
                 backgroundColor: isLoggedIn ? undefined : 'var(--accent-sky)',
-                color: isLoggedIn ? undefined : 'var(--bg-surface)',
+                color: isLoggedIn ? undefined : 'var(--btn-sky-text)',
                 padding: '0.45rem 0.85rem',
               }}
             >

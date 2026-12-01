@@ -1,5 +1,3 @@
-import Clarity from '@microsoft/clarity';
-
 /**
  * Microsoft Clarity Analytics Adapter for PlaylistOut
  *
@@ -11,6 +9,14 @@ import Clarity from '@microsoft/clarity';
  *   and raw queries/errors are strictly prohibited from being passed to Clarity.
  * - BEST-EFFORT: All invocations fail silently; Clarity errors NEVER break user flows.
  */
+
+import { PLATFORM_IDS, type PlatformId } from '../constants/platforms';
+
+interface ClarityApi {
+  init: (projectId: string) => void;
+  event: (eventName: string) => void;
+  setTag: (key: string, value: string) => void;
+}
 
 export const CLARITY_PROJECT_ID =
   (typeof import.meta !== 'undefined' && import.meta.env?.VITE_CLARITY_PROJECT_ID) ||
@@ -27,7 +33,7 @@ export const CLARITY_EVENTS = [
 export type ClarityEvent = (typeof CLARITY_EVENTS)[number];
 
 export interface ClarityTagMap {
-  platform: 'qqmusic' | 'netease' | 'kugou' | 'qishui' | 'kuwo' | 'migu' | 'spotify' | 'applemusic' | 'ytmusic';
+  platform: PlatformId;
   export_format: 'txt' | 'csv' | 'xlsx' | 'json' | 'm3u8' | 'markdown';
   clipboard_mode:
     | 'title'
@@ -56,7 +62,7 @@ export const CLARITY_TAG_KEYS = Object.keys({
 export const CLARITY_TAG_VALUE_WHITELIST: {
   readonly [K in ClarityTagKey]: readonly ClarityTagMap[K][];
 } = {
-  platform: ['qqmusic', 'netease', 'kugou', 'qishui', 'kuwo', 'migu', 'spotify', 'applemusic', 'ytmusic'],
+  platform: PLATFORM_IDS,
   export_format: ['txt', 'csv', 'xlsx', 'json', 'm3u8', 'markdown'],
   clipboard_mode: [
     'title',
@@ -91,7 +97,16 @@ export function classifyPlaylistSize(trackCount: number | undefined): PlaylistSi
   return '1000+';
 }
 
+type PendingClarityAction =
+  | { type: 'event'; event: ClarityEvent }
+  | { type: 'tag'; key: ClarityTagKey; value: string };
+
+const MAX_PENDING_QUEUE = 50;
+
 let isInitialized = false;
+let initPromise: Promise<boolean> | null = null;
+let claritySdk: ClarityApi | null = null;
+let pendingQueue: PendingClarityAction[] = [];
 
 export function isClarityInitialized(): boolean {
   return isInitialized;
@@ -151,13 +166,47 @@ export function shouldEnableClarity(hostname?: string): boolean {
   return isCanonicalClarityHost(currentHost);
 }
 
+function isValidClarityEvent(event: ClarityEvent): boolean {
+  return (CLARITY_EVENTS as readonly string[]).includes(event);
+}
+
+function isValidClarityTag<K extends ClarityTagKey>(key: K, value: ClarityTagMap[K]): boolean {
+  const allowed = CLARITY_TAG_VALUE_WHITELIST[key] as readonly string[] | undefined;
+  return Boolean(allowed && typeof value === 'string' && allowed.includes(value));
+}
+
+function flushPendingQueue(): void {
+  if (!isInitialized || !claritySdk || pendingQueue.length === 0) return;
+
+  const queued = pendingQueue;
+  pendingQueue = [];
+
+  for (const item of queued) {
+    try {
+      if (item.type === 'event') {
+        if (isValidClarityEvent(item.event)) {
+          claritySdk.event(item.event);
+        }
+      } else if (isValidClarityTag(item.key, item.value as ClarityTagMap[typeof item.key])) {
+        claritySdk.setTag(item.key, item.value);
+      }
+    } catch {
+      // Fail silently
+    }
+  }
+}
+
 /**
- * Initializes Microsoft Clarity once on canonical production domains.
- * Protected against duplicate calls from React StrictMode, HMR, or component remounts.
+ * Initializes Microsoft Clarity once on canonical production domains via dynamic import.
+ * Protected against duplicate concurrent/sequential calls from React StrictMode, HMR, or remounts.
  */
-export function initClarity(customProjectId?: string, customHost?: string): boolean {
+export async function initClarity(customProjectId?: string, customHost?: string): Promise<boolean> {
   if (isInitialized) {
     return true;
+  }
+
+  if (initPromise) {
+    return initPromise;
   }
 
   if (!shouldEnableClarity(customHost)) {
@@ -169,31 +218,109 @@ export function initClarity(customProjectId?: string, customHost?: string): bool
     return false;
   }
 
-  try {
-    Clarity.init(projectId.trim());
-    isInitialized = true;
-    return true;
-  } catch (err) {
-    // Best-effort: fail silently and do NOT mark initialized
-    if (typeof import.meta !== 'undefined' && import.meta.env?.DEV) {
-      console.warn('[Clarity] Initialization failed:', err);
+  const trimmedId = projectId.trim();
+
+  initPromise = (async () => {
+    try {
+      const mod = await import('@microsoft/clarity');
+      const clarity = (mod.default ?? mod) as ClarityApi;
+      clarity.init(trimmedId);
+      claritySdk = clarity;
+      isInitialized = true;
+      flushPendingQueue();
+      return true;
+    } catch (err) {
+      // Best-effort: fail silently and do NOT mark initialized
+      if (typeof import.meta !== 'undefined' && import.meta.env?.DEV) {
+        console.warn('[Clarity] Initialization failed:', err);
+      }
+      claritySdk = null;
+      isInitialized = false;
+      return false;
+    } finally {
+      initPromise = null;
     }
-    isInitialized = false;
-    return false;
+  })();
+
+  return initPromise;
+}
+
+/**
+ * Schedules Clarity initialization after window load and during browser idle time.
+ */
+export function scheduleClarityInit(): () => void {
+  if (typeof window === 'undefined' || !shouldEnableClarity()) {
+    return () => {};
   }
+
+  let cancelled = false;
+  let cancelIdle: (() => void) | null = null;
+
+  const runOnIdle = () => {
+    if (cancelled) return;
+    const win = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout?: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+
+    if (typeof win.requestIdleCallback === 'function') {
+      const id = win.requestIdleCallback(() => {
+        if (!cancelled) {
+          void initClarity();
+        }
+      }, { timeout: 2000 });
+      cancelIdle = () => {
+        if (typeof win.cancelIdleCallback === 'function') {
+          win.cancelIdleCallback(id);
+        }
+      };
+    } else {
+      const timer = window.setTimeout(() => {
+        if (!cancelled) {
+          void initClarity();
+        }
+      }, 2000);
+      cancelIdle = () => window.clearTimeout(timer);
+    }
+  };
+
+  if (typeof document !== 'undefined' && document.readyState === 'complete') {
+    runOnIdle();
+    return () => {
+      cancelled = true;
+      cancelIdle?.();
+    };
+  }
+
+  const onLoad = () => {
+    runOnIdle();
+  };
+  window.addEventListener('load', onLoad, { once: true });
+
+  return () => {
+    cancelled = true;
+    window.removeEventListener('load', onLoad);
+    cancelIdle?.();
+  };
 }
 
 /**
  * Fires a lightweight product event to Clarity.
+ * Queues valid events before Clarity finishes loading and replays them once initialized.
  * Best-effort and fails silently if Clarity is unavailable or blocked.
  */
 export function trackClarityEvent(event: ClarityEvent): void {
-  if (!isInitialized) return;
+  if (!isValidClarityEvent(event)) return;
+
+  if (!isInitialized || !claritySdk) {
+    if (pendingQueue.length < MAX_PENDING_QUEUE) {
+      pendingQueue.push({ type: 'event', event });
+    }
+    return;
+  }
 
   try {
-    if ((CLARITY_EVENTS as readonly string[]).includes(event)) {
-      Clarity.event(event);
-    }
+    claritySdk.event(event);
   } catch {
     // Fail silently
   }
@@ -201,17 +328,23 @@ export function trackClarityEvent(event: ClarityEvent): void {
 
 /**
  * Attaches a low-sensitivity dimension tag to the Clarity session.
+ * Queues valid tags before Clarity finishes loading and replays them once initialized.
  * Runtime-validated against strict value whitelist; any arbitrary or sensitive string is rejected.
  */
 export function setClarityTag<K extends ClarityTagKey>(key: K, value: ClarityTagMap[K]): void {
-  if (!isInitialized) return;
+  if (!isValidClarityTag(key, value)) {
+    return;
+  }
+
+  if (!isInitialized || !claritySdk) {
+    if (pendingQueue.length < MAX_PENDING_QUEUE) {
+      pendingQueue.push({ type: 'tag', key, value });
+    }
+    return;
+  }
 
   try {
-    const allowed = CLARITY_TAG_VALUE_WHITELIST[key] as readonly string[] | undefined;
-    if (!allowed || typeof value !== 'string' || !allowed.includes(value)) {
-      return;
-    }
-    Clarity.setTag(key, value);
+    claritySdk.setTag(key, value);
   } catch {
     // Fail silently
   }
@@ -222,4 +355,7 @@ export function setClarityTag<K extends ClarityTagKey>(key: K, value: ClarityTag
  */
 export function _resetClarityForTesting(): void {
   isInitialized = false;
+  initPromise = null;
+  claritySdk = null;
+  pendingQueue = [];
 }

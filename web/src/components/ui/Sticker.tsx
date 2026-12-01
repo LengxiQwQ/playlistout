@@ -78,7 +78,7 @@ export const Sticker: React.FC<StickerProps> = ({
   children,
   ...props
 }) => {
-  const { transform: inlineTransform, ...restStyle } = (style || {}) as Record<string, any>;
+  const { transform: inlineTransform, ...restStyle } = style || {};
   let rot = `${rotateDeg}deg`;
   if (inlineTransform && typeof inlineTransform === 'string') {
     const match = inlineTransform.match(/rotate\(([^)]+)\)/);
@@ -98,7 +98,7 @@ export const Sticker: React.FC<StickerProps> = ({
   if (!isInteractive) {
     const staticStyle: React.CSSProperties = {
       backgroundColor: stickerColorMap[color],
-      ['--rot' as any]: rot,
+      '--rot': rot,
       ...restStyle,
     };
 
@@ -116,7 +116,7 @@ export const Sticker: React.FC<StickerProps> = ({
   const { hitboxStyle, faceStyle } = splitHitboxStyles(style);
   const combinedFaceStyle: React.CSSProperties = {
     backgroundColor: stickerColorMap[color],
-    ['--rot' as any]: rot,
+    '--rot': rot,
     ...faceStyle,
   };
 

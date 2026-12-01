@@ -11,9 +11,12 @@
   0%, 100% { opacity: 0.35; scale: 0.8; }
   50% { opacity: 1; scale: 1.12; }
 }
+/* Entrance animates `transform` (not the independent `translate`/`rotate` properties):
+ * with fill-mode `both` the final keyframe stays in the animation cascade layer, which
+ * would otherwise pin `translate` and block the hover lift / `.hv-tilt-*` rotation. */
 @keyframes hvRise {
-  from { opacity: 0; translate: 0 18px; }
-  to { opacity: 1; translate: 0 0; }
+  from { opacity: 0; transform: translateY(18px); }
+  to { opacity: 1; transform: none; }
 }
 @keyframes hvLivePulse {
   0%, 100% { opacity: 1; transform: scale(1); }
@@ -56,7 +59,7 @@
 @media (hover: hover) and (pointer: fine) {
   .hv-v1-side:hover .hv-card {
     translate: 0 -5px;
-    rotate: 0deg !important;
+    rotate: 0deg;
     box-shadow: var(--a-sticker-shadow-hover);
   }
 
@@ -249,7 +252,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .hv-spin, .hv-sparkle, .hv-mini-tag, .hv-card {
+  .hv-spin, .hv-sparkle, .hv-mini-tag, .hv-v1-live-dot, .hv-card {
     animation: none !important;
   }
 }

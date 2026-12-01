@@ -51,8 +51,8 @@ describe('ExportToolbar Component (Phase 4)', () => {
     );
   });
 
-  it('toggles format selection and triggers export via export action button', () => {
-    const exportSpy = vi.spyOn(exportUtils, 'exportPlaylist').mockReturnValue({
+  it('toggles format selection and triggers export via export action button', async () => {
+    const exportSpy = vi.spyOn(exportUtils, 'exportPlaylist').mockResolvedValue({
       filename: '测试歌单.xlsx',
     });
 
@@ -69,12 +69,38 @@ describe('ExportToolbar Component (Phase 4)', () => {
 
     fireEvent.click(exportBtn);
 
-    expect(exportSpy).toHaveBeenCalledWith(mockPlaylist, 'xlsx');
-    expect(screen.getByTestId('export-toast')).toHaveTextContent('已成功导出 测试歌单.xlsx');
+    await waitFor(() => {
+      expect(exportSpy).toHaveBeenCalledWith(mockPlaylist, 'xlsx');
+    });
+    expect(await screen.findByTestId('export-toast')).toHaveTextContent('已成功导出 测试歌单.xlsx');
+  });
+
+  it('disables export button while async export is in progress to prevent double clicks', async () => {
+    let resolveExport: (v: { filename: string }) => void = () => {};
+    const exportSpy = vi.spyOn(exportUtils, 'exportPlaylist').mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveExport = resolve;
+        }),
+    );
+
+    render(<ExportToolbar playlist={mockPlaylist} />);
+    const exportBtn = screen.getByRole('button', { name: /导出/ });
+
+    fireEvent.click(exportBtn);
+    expect(exportBtn).toBeDisabled();
+    fireEvent.click(exportBtn);
+    expect(exportSpy).toHaveBeenCalledTimes(1);
+
+    resolveExport({ filename: '测试歌单.xlsx' });
+    await waitFor(() => {
+      expect(exportBtn).not.toBeDisabled();
+    });
+    expect(await screen.findByTestId('export-toast')).toHaveTextContent('已成功导出 测试歌单.xlsx');
   });
 
   it('supports multi-format selection and batch export', async () => {
-    const exportSpy = vi.spyOn(exportUtils, 'exportPlaylist').mockImplementation((_, format) => ({
+    const exportSpy = vi.spyOn(exportUtils, 'exportPlaylist').mockImplementation(async (_, format) => ({
       filename: `测试歌单.${format}`,
     }));
 
@@ -89,7 +115,9 @@ describe('ExportToolbar Component (Phase 4)', () => {
 
     fireEvent.click(exportBtn);
 
-    expect(exportSpy).toHaveBeenCalledWith(mockPlaylist, 'xlsx');
+    await waitFor(() => {
+      expect(exportSpy).toHaveBeenCalledWith(mockPlaylist, 'xlsx');
+    });
     await waitFor(() => {
       expect(exportSpy).toHaveBeenCalledWith(mockPlaylist, 'txt');
     });
@@ -171,4 +199,40 @@ describe('ExportToolbar Component (Phase 4)', () => {
     expect(jsonCopy.closest('.clipboard-json-row')).not.toBeNull();
   });
 
+  it('shows error toast with error variant and without checkmark when clipboard copy fails', async () => {
+    vi.spyOn(clipboardUtils, 'copyToClipboard').mockResolvedValue(false);
+
+    render(<ExportToolbar playlist={mockPlaylist} />);
+    fireEvent.click(screen.getByRole('button', { name: '仅歌名' }));
+
+    const toast = await screen.findByTestId('export-toast');
+    expect(toast).toHaveAttribute('data-variant', 'error');
+    expect(toast).not.toHaveTextContent('✓');
+    expect(toast).toHaveTextContent('✕');
+  });
+
+  it('hides JSON copy action on mobile layout B and coarse pointer devices', () => {
+    const originalMatchMedia = window.matchMedia;
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn().mockImplementation((query: string) => ({
+        matches: query.includes('max-width: 768px') || query.includes('pointer: coarse'),
+        media: query,
+        onchange: null,
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      })),
+    );
+    try {
+      render(<ExportToolbar playlist={mockPlaylist} />);
+      expect(screen.queryByRole('button', { name: '📋 复制 JSON 数据' })).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: '仅歌名' })).toBeInTheDocument();
+    } finally {
+      window.matchMedia = originalMatchMedia;
+      delete document.documentElement.dataset.layoutDemo;
+    }
+  });
 });

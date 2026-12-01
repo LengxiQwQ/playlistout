@@ -1,11 +1,12 @@
 import React, { useState } from 'react';
 import { useTranslation } from '../../i18n';
+import type { PlatformId } from '../../constants/platforms';
 import { Sticker } from '../ui/Sticker';
 
 export interface SamplePresetsGridProps {
   onSelectSample: (
     sampleId: string,
-    platformHint?: 'qqmusic' | 'netease' | 'kugou' | 'qishui' | 'kuwo' | 'migu' | 'spotify' | 'applemusic' | 'ytmusic',
+    platformHint?: PlatformId,
     modeHint?: 'user' | 'playlist',
   ) => void;
 }

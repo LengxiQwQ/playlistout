@@ -1,4 +1,4 @@
-import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { Playlist, Track } from '../api/types';
 import { formatDuration, formatTotalDuration } from '../utils/format';
@@ -8,9 +8,10 @@ import { useVirtualRows } from '../hooks/useVirtualRows';
 import { buildArtworkCandidates } from '../utils/artwork';
 import { getPlatformConfig, getPlatformName } from '../utils/platform';
 import { copyToClipboard, formatTracksForClipboard } from '../utils/clipboard';
-import { exportPlaylist } from '../utils/export';
+import { exportPlaylist, prefetchXlsx, scheduleIdlePrefetch } from '../utils/export';
 import { recordClipboardEvent, recordExportFormats } from '../api/client';
 import type { ExportFormat } from './ExportToolbar';
+import { scrollBehavior } from '../utils/scroll';
 
 export interface TrackTableProps {
   tracks: Track[];
@@ -121,7 +122,7 @@ const TrackRow: React.FC<TrackRowProps> = memo(
     const isUnplayable = isTrackUnplayable(track);
     const isGreyedOut = isUnplayable;
     const isVipTrack = isTrackVip(track);
-    const rowKey = `${track.id || track.title}-${track.index}-${rowIndex}`;
+    const rowKey = `${track.id || track.title}-${track.index}`;
 
     let statusLabel = track.status === 'unknown' ? t.search.statusUnknown : t.table.statusPlayable;
     let statusBg = track.status === 'unknown' ? 'var(--status-unknown-bg)' : 'var(--status-normal-bg)';
@@ -148,7 +149,7 @@ const TrackRow: React.FC<TrackRowProps> = memo(
           borderBottom: '1px solid var(--line)',
           opacity: isGreyedOut ? 0.65 : 1,
           backgroundColor: isGreyedOut ? 'var(--bg-sunken)' : 'transparent',
-          ...(rowIndex < 12 && !isFullscreen && !isVirtualized ? { ['--i' as any]: rowIndex } : {}),
+          ...(rowIndex < 12 && !isFullscreen && !isVirtualized ? { '--i': rowIndex } : {}),
         }}
       >
         <td
@@ -392,9 +393,9 @@ const TrackTableGrid: React.FC<TrackTableGridProps> = ({
     count: tracks.length,
     scrollRoot,
     estimateHeight: 54,
-    overscan: 60,
-    minVirtualCount: 100000,
-    fixedRowHeight: true,
+    overscan: isFullscreen ? 20 : 60,
+    minVirtualCount: isFullscreen ? 400 : 100000,
+    fixedRowHeight: false,
   });
 
   const showBackToTop = scrollTop > 180;
@@ -546,7 +547,7 @@ const TrackTableGrid: React.FC<TrackTableGridProps> = ({
         )}
         {visibleTracks.map((track, localIdx) => {
           const i = isVirtualized ? startIndex + localIdx : localIdx;
-          const rowKey = `${track.id || track.title}-${track.index}-${i}`;
+          const rowKey = `${track.id || track.title}-${track.index}`;
           return (
             <TrackRow
               key={rowKey}
@@ -572,17 +573,24 @@ const TrackTableGrid: React.FC<TrackTableGridProps> = ({
   );
 };
 
-export const TrackTable: React.FC<TrackTableProps> = ({ tracks, playlistName, playlist }) => {
+export const TrackTable: React.FC<TrackTableProps> = memo(({ tracks, playlistName, playlist }) => {
   const { t, format, language } = useTranslation();
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isClosingFullscreen, setIsClosingFullscreen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const deferredSearchQuery = useDeferredValue(searchQuery);
+  const [inlinePlaceholderHeight, setInlinePlaceholderHeight] = useState(0);
   const [isMobileSearchOpen, setIsMobileSearchOpen] = useState(false);
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [sortMode, setSortMode] = useState<SortMode>('default');
   const [isExportMenuOpen, setIsExportMenuOpen] = useState(false);
+  const [isExporting, setIsExporting] = useState(false);
+  const isExportingRef = useRef(false);
   const [copiedRowKey, setCopiedRowKey] = useState<string | null>(null);
-  const [fullscreenToast, setFullscreenToast] = useState<string | null>(null);
+  const [fullscreenToast, setFullscreenToast] = useState<{
+    message: string;
+    variant: 'success' | 'error' | 'info';
+  } | null>(null);
   const [coverAttempt, setCoverAttempt] = useState(0);
   const [scrollRoot, setScrollRoot] = useState<HTMLDivElement | null>(null);
   const [fullscreenScrollRoot, setFullscreenScrollRoot] = useState<HTMLDivElement | null>(null);
@@ -617,6 +625,8 @@ export const TrackTable: React.FC<TrackTableProps> = ({ tracks, playlistName, pl
   const closeTimerRef = useRef<number | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const rowCopyTimerRef = useRef<number | null>(null);
+  const savedInlineScrollTopRef = useRef(0);
+  const wasFullscreenRef = useRef(false);
 
   const totalTracks = tracks.length;
   const indexDigits = Math.max(2, String(totalTracks).length);
@@ -656,7 +666,7 @@ export const TrackTable: React.FC<TrackTableProps> = ({ tracks, playlistName, pl
   }, [tracks]);
 
   const filteredTracks = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = deferredSearchQuery.trim().toLowerCase();
     let result = tracks;
 
     if (statusFilter !== 'all') {
@@ -689,13 +699,13 @@ export const TrackTable: React.FC<TrackTableProps> = ({ tracks, playlistName, pl
     }
 
     return result;
-  }, [tracks, statusFilter, searchQuery, sortMode, language]);
+  }, [tracks, statusFilter, deferredSearchQuery, sortMode, language]);
 
-  const showToast = useCallback((message: string) => {
+  const showToast = useCallback((message: string, variant: 'success' | 'error' | 'info' = 'info') => {
     if (toastTimerRef.current !== null) {
       window.clearTimeout(toastTimerRef.current);
     }
-    setFullscreenToast(message);
+    setFullscreenToast({ message, variant });
     toastTimerRef.current = window.setTimeout(() => {
       setFullscreenToast(null);
       toastTimerRef.current = null;
@@ -724,9 +734,32 @@ export const TrackTable: React.FC<TrackTableProps> = ({ tracks, playlistName, pl
       window.clearTimeout(closeTimerRef.current);
       closeTimerRef.current = null;
     }
+    if (scrollRoot) {
+      savedInlineScrollTopRef.current = scrollRoot.scrollTop;
+      const measuredHeight = scrollRoot.scrollHeight || scrollRoot.clientHeight;
+      setInlinePlaceholderHeight(measuredHeight > 0 ? measuredHeight : Math.min(tracks.length * 54 + 44, 520));
+    } else {
+      savedInlineScrollTopRef.current = 0;
+      setInlinePlaceholderHeight(Math.min(tracks.length * 54 + 44, 520));
+    }
     setIsClosingFullscreen(false);
     setIsFullscreen(true);
   };
+
+  useEffect(() => {
+    if (wasFullscreenRef.current && !isFullscreen && scrollRoot) {
+      const targetScrollTop = savedInlineScrollTopRef.current;
+      scrollRoot.scrollTop = targetScrollTop;
+      const rafId = window.requestAnimationFrame(() => {
+        if (scrollRoot) {
+          scrollRoot.scrollTop = targetScrollTop;
+        }
+      });
+      wasFullscreenRef.current = false;
+      return () => window.cancelAnimationFrame(rafId);
+    }
+    wasFullscreenRef.current = isFullscreen;
+  }, [isFullscreen, scrollRoot]);
 
   const closeFullscreen = useCallback(() => {
     if (!isFullscreen || isClosingFullscreen) return;
@@ -795,6 +828,11 @@ export const TrackTable: React.FC<TrackTableProps> = ({ tracks, playlistName, pl
   }, [isFullscreen, isExportMenuOpen, closeFullscreen]);
 
   useEffect(() => {
+    if (!isFullscreen) return;
+    return scheduleIdlePrefetch(prefetchXlsx);
+  }, [isFullscreen]);
+
+  useEffect(() => {
     if (!isExportMenuOpen) return;
     const handleOutsideClick = (e: MouseEvent) => {
       if (exportMenuRef.current && !exportMenuRef.current.contains(e.target as Node)) {
@@ -834,22 +872,28 @@ export const TrackTable: React.FC<TrackTableProps> = ({ tracks, playlistName, pl
           count: filteredTracks.length,
           mode: t.export.copyTitleArtist,
         }),
+        'success',
       );
     } else {
-      showToast(t.export.toastCopyFailed);
+      showToast(t.export.toastCopyFailed, 'error');
     }
   };
 
-  const handleExportFormat = (fmt: ExportFormat) => {
-    if (filteredTracks.length === 0) return;
+  const handleExportFormat = async (fmt: ExportFormat) => {
+    if (filteredTracks.length === 0 || isExportingRef.current) return;
+    isExportingRef.current = true;
+    setIsExporting(true);
     setIsExportMenuOpen(false);
     try {
       const scoped = buildScopedPlaylist();
-      const { filename } = exportPlaylist(scoped, fmt);
+      const { filename } = await exportPlaylist(scoped, fmt);
       recordExportFormats([fmt], filteredTracks.length, scoped.platform || 'qqmusic');
-      showToast(format(t.export.toastExportSuccess, { filename }));
+      showToast(format(t.export.toastExportSuccess, { filename }), 'success');
     } catch {
-      showToast(t.export.toastExportFailed);
+      showToast(t.export.toastExportFailed, 'error');
+    } finally {
+      isExportingRef.current = false;
+      setIsExporting(false);
     }
   };
 
@@ -896,7 +940,7 @@ export const TrackTable: React.FC<TrackTableProps> = ({ tracks, playlistName, pl
       : getPlatformName(playlist.platform, language)
     : null;
 
-  const isFiltered = searchQuery.trim().length > 0 || statusFilter !== 'all';
+  const isFiltered = deferredSearchQuery.trim().length > 0 || statusFilter !== 'all';
   const isSearchDrawerActive = isMobileSearchOpen || searchQuery.trim().length > 0;
   const totalCount = Math.max(1, tracks.length);
   const playablePct = (trackStats.playable / totalCount) * 100;
@@ -1032,6 +1076,7 @@ export const TrackTable: React.FC<TrackTableProps> = ({ tracks, playlistName, pl
             <button
               type="button"
               onClick={() => setStatusFilter('all')}
+              aria-pressed={statusFilter === 'all'}
               className={`table-filter-pill ${statusFilter === 'all' ? 'is-active' : ''}`}
               data-testid="fullscreen-filter-all"
             >
@@ -1041,6 +1086,7 @@ export const TrackTable: React.FC<TrackTableProps> = ({ tracks, playlistName, pl
             <button
               type="button"
               onClick={() => setStatusFilter('playable')}
+              aria-pressed={statusFilter === 'playable'}
               className={`table-filter-pill is-playable ${statusFilter === 'playable' ? 'is-active' : ''}`}
               data-testid="fullscreen-filter-playable"
             >
@@ -1051,6 +1097,7 @@ export const TrackTable: React.FC<TrackTableProps> = ({ tracks, playlistName, pl
               <button
                 type="button"
                 onClick={() => setStatusFilter('vip')}
+                aria-pressed={statusFilter === 'vip'}
                 className={`table-filter-pill is-vip ${statusFilter === 'vip' ? 'is-active' : ''}`}
                 data-testid="fullscreen-filter-vip"
               >
@@ -1062,6 +1109,7 @@ export const TrackTable: React.FC<TrackTableProps> = ({ tracks, playlistName, pl
               <button
                 type="button"
                 onClick={() => setStatusFilter('unplayable')}
+                aria-pressed={statusFilter === 'unplayable'}
                 className={`table-filter-pill is-unplayable ${statusFilter === 'unplayable' ? 'is-active' : ''}`}
                 data-testid="fullscreen-filter-unplayable"
               >
@@ -1118,7 +1166,10 @@ export const TrackTable: React.FC<TrackTableProps> = ({ tracks, playlistName, pl
               <button
                 type="button"
                 onClick={() => setIsExportMenuOpen((prev) => !prev)}
-                disabled={filteredTracks.length === 0}
+                onMouseEnter={prefetchXlsx}
+                onFocus={prefetchXlsx}
+                disabled={filteredTracks.length === 0 || isExporting}
+                aria-busy={isExporting}
                 className="table-workbench-btn is-primary"
                 aria-expanded={isExportMenuOpen}
                 data-testid="fullscreen-export-menu-btn"
@@ -1137,6 +1188,7 @@ export const TrackTable: React.FC<TrackTableProps> = ({ tracks, playlistName, pl
                       key={fmt.id}
                       type="button"
                       role="menuitem"
+                      disabled={isExporting}
                       onClick={() => handleExportFormat(fmt.id)}
                       className="table-export-popover-item font-mono"
                     >
@@ -1168,7 +1220,7 @@ export const TrackTable: React.FC<TrackTableProps> = ({ tracks, playlistName, pl
 
           <div
             className="track-table-container is-expanded-mobile table-fullscreen-paper"
-            style={{ ['--index-width' as any]: indexColWidth }}
+            style={{ '--index-width': indexColWidth }}
           >
             {/* Thin 3-color playlist availability meter along top edge of paper */}
             <div className="table-fullscreen-health-bar" aria-hidden="true">
@@ -1228,7 +1280,7 @@ export const TrackTable: React.FC<TrackTableProps> = ({ tracks, playlistName, pl
                   </span>
                   <button
                     type="button"
-                    onClick={() => fullscreenScrollRoot?.scrollTo({ top: 0, behavior: 'smooth' })}
+                    onClick={() => fullscreenScrollRoot?.scrollTo({ top: 0, behavior: scrollBehavior() })}
                     className={`table-fullscreen-top-btn${scrollMetrics.showBackToTop ? '' : ' is-hidden'}`}
                     tabIndex={scrollMetrics.showBackToTop ? 0 : -1}
                     aria-hidden={!scrollMetrics.showBackToTop}
@@ -1249,8 +1301,13 @@ export const TrackTable: React.FC<TrackTableProps> = ({ tracks, playlistName, pl
       </div>
 
       {fullscreenToast && (
-        <div className="table-fullscreen-toast font-handwriting" role="status" aria-live="polite">
-          {fullscreenToast}
+        <div
+          className="table-fullscreen-toast font-handwriting"
+          role="status"
+          aria-live="polite"
+          data-variant={fullscreenToast.variant}
+        >
+          {fullscreenToast.message}
         </div>
       )}
     </div>
@@ -1262,7 +1319,7 @@ export const TrackTable: React.FC<TrackTableProps> = ({ tracks, playlistName, pl
       data-testid="track-table-container"
       style={{
         marginTop: '1.5rem',
-        ['--index-width' as any]: indexColWidth,
+        '--index-width': indexColWidth,
       }}
     >
       <div
@@ -1309,16 +1366,38 @@ export const TrackTable: React.FC<TrackTableProps> = ({ tracks, playlistName, pl
         className="table-responsive"
         style={{ maxHeight: 'clamp(300px, 58dvh, 620px)', overflowY: 'auto', overflowX: 'auto' }}
       >
-        <TrackTableGrid
-          tracks={tracks}
-          indexDigits={indexDigits}
-          scrollRoot={scrollRoot}
-          ariaLabel={listTitle}
-        />
+        {tracks.length === 0 ? (
+          <div
+            data-testid="track-table-empty"
+            className="font-handwriting"
+            style={{
+              padding: '2.5rem 1rem',
+              textAlign: 'center',
+              fontSize: '1.25rem',
+              color: 'var(--text-faint)',
+            }}
+          >
+            {t.table.emptyPlaylist}
+          </div>
+        ) : isFullscreen ? (
+          <div
+            data-testid="track-table-inline-placeholder"
+            aria-hidden="true"
+            style={{ height: `${inlinePlaceholderHeight}px`, width: '100%' }}
+          />
+        ) : (
+          <TrackTableGrid
+            tracks={tracks}
+            indexDigits={indexDigits}
+            scrollRoot={scrollRoot}
+            ariaLabel={listTitle}
+          />
+        )}
       </div>
 
       {fullscreenOverlay &&
         (typeof document !== 'undefined' ? createPortal(fullscreenOverlay, document.body) : fullscreenOverlay)}
     </div>
   );
-};
+});
+TrackTable.displayName = 'TrackTable';
