@@ -61,11 +61,12 @@ from cli.core.detector import (
 )
 from cli.core.exporter import perform_export
 from cli.core.batch import run_batch_flow, preprocess_playlist
+from cli.core.config import resolve_output_dir, save_output_dir, get_default_output_dir
 from cli.core.telemetry import report_resolve, set_telemetry_enabled
 from cli.platforms.registry import PlatformRegistry
 
 
-def run_export_flow(playlist: NormalizedPlaylist, output_dir: str, default_formats: list, reveal_folder: bool, interactive: bool) -> List[str]:
+def run_export_flow(playlist: NormalizedPlaylist, output_dir: str, default_formats: list, reveal_folder: bool, interactive: bool, reverse_order: bool = False) -> List[str]:
     """展示简洁歌单摘要并执行导出"""
     dup_count = preprocess_playlist(playlist)
     tracks = playlist.tracks
@@ -109,18 +110,29 @@ def run_export_flow(playlist: NormalizedPlaylist, output_dir: str, default_forma
     formats = default_formats
     if interactive:
         print("")
-        print_format_menu()
-        try:
-            fmt_choice = prompt_input("选择格式，可多选，例如 (1, 2)", divider_on_empty=True)
-            formats = resolve_export_formats(fmt_choice)
-            if not formats:
-                print("已返回，不导出。")
+        while True:
+            print_format_menu(reversed_order=reverse_order)
+            try:
+                fmt_choice = prompt_input("选择格式，可多选，例如 (1, 2)", divider_on_empty=True)
+                if fmt_choice.strip().lower() in ("r", "reverse", "倒序", "正序"):
+                    reverse_order = not reverse_order
+                    order_msg = "✅ 曲目顺序已切换为：倒序" if reverse_order else "✅ 曲目顺序已切换为：原序"
+                    print(color_green(order_msg) if supports_color() else order_msg)
+                    print("")
+                    continue
+                formats = resolve_export_formats(fmt_choice)
+                if not formats:
+                    print("已返回，不导出。")
+                    return []
+                break
+            except (KeyboardInterrupt, EOFError):
+                print("\n已取消导出。\n")
                 return []
-        except (KeyboardInterrupt, EOFError):
-            print("\n已取消导出。\n")
-            return []
     else:
         print("")
+
+    if reverse_order:
+        playlist.reverse_tracks()
 
     return perform_export(playlist, output_dir=output_dir, formats=formats, reveal_folder_flag=reveal_folder)
 
@@ -207,8 +219,9 @@ def main():
     parser.add_argument("input", nargs="?", help="歌单链接、短链、分享文案或纯数字 ID")
     parser.add_argument("-i", "--id", dest="opt_id", help="歌单链接、短链或 ID")
     parser.add_argument("-p", "--platform", help="显式指定目标平台 (netease, qqmusic, kugou, kuwo, qishui, migu, spotify, applemusic, ytmusic)")
-    parser.add_argument("-o", "--output-dir", default="output", help="导出目录 (默认: output)")
+    parser.add_argument("-o", "--output-dir", default=None, help="导出目录 (默认: 下载/PlaylistOut)")
     parser.add_argument("-f", "--format", default="all", help="导出格式: 1~6 或 all, xlsx, csv, json, txt, m3u8, md (默认: all)")
+    parser.add_argument("-r", "--reverse", action="store_true", help="倒序导出曲目（默认保持原平台顺序）")
     parser.add_argument("--no-open", action="store_true", help="导出完成后不自动打开文件夹")
 
     # 平台专属参数透传
@@ -340,7 +353,7 @@ def main():
             if not raw_input:
                 return
 
-    output_dir = args.output_dir if args.output_dir else "output"
+    output_dir = resolve_output_dir(args.output_dir)
     reveal_folder = not args.no_open
 
     # 检查是否为酷狗 Headless 用户歌单模式 (通过 -p kugou --user 且无需额外提供 input)
@@ -524,7 +537,7 @@ def main():
             sys.exit(1)
 
         report_resolve(adapter.platform_id, "success_playlist", track_count=len(playlist.tracks), latency_ms=pl_latency)
-        exported_files = run_export_flow(playlist, output_dir, formats, reveal_folder, interactive=False)
+        exported_files = run_export_flow(playlist, output_dir, formats, reveal_folder, interactive=False, reverse_order=args.reverse)
         if not exported_files:
             print("❌ 未能成功导出任何文件。", file=sys.stderr)
             sys.exit(1)
@@ -538,7 +551,7 @@ def main():
     print_banner()
     adapters_list = PlatformRegistry.list_all()
     summary_list = PlatformRegistry.get_summary_list()
-    print_main_menu(summary_list)
+    print_main_menu(summary_list, output_dir=output_dir)
 
     current_adapter = None
 
@@ -554,7 +567,7 @@ def main():
             if user_input.lower() in ("0", "q", "quit", "exit"):
                 if current_adapter is not None:
                     current_adapter = None
-                    print_main_menu(summary_list)
+                    print_main_menu(summary_list, output_dir=output_dir)
                     continue
                 else:
                     print_exit_banner(include_divider=False)
@@ -564,6 +577,29 @@ def main():
                 kg = PlatformRegistry.get("kugou")
                 if kg:
                     kg.handle_interactive(user_input.lower())
+                print("")
+                continue
+
+            if user_input.lower() == "dir" or user_input.lower().startswith("dir "):
+                arg_path = user_input[3:].strip()
+                if not arg_path:
+                    print(f"当前保存位置：{os.path.abspath(output_dir)}")
+                    try:
+                        arg_path = prompt_input("输入新保存目录（输入 default 恢复默认，直接回车取消）")
+                    except (KeyboardInterrupt, EOFError):
+                        print("\n已取消。\n")
+                        continue
+                if not arg_path:
+                    print("已取消，保持当前保存位置。\n")
+                    continue
+                if arg_path.lower() in ("default", "reset", "默认"):
+                    output_dir = save_output_dir(None)
+                    ok_msg = f"✅ 已恢复默认保存位置：{output_dir}"
+                    print(color_green(ok_msg) if supports_color() else ok_msg)
+                else:
+                    output_dir = save_output_dir(arg_path)
+                    ok_msg = f"✅ 保存位置已更新：{output_dir}"
+                    print(color_green(ok_msg) if supports_color() else ok_msg)
                 print("")
                 continue
 
@@ -764,7 +800,7 @@ def main():
                     continue
 
                 report_resolve(target_adapter.platform_id, "success_playlist", track_count=len(playlist.tracks), latency_ms=ipl_lat)
-                run_export_flow(playlist, output_dir, formats, reveal_folder, interactive=True)
+                run_export_flow(playlist, output_dir, formats, reveal_folder, interactive=True, reverse_order=args.reverse)
                 print("")
             except (KeyboardInterrupt, EOFError):
                 print("\n已取消。\n")

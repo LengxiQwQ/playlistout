@@ -3,7 +3,6 @@ import { ProviderError, type Playlist, type Track } from '../../models/playlist'
 import { RequestBudget, json, requireTotal, setRequestCost } from '../international/http';
 import { spotifyId } from './input';
 import { normalizeSpotifyTrack } from './normalize';
-import { reversePlaylistTracks } from '../international/order';
 
 export const SPOTIFY_HOSTS = new Set(['open.spotify.com', 'api-partner.spotify.com', 'spotify.link', 'spoti.fi']);
 let session: { token: string; expires: number } | undefined;
@@ -71,7 +70,6 @@ export async function fetchSpotifyPlaylist(input: string): Promise<Playlist> {
     if (result) {
       result.trackCount = tracks.length;
     }
-    reversePlaylistTracks(tracks);
     setRequestCost(result, budget.count);
     return result;
   } catch (error) {

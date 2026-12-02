@@ -29,7 +29,7 @@ describe('International playlist boundaries', () => {
     const { fetchSpotifyPlaylist } = await import('../spotify/client');
     const url = 'https://open.spotify.com/playlist/1234567890123456789012';
     const p = await fetchSpotifyPlaylist(url);
-    expect(p.tracks.map(t=>t.title)).toEqual(['newer','older']);
+    expect(p.tracks.map(t=>t.title)).toEqual(['older','newer']);
     expect(p.tracks.map(t=>t.index)).toEqual([1,2]);
     await fetchSpotifyPlaylist(url);
     expect(offsets).toEqual([0,1,0,1]);
@@ -48,7 +48,7 @@ describe('International playlist boundaries', () => {
     const { fetchApplePlaylist } = await import('../applemusic/client');
     const p = await fetchApplePlaylist('https://music.apple.com/cn/playlist/pl.u-example');
     expect(p.tracks).toHaveLength(2);
-    expect(p.tracks.map(t=>t.title)).toEqual(['newer','A']);
+    expect(p.tracks.map(t=>t.title)).toEqual(['A','newer']);
     expect(p.tracks.map(t=>t.index)).toEqual([1,2]);
     expect(p.sourceUrl).toContain('/cn/');
   });

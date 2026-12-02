@@ -4,7 +4,7 @@ import json
 import re
 from .base import BasePlatformAdapter
 from .registry import register_platform
-from .international import _Requests, _total, _url, _track, _reverse_tracks
+from .international import _Requests, _total, _url, _track
 from ..core.models import NormalizedPlaylist
 
 
@@ -116,7 +116,6 @@ class SpotifyAdapter(BasePlatformAdapter):
                 raise ValueError('歌单未取得任何有效曲目')
             if playlist:
                 playlist.track_count = len(tracks)
-            _reverse_tracks(tracks)
             return playlist
         finally:
             net.session.close()

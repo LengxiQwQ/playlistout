@@ -95,6 +95,9 @@ def test_complete_vendor_playlist_is_reversed_once_before_export(tmp_path, monke
         return json.dumps({'data': [{'attributes': {'name': 'Example', 'trackCount': 3}, 'relationships': {'tracks': {'data': items(['older', 'middle']), 'next': '/v1/catalog/cn/playlists/pl.u-example/tracks?offset=2'}}}]})
     with patch.object(_Requests, 'get', autospec=True, side_effect=read):
         playlist = adapter.fetch_playlist(url)
+    assert [t.title for t in playlist.tracks] == ['older', 'middle', 'newer']
+    assert [t.index for t in playlist.tracks] == [1, 2, 3]
+    playlist.reverse_tracks()
     assert [t.title for t in playlist.tracks] == ['newer', 'middle', 'older']
     assert [t.index for t in playlist.tracks] == [1, 2, 3]
     perform_export(playlist, str(tmp_path), formats=['json', 'csv'], show_header=False, show_summary=False)
@@ -127,9 +130,9 @@ def test_spotify_parses_local_and_episode_tracks_and_skips_invalid(monkeypatch):
 
     assert playlist.track_count == 3
     assert len(playlist.tracks) == 3
-    # Tracks are reversed: Ep3 (index 1), Local2 (index 2), Track1 (index 3)
-    ep, local, track = playlist.tracks
-    assert ep.title == 'Ep3' and ep.artist == 'PodShow' and ep.cover_url == 'https://c3' and ep.index == 1
+    # Default preserves native order: Track1 (index 1), Local2 (index 2), Ep3 (index 3)
+    track, local, ep = playlist.tracks
+    assert track.title == 'Track1' and track.artist == 'Artist1' and track.cover_url == 'https://c1' and track.index == 1
     assert local.title == 'Local2' and local.artist == 'Artist2' and local.cover_url == '' and local.index == 2
-    assert track.title == 'Track1' and track.artist == 'Artist1' and track.cover_url == 'https://c1' and track.index == 3
+    assert ep.title == 'Ep3' and ep.artist == 'PodShow' and ep.cover_url == 'https://c3' and ep.index == 3
 

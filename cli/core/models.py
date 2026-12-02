@@ -139,6 +139,12 @@ class NormalizedPlaylist:
             return f"{hours} 小时 {rem_min} 分钟" if rem_min > 0 else f"{hours} 小时"
         return f"{minutes} 分钟"
 
+    def reverse_tracks(self) -> None:
+        """Reverse track order in place and renumber 1-based indices."""
+        self.tracks.reverse()
+        for idx, track in enumerate(self.tracks, 1):
+            track.index = idx
+
     def mark_duplicates(self) -> int:
         """
         标定歌单中的重复歌曲（对标 Worker pipeline duplicate-detector）。

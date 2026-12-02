@@ -287,7 +287,7 @@ def print_banner(platform_name: str = None):
     print_divider()
 
 
-def print_main_menu(platforms: list):
+def print_main_menu(platforms: list, output_dir: str = None):
     """主菜单界面：平台入口 + 最简使用提示。"""
     col_width = max((_terminal_display_width(p.get("name", "")) for p in platforms), default=10) + 2
     for idx, p in enumerate(platforms, 1):
@@ -299,10 +299,12 @@ def print_main_menu(platforms: list):
     print("")
     print("💡 直接粘贴链接或分享文案即可自动识别平台。")
     print("💡 只有歌单 ID？先输入平台编号。")
+    if output_dir:
+        print(f"📁 保存位置：{os.path.abspath(output_dir)}（输入 dir 修改）")
     print("")
 
 
-def print_format_menu():
+def print_format_menu(reversed_order: bool = False):
     """统一导出格式菜单：描述用途，不暴露实现细节"""
     print_title("导出格式", emoji="📦")
     k1 = color_bold("1") if supports_color() else "1"
@@ -311,8 +313,11 @@ def print_format_menu():
     k4 = color_bold("4") if supports_color() else "4"
     k5 = color_bold("5") if supports_color() else "5"
     k6 = color_bold("6") if supports_color() else "6"
+    kr = color_bold("r") if supports_color() else "r"
     k_enter = color_bold("Enter") if supports_color() else "Enter"
     k0 = color_bold("0") if supports_color() else "0"
+    order_text = "倒序" if reversed_order else "原序"
+    next_text = "原序" if reversed_order else "倒序"
 
     print(f"  {k1}  Excel (.xlsx)  适合查看、整理和备份")
     print(f"  {k2}  JSON  (.json)  适合第三方工具和程序导入")
@@ -321,6 +326,7 @@ def print_format_menu():
     print(f"  {k5}  M3U8  (.m3u8)  通用播放列表")
     print(f"  {k6}  MD    (.md)    Markdown 歌单表格")
     print("")
+    print(f"  {kr}      曲目顺序：{order_text}（输入 r 切换为{next_text}）")
     print(f"  {k_enter}  全部导出")
     print(f"  {k0}      返回")
     print("")
@@ -371,17 +377,16 @@ def resolve_export_formats(choice: str, strict: bool = False) -> List[str]:
 
 
 def reveal_folder(target_path: str):
-    """跨平台非阻塞打开输出文件夹或在资源管理器中定位文件"""
+    """跨平台非阻塞打开输出目录（Windows 直接打开文件夹，避免 explorer /select 遇空格回退到文档目录）"""
     if os.environ.get("PYTEST_CURRENT_TEST"):
         return
     try:
         abs_path = os.path.abspath(target_path)
         folder = abs_path if os.path.isdir(abs_path) else os.path.dirname(abs_path)
+        if not os.path.isdir(folder):
+            return
         if platform.system() == "Windows":
-            if os.path.isfile(abs_path):
-                subprocess.Popen(['explorer', f'/select,{abs_path}'], shell=False)
-            else:
-                os.startfile(folder)
+            os.startfile(folder)
         elif platform.system() == "Darwin":
             subprocess.Popen(["open", folder])
         else:

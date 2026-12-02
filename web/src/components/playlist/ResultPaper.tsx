@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import type { ApiError, Playlist } from '../../api/types';
 import { useTranslation } from '../../i18n';
 import { Paper } from '../ui/Paper';
@@ -36,13 +36,26 @@ export const ResultPaper: React.FC<ResultPaperProps> = React.memo(({
   onFeedback,
   feedbackSubmitted = false,
 }) => {
-  const { t } = useTranslation();
+  const { t, language } = useTranslation();
   const resultSectionRef = useOffscreenPause<HTMLElement>();
   const [retryCount, setRetryCount] = useState(0);
+  const [isReversed, setIsReversed] = useState(false);
 
   useEffect(() => {
     setRetryCount(0);
+    setIsReversed(false);
   }, [playlist.id]);
+
+  const orderedPlaylist = useMemo<Playlist>(() => {
+    if (!isReversed) return playlist;
+    return {
+      ...playlist,
+      tracks: [...playlist.tracks].reverse().map((track, idx) => ({
+        ...track,
+        index: idx + 1,
+      })),
+    };
+  }, [playlist, isReversed]);
 
   const isKugouUnlockReload =
     playlist.platform === 'kugou' && playlist.retrieval?.mode === 'preview';
@@ -231,7 +244,7 @@ export const ResultPaper: React.FC<ResultPaperProps> = React.memo(({
           )}
           <div data-clarity-mask="true">
             <PlaylistSummary
-              playlist={playlist}
+              playlist={orderedPlaylist}
               onReset={onReset}
               onReturnToBatch={onReturnToBatch}
               onReload={onReload}
@@ -239,9 +252,55 @@ export const ResultPaper: React.FC<ResultPaperProps> = React.memo(({
               isSwitchingChannel={isReloading}
               onViewAllUserPlaylists={onViewAllUserPlaylists}
             />
-            <TrackTable key={playlist.id} tracks={playlist.tracks} playlistName={playlist.name} playlist={playlist} />
+            {playlist.tracks.length > 1 && (
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'flex-end',
+                  marginBottom: '0.65rem',
+                }}
+              >
+                <button
+                  type="button"
+                  data-testid="track-order-toggle"
+                  aria-pressed={isReversed}
+                  onClick={() => setIsReversed((prev) => !prev)}
+                  className="ui-hitbox"
+                  style={{ cursor: 'pointer' }}
+                >
+                  <span
+                    className="ui-face font-handwriting"
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '0.35rem',
+                      padding: '0.22rem 0.78rem',
+                      fontSize: '0.96rem',
+                      fontWeight: 600,
+                      color: 'var(--text)',
+                      backgroundColor: isReversed ? 'var(--tint-lemon-bg-soft)' : 'var(--bg-sunken)',
+                      border: '1.5px solid var(--line-strong)',
+                      borderRadius: '999px',
+                      boxShadow: '1.5px 1.5px 0 var(--shadow-color)',
+                    }}
+                  >
+                    <span aria-hidden="true">⇅</span>
+                    <span>
+                      {language === 'en-US'
+                        ? isReversed
+                          ? 'Order: Reversed'
+                          : 'Order: Original'
+                        : isReversed
+                          ? '曲目顺序：倒序'
+                          : '曲目顺序：原序'}
+                    </span>
+                  </span>
+                </button>
+              </div>
+            )}
+            <TrackTable key={playlist.id} tracks={orderedPlaylist.tracks} playlistName={orderedPlaylist.name} playlist={orderedPlaylist} />
           </div>
-          <ExportToolbar playlist={playlist} />
+          <ExportToolbar playlist={orderedPlaylist} />
         </Paper>
       </section>
     </div>

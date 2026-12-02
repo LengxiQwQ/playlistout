@@ -133,28 +133,21 @@ export const StatsJournal: React.FC<StatsJournalProps> = React.memo(({ today }) 
   const tracksTotal = stats?.totalTracksProcessed ?? 0;
   const totalExports = stats?.totalExports ?? 0;
 
-  // Format preference calculation
-  const formatStats = useMemo(() => {
+  // Format preference calculation (sorted descending by usage count)
+  const formatShares = useMemo(() => {
     const raw = stats?.exportFormatsBreakdown || {};
-    const xlsx = raw.xlsx || 0;
-    const csv = raw.csv || 0;
-    const txt = raw.txt || 0;
-    const json = raw.json || 0;
-    const m3u8 = raw.m3u8 || 0;
-    const markdown = raw.markdown || 0;
-    const sum = xlsx + csv + txt + json + m3u8 + markdown;
-    if (sum === 0) {
-      return { xlsx: 0, csv: 0, txt: 0, json: 0, m3u8: 0, markdown: 0, hasRealData: false };
-    }
-    return {
-      xlsx: Math.round((xlsx / sum) * 100),
-      csv: Math.round((csv / sum) * 100),
-      txt: Math.round((txt / sum) * 100),
-      json: Math.round((json / sum) * 100),
-      m3u8: Math.round((m3u8 / sum) * 100),
-      markdown: Math.round((markdown / sum) * 100),
-      hasRealData: true,
-    };
+    const items = [
+      { id: 'xlsx', label: 'Excel', count: raw.xlsx || 0, color: 'var(--accent-mint)' },
+      { id: 'json', label: 'JSON', count: raw.json || 0, color: 'var(--accent-taro)' },
+      { id: 'txt', label: 'TXT', count: raw.txt || 0, color: 'var(--accent-sky)' },
+      { id: 'csv', label: 'CSV', count: raw.csv || 0, color: 'var(--accent-peach)' },
+      { id: 'm3u8', label: 'M3U8', count: raw.m3u8 || 0, color: 'var(--accent-strawberry)' },
+      { id: 'markdown', label: 'Markdown', count: raw.markdown || 0, color: 'var(--text-muted)' },
+    ];
+    const sum = items.reduce((acc, item) => acc + item.count, 0);
+    return items
+      .map((item) => ({ ...item, pct: sum > 0 ? Math.round((item.count / sum) * 100) : 0 }))
+      .sort((a, b) => b.count - a.count);
   }, [stats?.exportFormatsBreakdown]);
 
   // Daily activity trend normalization (last 14 to 30 days)
@@ -182,7 +175,7 @@ export const StatsJournal: React.FC<StatsJournalProps> = React.memo(({ today }) 
     return [];
   }, [stats?.recentDays]);
 
-  // Platform shares calculation
+  // Platform shares calculation (sorted descending by usage count)
   const platformShares = useMemo(() => {
     const raw = stats?.byPlatform || {};
     const entries = Object.values(PLATFORMS).map((config) => ({
@@ -192,7 +185,9 @@ export const StatsJournal: React.FC<StatsJournalProps> = React.memo(({ today }) 
       color: config.badgeBorder,
     }));
     const total = entries.reduce((sum, item) => sum + item.count, 0);
-    return entries.map((item) => ({ ...item, pct: total ? Math.round((item.count / total) * 100) : 0 }));
+    return entries
+      .map((item) => ({ ...item, pct: total ? Math.round((item.count / total) * 100) : 0 }))
+      .sort((a, b) => b.count - a.count);
   }, [stats?.byPlatform, language]);
 
   const hasPlatformData = useMemo(
@@ -828,12 +823,13 @@ export const StatsJournal: React.FC<StatsJournalProps> = React.memo(({ today }) 
                       marginBottom: '0.75rem',
                     }}
                   >
-                    <div style={{ width: `${formatStats.xlsx}%`, backgroundColor: 'var(--accent-mint)' }} title={`Excel: ${formatStats.xlsx}%`} />
-                    <div style={{ width: `${formatStats.json}%`, backgroundColor: 'var(--accent-taro)' }} title={`JSON: ${formatStats.json}%`} />
-                    <div style={{ width: `${formatStats.txt}%`, backgroundColor: 'var(--accent-sky)' }} title={`TXT: ${formatStats.txt}%`} />
-                    <div style={{ width: `${formatStats.csv}%`, backgroundColor: 'var(--accent-peach)' }} title={`CSV: ${formatStats.csv}%`} />
-                    <div style={{ width: `${formatStats.markdown}%`, backgroundColor: 'var(--text-muted)' }} title={`Markdown: ${formatStats.markdown}%`} />
-                    <div style={{ width: `${formatStats.m3u8}%`, backgroundColor: 'var(--accent-strawberry)' }} title={`M3U8: ${formatStats.m3u8}%`} />
+                    {formatShares.map((item) => (
+                      <div
+                        key={item.id}
+                        style={{ width: `${item.pct}%`, backgroundColor: item.color }}
+                        title={`${item.label}: ${item.pct}%`}
+                      />
+                    ))}
                   </div>
 
                   {/* Format Legend Pills */}
@@ -847,27 +843,12 @@ export const StatsJournal: React.FC<StatsJournalProps> = React.memo(({ today }) 
                       color: 'var(--text-muted)',
                     }}
                   >
-                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}>
-                      <span style={{ width: 8, height: 8, borderRadius: '50%', backgroundColor: 'var(--accent-mint)' }} />
-                      Excel ({formatStats.xlsx}%)
-                    </span>
-                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}>
-                      <span style={{ width: 8, height: 8, borderRadius: '50%', backgroundColor: 'var(--accent-taro)' }} />
-                      JSON ({formatStats.json}%)
-                    </span>
-                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}>
-                      <span style={{ width: 8, height: 8, borderRadius: '50%', backgroundColor: 'var(--accent-sky)' }} />
-                      TXT ({formatStats.txt}%)
-                    </span>
-                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}>
-                      <span style={{ width: 8, height: 8, borderRadius: '50%', backgroundColor: 'var(--accent-peach)' }} />
-                      CSV ({formatStats.csv}%)
-                    </span>
-                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}>
-                      <span style={{ width: 8, height: 8, borderRadius: '50%', backgroundColor: 'var(--accent-strawberry)' }} />
-                      M3U8 ({formatStats.m3u8}%)
-                    </span>
-                    <span>Markdown ({formatStats.markdown}%)</span>
+                    {formatShares.map((item) => (
+                      <span key={item.id} style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}>
+                        <span style={{ width: 8, height: 8, borderRadius: '50%', backgroundColor: item.color }} />
+                        {item.label} ({item.pct}%)
+                      </span>
+                    ))}
                   </div>
                 </div>
               </div>

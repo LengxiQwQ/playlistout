@@ -130,7 +130,8 @@ PlaylistOut "https://qishui.douyin.com/s/xxx" --channel douyin
   -p, --platform        指定平台 (netease, qqmusic, kugou, kuwo, qishui, migu, spotify, applemusic, ytmusic 等)
   -i, --id              通过选项传入歌单链接、短链或 ID
   -f, --format          导出格式，多个用逗号隔开: xlsx, csv, json, txt, m3u8, md 或 all (默认: all)
-  -o, --output-dir      导出目录 (默认: output)
+  -o, --output-dir      导出目录 (默认: 下载/PlaylistOut)
+  -r, --reverse         倒序导出曲目（默认保持原平台顺序）
   -u, --user            指定目标为用户（用于纯数字 QQ号/UID 批量导出；与单歌单链接互斥）
   -s, --select          批量模式下选择歌单序号，如 all (全部)、user (仅自建) 或 1,3,5、1-3
   --no-open             导出完成后不自动打开文件夹

@@ -107,13 +107,19 @@ https://playlistout.lengxiqwq.com/plugins/musicfree/把你的歌单带走-Playli
 
 - **使用指南**：[MusicFree 插件安装与使用说明](plugins/musicfree/README.md) · [MusicFree 官网](https://musicfree.catcat.work/)
 
-### [BBPlayer](https://bbplayer.roitium.com)（⏳ 即将上线 · 原生功能内置）
+### [洛雪音乐 (LX Music)](https://lxmusic.toside.cn/)（✅ 已支持 · 专属歌单格式导出）
 
-BBPlayer 已完成 Playlist Out 歌单导入适配，将在下一正式版本中原生内置，届时无需安装任何插件，直接粘贴链接即可导入。
+网页端支持直接导出 **洛雪音乐** 专属歌单文件（适用于已支持的国内音乐平台）：
 
-- [BBPlayer 官网](https://bbplayer.roitium.com) · [GitHub 仓库](https://github.com/bbplayer-app/BBPlayer)
+- **导入方式**：在洛雪客户端前往「我的列表」→ 右键列表或空白处 → 选择「导入列表」，选取导出的文件即可导入歌单。
 
-- **更多开源播放器支持**：网页端已内置 **LX Music（洛雪音乐）** 与 **Listen 1** 歌单文件导出（适用于已支持的国内音乐平台），以及 **Soundiiz** 跨平台迁移快捷入口。
+### [Listen 1](https://listen1.github.io/listen1/)（✅ 已支持 · 专属备份格式导出）
+
+网页端支持直接导出 **Listen 1** 专属备份 JSON（适用于已支持的国内音乐平台）：
+
+- **导入方式**：在 Listen 1 客户端前往「设置」→「备份与恢复」→ 点击「从本地文件恢复」，选取导出的 JSON 文件即可导入歌单。
+
+> 💡 **其他播放器与迁移**：[BBPlayer](https://bbplayer.roitium.com)（[GitHub](https://github.com/bbplayer-app/BBPlayer)）已完成歌单导入适配，待其新版本发布后即可原生导入；网页端同时也提供 **Soundiiz** 跨平台迁移快捷入口。
 
 ---
 
