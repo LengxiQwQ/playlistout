@@ -189,9 +189,9 @@ describe('batchExport utilities', () => {
   describe('fetchMultiplePlaylists', () => {
     it('passes batchTicket to parsePlaylist and collects successful playlists', async () => {
       const { fetchMultiplePlaylists } = await import('./batchExport');
-      const client = await import('../api/client');
+      const playlistApi = await import('../api/playlist');
 
-      const parseSpy = vi.spyOn(client, 'parsePlaylist').mockResolvedValue({
+      const parseSpy = vi.spyOn(playlistApi, 'parsePlaylist').mockResolvedValue({
         success: true,
         data: {
           platform: 'qqmusic',
@@ -224,9 +224,9 @@ describe('batchExport utilities', () => {
 
     it('collects detailed failures with error code and message on failure', async () => {
       const { fetchMultiplePlaylists } = await import('./batchExport');
-      const client = await import('../api/client');
+      const playlistApi = await import('../api/playlist');
 
-      vi.spyOn(client, 'parsePlaylist').mockResolvedValueOnce({
+      vi.spyOn(playlistApi, 'parsePlaylist').mockResolvedValueOnce({
         success: false,
         error: {
           code: 'NETWORK_ERROR',
@@ -253,9 +253,9 @@ describe('batchExport utilities', () => {
 
     it('records empty playlist with EMPTY_PLAYLIST code', async () => {
       const { fetchMultiplePlaylists } = await import('./batchExport');
-      const client = await import('../api/client');
+      const playlistApi = await import('../api/playlist');
 
-      vi.spyOn(client, 'parsePlaylist').mockResolvedValueOnce({
+      vi.spyOn(playlistApi, 'parsePlaylist').mockResolvedValueOnce({
         success: true,
         data: {
           platform: 'netease',

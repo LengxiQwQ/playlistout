@@ -90,11 +90,17 @@ def _parse_duration_ms(duration_str: str) -> Optional[int]:
     return None
 
 
+def _first(items: Any) -> Dict[str, Any]:
+    if isinstance(items, list) and items and isinstance(items[0], dict):
+        return items[0]
+    return {}
+
+
 @register_platform
 class YouTubeMusicAdapter(BasePlatformAdapter):
     platform_id = "ytmusic"
     display_name = "YouTube Music"
-    description = "免登公开歌单（支持 YouTube 专属视频与频道扩展）"
+    description = "歌单链接 / 歌单 ID"
     aliases = ["ytmusic", "ytm", "youtube", "yt"]
     supports_playlist = True
     supports_user_playlists = False
@@ -110,276 +116,301 @@ class YouTubeMusicAdapter(BasePlatformAdapter):
             raise ValueError("请提供有效的 YouTube Music 或 YouTube 歌单链接或 ID")
 
         net = _Requests(INNERTUBE_HOSTS)
-        browse_id = pid if pid.startswith("VL") else f"VL{pid}"
+        try:
+            browse_id = pid if pid.startswith("VL") else f"VL{pid}"
 
-        first_url = f"https://music.youtube.com/youtubei/v1/browse?key={INNERTUBE_API_KEY}"
-        payload = {
-            "context": DEFAULT_CONTEXT,
-            "browseId": browse_id,
-        }
+            first_url = f"https://music.youtube.com/youtubei/v1/browse?key={INNERTUBE_API_KEY}"
+            payload = {
+                "context": DEFAULT_CONTEXT,
+                "browseId": browse_id,
+            }
 
-        resp_text = net.post(first_url, json_data=payload, headers=DEFAULT_HEADERS)
-        data = json.loads(resp_text)
+            resp_text = net.post(first_url, json_data=payload, headers=DEFAULT_HEADERS)
+            data = json.loads(resp_text)
 
-        # 检查是否有错误提示
-        alerts = data.get("alerts", [])
-        if alerts and alerts[0].get("alertRenderer", {}).get("type") == "ERROR":
-            err_runs = alerts[0].get("alertRenderer", {}).get("text", {}).get("runs", [])
-            err_msg = "".join(r.get("text", "") for r in err_runs) or "歌单不存在或未公开"
-            raise ValueError(err_msg)
+            # 检查是否有错误提示
+            alerts = data.get("alerts") or []
+            first_alert = _first(alerts).get("alertRenderer") or {}
+            if first_alert.get("type") == "ERROR":
+                err_runs = first_alert.get("text", {}).get("runs") or []
+                err_msg = "".join(r.get("text", "") for r in err_runs if isinstance(r, dict)) or "歌单不存在或未公开"
+                raise ValueError(err_msg)
 
-        header = (
-            data.get("contents", {}).get("twoColumnBrowseResultsRenderer", {}).get("tabs", [{}])[0].get("tabRenderer", {}).get("content", {}).get("sectionListRenderer", {}).get("contents", [{}])[0].get("musicResponsiveHeaderRenderer")
-            or data.get("header", {}).get("musicDetailHeaderRenderer")
-            or data.get("header", {}).get("musicResponsiveHeaderRenderer")
-            or data.get("header", {}).get("musicEditablePlaylistDetailHeaderRenderer", {}).get("header", {}).get("musicDetailHeaderRenderer")
-            or {}
-        )
+            two_col = data.get("contents", {}).get("twoColumnBrowseResultsRenderer") or {}
+            single_col = data.get("contents", {}).get("singleColumnBrowseResultsRenderer") or {}
+            first_two_col_tab = _first(two_col.get("tabs")).get("tabRenderer", {}).get("content", {}).get("sectionListRenderer", {}).get("contents") or []
+            first_single_col_tab = _first(single_col.get("tabs")).get("tabRenderer", {}).get("content", {}).get("sectionListRenderer", {}).get("contents") or []
 
-        title_runs = header.get("title", {}).get("runs", [])
-        name = (
-            title_runs[0].get("text", "")
-            if title_runs
-            else header.get("title", {}).get("simpleText")
-            or data.get("microformat", {}).get("microformatDataRenderer", {}).get("title")
-            or "YouTube Music 歌单"
-        )
-
-        desc_runs = header.get("description", {}).get("runs", []) or header.get("description", {}).get("musicDescriptionShelfRenderer", {}).get("description", {}).get("runs", [])
-        description = "".join(r.get("text", "") for r in desc_runs) if desc_runs else header.get("description", {}).get("simpleText", "")
-
-        thumbnails = (
-            header.get("thumbnail", {}).get("croppedSquareThumbnailRenderer", {}).get("thumbnails")
-            or header.get("thumbnail", {}).get("musicThumbnailRenderer", {}).get("thumbnail", {}).get("thumbnails")
-            or data.get("microformat", {}).get("microformatDataRenderer", {}).get("thumbnail", {}).get("thumbnails")
-            or []
-        )
-        cover_url = thumbnails[-1].get("url", "") if thumbnails else ""
-
-        creator = ""
-        channel_id = None
-        subtitle_runs = header.get("subtitle", {}).get("runs", []) or header.get("straplineTextOne", {}).get("runs", [])
-        for r in subtitle_runs:
-            b_id = r.get("navigationEndpoint", {}).get("browseEndpoint", {}).get("browseId")
-            if b_id and isinstance(b_id, str) and b_id.startswith("UC"):
-                creator = r.get("text", "")
-                channel_id = b_id
-                break
-        if not creator and subtitle_runs:
-            candidate = subtitle_runs[0].get("text", "")
-            if candidate not in {"Playlist", "歌单"}:
-                creator = candidate
-        if not creator:
-            mf_desc = data.get("microformat", {}).get("microformatDataRenderer", {}).get("description", "")
-            parts = [s.strip() for s in mf_desc.split("•")]
-            if len(parts) > 1 and parts[1]:
-                creator = parts[1]
-
-        # 提取歌曲容器 (兼容 twoColumnBrowseResultsRenderer 与 singleColumnBrowseResultsRenderer)
-        shelf = (
-            data.get("contents", {}).get("twoColumnBrowseResultsRenderer", {}).get("secondaryContents", {}).get("sectionListRenderer", {}).get("contents", [{}])[0].get("musicPlaylistShelfRenderer")
-            or data.get("contents", {}).get("twoColumnBrowseResultsRenderer", {}).get("secondaryContents", {}).get("sectionListRenderer", {}).get("contents", [{}])[0].get("musicShelfRenderer")
-        )
-
-        if not shelf:
-            section_contents = (
-                data.get("contents", {}).get("twoColumnBrowseResultsRenderer", {}).get("tabs", [{}])[0].get("tabRenderer", {}).get("content", {}).get("sectionListRenderer", {}).get("contents", [])
-                or data.get("contents", {}).get("singleColumnBrowseResultsRenderer", {}).get("tabs", [{}])[0].get("tabRenderer", {}).get("content", {}).get("sectionListRenderer", {}).get("contents", [])
-                or data.get("contents", {}).get("sectionListRenderer", {}).get("contents", [])
+            header = (
+                _first(first_two_col_tab).get("musicResponsiveHeaderRenderer")
+                or data.get("header", {}).get("musicDetailHeaderRenderer")
+                or data.get("header", {}).get("musicResponsiveHeaderRenderer")
+                or data.get("header", {}).get("musicEditablePlaylistDetailHeaderRenderer", {}).get("header", {}).get("musicDetailHeaderRenderer")
+                or {}
             )
-            for sec in section_contents:
-                if "musicPlaylistShelfRenderer" in sec or "musicShelfRenderer" in sec:
-                    shelf = sec.get("musicPlaylistShelfRenderer") or sec.get("musicShelfRenderer")
+
+            title_runs = header.get("title", {}).get("runs") or []
+            name = (
+                _first(title_runs).get("text", "")
+                if title_runs
+                else header.get("title", {}).get("simpleText")
+                or data.get("microformat", {}).get("microformatDataRenderer", {}).get("title")
+                or "YouTube Music 歌单"
+            )
+
+            desc_runs = header.get("description", {}).get("runs") or header.get("description", {}).get("musicDescriptionShelfRenderer", {}).get("description", {}).get("runs") or []
+            description = "".join(r.get("text", "") for r in desc_runs if isinstance(r, dict)) if desc_runs else header.get("description", {}).get("simpleText", "")
+
+            thumbnails = (
+                header.get("thumbnail", {}).get("croppedSquareThumbnailRenderer", {}).get("thumbnails")
+                or header.get("thumbnail", {}).get("musicThumbnailRenderer", {}).get("thumbnail", {}).get("thumbnails")
+                or data.get("microformat", {}).get("microformatDataRenderer", {}).get("thumbnail", {}).get("thumbnails")
+                or []
+            )
+            cover_url = thumbnails[-1].get("url", "") if thumbnails else ""
+
+            creator = ""
+            channel_id = None
+            subtitle_runs = header.get("subtitle", {}).get("runs") or header.get("straplineTextOne", {}).get("runs") or []
+            for r in subtitle_runs:
+                b_id = r.get("navigationEndpoint", {}).get("browseEndpoint", {}).get("browseId")
+                if b_id and isinstance(b_id, str) and b_id.startswith("UC"):
+                    creator = r.get("text", "")
+                    channel_id = b_id
                     break
+            if not creator and subtitle_runs:
+                candidate = (_first(subtitle_runs).get("text") or "").strip()
+                if candidate and candidate not in {"Playlist", "歌单", "播放列表", "播放清單"}:
+                    creator = candidate
+            if not creator:
+                mf_desc = data.get("microformat", {}).get("microformatDataRenderer", {}).get("description", "")
+                parts = [s.strip() for s in mf_desc.split("•")]
+                if len(parts) > 1 and parts[1] and parts[1] not in {"Playlist", "歌单", "播放列表", "播放清單"}:
+                    creator = parts[1]
 
-        raw_items = []
-        ctoken = None
-        if shelf and "contents" in shelf and isinstance(shelf["contents"], list):
-            for it in shelf["contents"]:
-                if "musicResponsiveListItemRenderer" in it:
-                    raw_items.append(it)
-                elif "continuationItemRenderer" in it:
-                    ctoken = it.get("continuationItemRenderer", {}).get("continuationEndpoint", {}).get("continuationCommand", {}).get("token")
+            # 尝试从 secondSubtitle 提取总曲目数（与 Worker normalize.ts 对齐）
+            reported_total = 0
+            for r in header.get("secondSubtitle", {}).get("runs") or []:
+                count_match = re.search(r'(\d[\d,]*)\s*(?:首|songs?|tracks?)', (r.get("text") or ""), re.I)
+                if count_match:
+                    try:
+                        parsed_total = int(count_match.group(1).replace(",", ""))
+                        if parsed_total > 0:
+                            reported_total = max(reported_total, parsed_total)
+                    except ValueError:
+                        pass
 
-        if not ctoken and shelf:
-            continuations = shelf.get("continuations", [])
-            ctoken = continuations[0].get("nextContinuationData", {}).get("continuation") if continuations else None
+            # 提取歌曲容器 (兼容 twoColumnBrowseResultsRenderer 与 singleColumnBrowseResultsRenderer)
+            sec_contents = two_col.get("secondaryContents", {}).get("sectionListRenderer", {}).get("contents") or []
+            shelf = (
+                _first(sec_contents).get("musicPlaylistShelfRenderer")
+                or _first(sec_contents).get("musicShelfRenderer")
+            )
 
-        # Continuation 翻页处理
-        while ctoken and len(raw_items) < 3000:
-            next_url = f"https://music.youtube.com/youtubei/v1/browse?key={INNERTUBE_API_KEY}&continuation={ctoken}"
-            next_payload = {"context": DEFAULT_CONTEXT}
-            next_resp = net.post(next_url, json_data=next_payload, headers=DEFAULT_HEADERS)
-            next_data = json.loads(next_resp)
-
-            new_items = []
-            next_ctoken = None
-
-            for action in next_data.get("onResponseReceivedActions", []):
-                for it in action.get("appendContinuationItemsAction", {}).get("continuationItems", []):
-                    if "musicResponsiveListItemRenderer" in it:
-                        new_items.append(it)
-                    elif "continuationItemRenderer" in it:
-                        next_ctoken = it.get("continuationItemRenderer", {}).get("continuationEndpoint", {}).get("continuationCommand", {}).get("token")
-
-            if not new_items:
-                cont_shelf = (
-                    next_data.get("continuationContents", {}).get("musicPlaylistShelfContinuation")
-                    or next_data.get("continuationContents", {}).get("musicShelfContinuation")
+            if not shelf:
+                section_contents = (
+                    first_two_col_tab
+                    or first_single_col_tab
+                    or data.get("contents", {}).get("sectionListRenderer", {}).get("contents")
+                    or []
                 )
-                if cont_shelf and "contents" in cont_shelf and isinstance(cont_shelf["contents"], list):
-                    for it in cont_shelf["contents"]:
+                for sec in section_contents:
+                    if isinstance(sec, dict) and ("musicPlaylistShelfRenderer" in sec or "musicShelfRenderer" in sec):
+                        shelf = sec.get("musicPlaylistShelfRenderer") or sec.get("musicShelfRenderer")
+                        break
+
+            raw_items = []
+            ctoken = None
+            if shelf and isinstance(shelf.get("contents"), list):
+                for it in shelf["contents"]:
+                    if "musicResponsiveListItemRenderer" in it:
+                        raw_items.append(it)
+                    elif "continuationItemRenderer" in it:
+                        ctoken = it.get("continuationItemRenderer", {}).get("continuationEndpoint", {}).get("continuationCommand", {}).get("token")
+
+            if not ctoken and shelf:
+                continuations = shelf.get("continuations") or []
+                ctoken = _first(continuations).get("nextContinuationData", {}).get("continuation")
+
+            # Continuation 翻页处理
+            while ctoken and len(raw_items) < 3000:
+                next_url = f"https://music.youtube.com/youtubei/v1/browse?key={INNERTUBE_API_KEY}&continuation={ctoken}"
+                next_payload = {"context": DEFAULT_CONTEXT}
+                next_resp = net.post(next_url, json_data=next_payload, headers=DEFAULT_HEADERS)
+                next_data = json.loads(next_resp)
+
+                new_items = []
+                next_ctoken = None
+
+                for action in next_data.get("onResponseReceivedActions") or []:
+                    for it in action.get("appendContinuationItemsAction", {}).get("continuationItems") or []:
                         if "musicResponsiveListItemRenderer" in it:
                             new_items.append(it)
                         elif "continuationItemRenderer" in it:
                             next_ctoken = it.get("continuationItemRenderer", {}).get("continuationEndpoint", {}).get("continuationCommand", {}).get("token")
-                    if not next_ctoken:
-                        next_conts = cont_shelf.get("continuations", [])
-                        next_ctoken = next_conts[0].get("nextContinuationData", {}).get("continuation") if next_conts else None
 
-            if not new_items:
-                break
+                if not new_items:
+                    cont_shelf = (
+                        next_data.get("continuationContents", {}).get("musicPlaylistShelfContinuation")
+                        or next_data.get("continuationContents", {}).get("musicShelfContinuation")
+                    )
+                    if cont_shelf and isinstance(cont_shelf.get("contents"), list):
+                        for it in cont_shelf["contents"]:
+                            if "musicResponsiveListItemRenderer" in it:
+                                new_items.append(it)
+                            elif "continuationItemRenderer" in it:
+                                next_ctoken = it.get("continuationItemRenderer", {}).get("continuationEndpoint", {}).get("continuationCommand", {}).get("token")
+                        if not next_ctoken:
+                            next_conts = cont_shelf.get("continuations") or []
+                            next_ctoken = _first(next_conts).get("nextContinuationData", {}).get("continuation")
 
-            raw_items.extend(new_items)
-            ctoken = next_ctoken
+                if not new_items:
+                    break
 
-        # 归一化 Track 列表
-        tracks: List[NormalizedTrack] = []
-        for item in raw_items:
-            renderer = item.get("musicResponsiveListItemRenderer")
-            if not renderer:
-                continue
+                raw_items.extend(new_items)
+                ctoken = next_ctoken
 
-            flex_cols = renderer.get("flexColumns", [])
-            if not flex_cols:
-                continue
-
-            col0_runs = flex_cols[0].get("musicResponsiveListItemFlexColumnRenderer", {}).get("text", {}).get("runs", [])
-            track_title = col0_runs[0].get("text", "") if col0_runs else ""
-            if not track_title:
-                continue
-
-            video_id = (
-                col0_runs[0].get("navigationEndpoint", {}).get("watchEndpoint", {}).get("videoId")
-                or renderer.get("playlistItemData", {}).get("videoId")
-                or renderer.get("navigationEndpoint", {}).get("watchEndpoint", {}).get("videoId")
-                or ""
-            )
-
-            col1_runs = flex_cols[1].get("musicResponsiveListItemFlexColumnRenderer", {}).get("text", {}).get("runs", []) if len(flex_cols) > 1 else []
-            artists: List[str] = []
-            artist_channel_id = None
-            album_name = ""
-            duration_ms = None
-
-            for r in col1_runs:
-                txt = (r.get("text") or "").strip()
-                if not txt or txt in {"•", ","}:
+            # 归一化 Track 列表
+            tracks: List[NormalizedTrack] = []
+            for item in raw_items:
+                renderer = item.get("musicResponsiveListItemRenderer")
+                if not renderer:
                     continue
-                b_id = r.get("navigationEndpoint", {}).get("browseEndpoint", {}).get("browseId")
-                if b_id and isinstance(b_id, str):
-                    if b_id.startswith("UC"):
-                        artists.append(txt)
-                        if not artist_channel_id:
-                            artist_channel_id = b_id
-                    elif b_id.startswith("MPRE") or b_id.startswith("OLAK"):
-                        album_name = txt
-                elif re.match(r'^\d+:\d+(?::\d+)?$', txt):
-                    duration_ms = _parse_duration_ms(txt)
-                elif not artists:
-                    artists.append(txt)
-                elif not album_name and duration_ms is None:
-                    album_name = txt
 
-            if duration_ms is None and len(flex_cols) > 2:
-                col2_runs = flex_cols[2].get("musicResponsiveListItemFlexColumnRenderer", {}).get("text", {}).get("runs", [])
-                for r in col2_runs:
+                flex_cols = renderer.get("flexColumns") or []
+                if not flex_cols:
+                    continue
+
+                col0_runs = _first(flex_cols).get("musicResponsiveListItemFlexColumnRenderer", {}).get("text", {}).get("runs") or []
+                track_title = _first(col0_runs).get("text", "")
+                if not track_title:
+                    continue
+
+                video_id = (
+                    _first(col0_runs).get("navigationEndpoint", {}).get("watchEndpoint", {}).get("videoId")
+                    or renderer.get("playlistItemData", {}).get("videoId")
+                    or renderer.get("navigationEndpoint", {}).get("watchEndpoint", {}).get("videoId")
+                    or ""
+                )
+
+                col1_runs = flex_cols[1].get("musicResponsiveListItemFlexColumnRenderer", {}).get("text", {}).get("runs") or [] if len(flex_cols) > 1 else []
+                artists: List[str] = []
+                artist_channel_id = None
+                album_name = ""
+                duration_ms = None
+
+                for r in col1_runs:
                     txt = (r.get("text") or "").strip()
-                    if re.match(r'^\d+:\d+(?::\d+)?$', txt):
+                    if not txt or txt in {"•", ","}:
+                        continue
+                    b_id = r.get("navigationEndpoint", {}).get("browseEndpoint", {}).get("browseId")
+                    if b_id and isinstance(b_id, str):
+                        if b_id.startswith("UC"):
+                            artists.append(txt)
+                            if not artist_channel_id:
+                                artist_channel_id = b_id
+                        elif b_id.startswith("MPRE") or b_id.startswith("OLAK"):
+                            album_name = txt
+                    elif re.match(r'^\d+:\d+(?::\d+)?$', txt):
                         duration_ms = _parse_duration_ms(txt)
-                        break
+                    elif not artists:
+                        artists.append(txt)
+                    elif not album_name and duration_ms is None:
+                        album_name = txt
 
-            # 兼容 fixedColumns 时长 (桌面端常用)
-            if duration_ms is None and renderer.get("fixedColumns"):
-                for fixed_col in renderer.get("fixedColumns", []):
-                    f_runs = fixed_col.get("musicResponsiveListItemFixedColumnRenderer", {}).get("text", {}).get("runs", [])
-                    for r in f_runs:
+                if duration_ms is None and len(flex_cols) > 2:
+                    col2_runs = flex_cols[2].get("musicResponsiveListItemFlexColumnRenderer", {}).get("text", {}).get("runs") or []
+                    for r in col2_runs:
                         txt = (r.get("text") or "").strip()
                         if re.match(r'^\d+:\d+(?::\d+)?$', txt):
                             duration_ms = _parse_duration_ms(txt)
                             break
-                    if duration_ms is not None:
+
+                # 兼容 fixedColumns 时长 (桌面端常用)
+                if duration_ms is None and renderer.get("fixedColumns"):
+                    for fixed_col in renderer.get("fixedColumns") or []:
+                        f_runs = fixed_col.get("musicResponsiveListItemFixedColumnRenderer", {}).get("text", {}).get("runs") or []
+                        for r in f_runs:
+                            txt = (r.get("text") or "").strip()
+                            if re.match(r'^\d+:\d+(?::\d+)?$', txt):
+                                duration_ms = _parse_duration_ms(txt)
+                                break
+                        if duration_ms is not None:
+                            break
+
+                # 封面
+                thumb_list = renderer.get("thumbnail", {}).get("musicThumbnailRenderer", {}).get("thumbnail", {}).get("thumbnails") or []
+                t_cover = thumb_list[-1].get("url", "") if thumb_list else (f"https://i.ytimg.com/vi/{video_id}/hqdefault.jpg" if video_id else "")
+
+                # 脏标 Explicit
+                is_explicit = False
+                for badge in renderer.get("badges") or []:
+                    b_renderer = badge.get("musicInlineBadgeRenderer", {})
+                    if b_renderer.get("icon", {}).get("iconType") == "MUSIC_EXPLICIT_BADGE" or "explicit" in (b_renderer.get("accessibilityData", {}).get("accessibilityData", {}).get("label") or "").lower():
+                        is_explicit = True
                         break
 
-            # 封面
-            thumb_list = renderer.get("thumbnail", {}).get("musicThumbnailRenderer", {}).get("thumbnail", {}).get("thumbnails", [])
-            t_cover = thumb_list[-1].get("url", "") if thumb_list else (f"https://i.ytimg.com/vi/{video_id}/hqdefault.jpg" if video_id else "")
+                is_disabled = bool(renderer.get("disabled"))
+                is_available = not is_disabled
+                status = "playable" if is_available else "unplayable"
+                status_text = "正常" if is_available else "下架/不可播"
 
-            # 脏标 Explicit
-            is_explicit = False
-            for badge in renderer.get("badges", []):
-                b_renderer = badge.get("musicInlineBadgeRenderer", {})
-                if b_renderer.get("icon", {}).get("iconType") == "MUSIC_EXPLICIT_BADGE" or "explicit" in (b_renderer.get("accessibilityData", {}).get("accessibilityData", {}).get("label") or "").lower():
-                    is_explicit = True
-                    break
+                video_type = (
+                    _first(col0_runs).get("navigationEndpoint", {}).get("watchEndpoint", {}).get("watchEndpointMusicSupportedConfigs", {}).get("watchEndpointMusicConfig", {}).get("musicVideoType")
+                    or renderer.get("navigationEndpoint", {}).get("watchEndpoint", {}).get("watchEndpointMusicSupportedConfigs", {}).get("watchEndpointMusicConfig", {}).get("musicVideoType")
+                )
 
-            is_disabled = bool(renderer.get("disabled"))
-            status = "unplayable" if is_disabled else "unknown"
-            status_text = "下架/不可播" if is_disabled else "未知"
+                youtube_track_meta = {
+                    "videoId": video_id,
+                    "videoUrl": f"https://www.youtube.com/watch?v={video_id}" if video_id else "",
+                    "musicUrl": f"https://music.youtube.com/watch?v={video_id}" if video_id else "",
+                    "videoType": video_type,
+                    "isExplicit": is_explicit if is_explicit else None,
+                    "channelId": artist_channel_id,
+                    "channelUrl": f"https://www.youtube.com/channel/{artist_channel_id}" if artist_channel_id else None,
+                    "setVideoId": renderer.get("playlistItemData", {}).get("videoId"),
+                }
+                # 清理 None 键
+                youtube_track_meta = {k: v for k, v in youtube_track_meta.items() if v is not None}
 
-            video_type = (
-                (col0_runs[0].get("navigationEndpoint", {}).get("watchEndpoint", {}).get("watchEndpointMusicSupportedConfigs", {}).get("watchEndpointMusicConfig", {}).get("musicVideoType") if col0_runs else None)
-                or renderer.get("navigationEndpoint", {}).get("watchEndpoint", {}).get("watchEndpointMusicSupportedConfigs", {}).get("watchEndpointMusicConfig", {}).get("musicVideoType")
-            )
+                track = NormalizedTrack(
+                    index=len(tracks) + 1,
+                    title=track_title,
+                    artist=", ".join(artists) if artists else "未知歌手",
+                    album=album_name,
+                    id=video_id,
+                    duration_ms=duration_ms,
+                    cover_url=t_cover,
+                    source_url=f"https://music.youtube.com/watch?v={video_id}" if video_id else None,
+                    is_available=is_available,
+                    is_vip=None,
+                    status=status,
+                    status_text=status_text,
+                    raw_extra={"youtube": youtube_track_meta},
+                )
+                tracks.append(track)
 
-            youtube_track_meta = {
-                "videoId": video_id,
-                "videoUrl": f"https://www.youtube.com/watch?v={video_id}" if video_id else "",
-                "musicUrl": f"https://music.youtube.com/watch?v={video_id}" if video_id else "",
-                "videoType": video_type,
-                "isExplicit": is_explicit if is_explicit else None,
-                "channelId": artist_channel_id,
-                "channelUrl": f"https://www.youtube.com/channel/{artist_channel_id}" if artist_channel_id else None,
-                "setVideoId": renderer.get("playlistItemData", {}).get("videoId"),
+            _reverse_tracks(tracks)
+
+            youtube_playlist_meta = {
+                "playlistId": pid,
+                "channelId": channel_id,
+                "channelUrl": f"https://www.youtube.com/channel/{channel_id}" if channel_id else None,
+                "privacy": "PUBLIC",
             }
-            # 清理 None 键
-            youtube_track_meta = {k: v for k, v in youtube_track_meta.items() if v is not None}
+            youtube_playlist_meta = {k: v for k, v in youtube_playlist_meta.items() if v is not None}
 
-            track = NormalizedTrack(
-                index=len(tracks) + 1,
-                title=track_title,
-                artist=", ".join(artists) if artists else "未知歌手",
-                album=album_name,
-                id=video_id,
-                duration_ms=duration_ms,
-                cover_url=t_cover,
-                source_url=f"https://music.youtube.com/watch?v={video_id}" if video_id else None,
-                is_available=not is_disabled,
-                status=status,
-                status_text=status_text,
-                raw_extra={"youtube": youtube_track_meta},
+            return NormalizedPlaylist(
+                platform="ytmusic",
+                id=pid,
+                name=name,
+                creator=creator,
+                description=description,
+                cover_url=cover_url,
+                source_url=f"https://music.youtube.com/playlist?list={pid}",
+                track_count=max(len(tracks), reported_total),
+                tracks=tracks,
+                raw_extra={"youtube": youtube_playlist_meta},
             )
-            tracks.append(track)
-
-        _reverse_tracks(tracks)
-
-        youtube_playlist_meta = {
-            "playlistId": pid,
-            "channelId": channel_id,
-            "channelUrl": f"https://www.youtube.com/channel/{channel_id}" if channel_id else None,
-            "privacy": "PUBLIC",
-        }
-        youtube_playlist_meta = {k: v for k, v in youtube_playlist_meta.items() if v is not None}
-
-        return NormalizedPlaylist(
-            platform="ytmusic",
-            id=pid,
-            name=name,
-            creator=creator,
-            description=description,
-            cover_url=cover_url,
-            source_url=f"https://music.youtube.com/playlist?list={pid}",
-            track_count=len(tracks),
-            tracks=tracks,
-            raw_extra={"youtube": youtube_playlist_meta},
-        )
+        finally:
+            net.session.close()

@@ -64,8 +64,9 @@ describe('App Frontend Parse Flow (Phase 3)', () => {
     fireEvent.change(input, { target: { value: 'https://tidal.com/browse/playlist/example' } });
     fireEvent.click(submitBtn);
 
-    expect(await screen.findByTestId('status-alert-error')).toBeInTheDocument();
-    expect(screen.getByText(/QQ 音乐.*YouTube Music/)).toBeInTheDocument();
+    const alert = await screen.findByTestId('status-alert-error');
+    expect(alert).toBeInTheDocument();
+    expect(alert).toHaveTextContent(/QQ 音乐.*YouTube Music/);
     expect(parse).not.toHaveBeenCalled();
   });
 
@@ -83,7 +84,7 @@ describe('App Frontend Parse Flow (Phase 3)', () => {
     fireEvent.click(submitBtn);
 
     // Verify summary card appears (allow extra time for first lazy ResultPaper chunk load under parallel test load)
-    expect(await screen.findByTestId('playlist-summary', {}, { timeout: 5000 })).toBeInTheDocument();
+    expect(await screen.findByTestId('playlist-summary', {}, { timeout: 10000 })).toBeInTheDocument();
     expect(screen.getByText('测试精选歌单')).toBeInTheDocument();
     expect(screen.getByText('创建者：')).toBeInTheDocument();
     expect(screen.getByText('歌单达人')).toBeInTheDocument();

@@ -15,7 +15,9 @@ from cli.platforms.applemusic import AppleMusicAdapter
 
 @pytest.mark.parametrize('platform,url', [
     ('spotify', 'https://open.spotify.com/playlist/1234567890123456789012'),
+    ('spotify', 'open.spotify.com/playlist/1234567890123456789012'),
     ('applemusic', 'https://music.apple.com/cn/playlist/pl.u-example'),
+    ('applemusic', 'music.apple.com/cn/playlist/pl.u-example'),
 ])
 def test_detection_and_all_exports_keep_unknown_and_duplicates(tmp_path, monkeypatch, platform, url):
     monkeypatch.setenv('PLAYLISTOUT_NO_TELEMETRY', '1')

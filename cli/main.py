@@ -2,8 +2,9 @@
 """
 Playlist Out CLI
 ================
-Main entry point for exporting playlists from QQ Music, NetEase Cloud Music,
-Kugou Music, Kuwo Music, Qishui (Douyin) Music, and Migu Music.
+Main entry point for exporting public playlists from QQ Music, NetEase Cloud Music,
+Kugou Music, Kuwo Music, Qishui (Douyin) Music, Migu Music, Spotify, Apple Music,
+and YouTube Music.
 """
 
 import os
@@ -143,6 +144,12 @@ def get_platform_prompt_hint(adapter) -> str:
         return f"{colored_badge} 粘贴歌单链接/分享短链，或输入歌单 ID（输入 0 返回）："
     elif pid == "qishui":
         return f"{colored_badge} 粘贴歌单链接、抖音分享文案，或输入歌单 ID（输入 0 返回）："
+    elif pid == "spotify":
+        return f"{colored_badge} 粘贴歌单链接或分享短链（输入 0 返回）："
+    elif pid == "applemusic":
+        return f"{colored_badge} 粘贴歌单链接（输入 0 返回）："
+    elif pid == "ytmusic":
+        return f"{colored_badge} 粘贴歌单链接或歌单 ID（输入 0 返回）："
     return f"{colored_badge} 粘贴歌单链接或输入歌单 ID（输入 0 返回）："
 
 
@@ -170,17 +177,20 @@ def main():
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=f"""
 支持平台：
-  - 网易云音乐 (163 / netease)
-  - QQ 音乐   (qq / qqmusic)
-  - 酷狗音乐   (kugou / kg)
-  - 酷我音乐   (kuwo / kw)
-  - 汽水音乐   (qishui / qs / douyin)
-  - 咪咕音乐   (migu / mg)
+  - 网易云音乐    (163 / netease)
+  - QQ 音乐      (qq / qqmusic)
+  - 酷狗音乐      (kugou / kg)
+  - 酷我音乐      (kuwo / kw)
+  - 汽水音乐      (qishui / qs / douyin)
+  - 咪咕音乐      (migu / mg)
+  - Spotify      (spotify)
+  - Apple Music  (applemusic / apple)
+  - YouTube Music (ytmusic / ytm / youtube)
 
 使用模式示例：
   1. 智能自动识别模式：
      {inv_cmd} "https://music.163.com/playlist?id=2756674066"
-     {inv_cmd} "https://y.qq.com/n/ryqq/playlist/9044196528"
+     {inv_cmd} "https://open.spotify.com/playlist/37i9dQZEVXbMDoHDwVN2tF"
   2. 显式指定平台模式 (适用于纯数字 ID)：
      {inv_cmd} "2756674066" -p netease
      {inv_cmd} "9044196528" -p qq -f xlsx,csv
@@ -196,9 +206,9 @@ def main():
     parser.add_argument("--debug", action="store_true", help="显示详细错误堆栈信息 (调试模式)")
     parser.add_argument("input", nargs="?", help="歌单链接、短链、分享文案或纯数字 ID")
     parser.add_argument("-i", "--id", dest="opt_id", help="歌单链接、短链或 ID")
-    parser.add_argument("-p", "--platform", help="显式指定目标平台 (netease, qqmusic, kugou, kuwo, qishui, migu 等)")
+    parser.add_argument("-p", "--platform", help="显式指定目标平台 (netease, qqmusic, kugou, kuwo, qishui, migu, spotify, applemusic, ytmusic)")
     parser.add_argument("-o", "--output-dir", default="output", help="导出目录 (默认: output)")
-    parser.add_argument("-f", "--format", default="all", help="导出格式: 1~5 或 all, xlsx, csv, json, txt, m3u8 (默认: all)")
+    parser.add_argument("-f", "--format", default="all", help="导出格式: 1~6 或 all, xlsx, csv, json, txt, m3u8, md (默认: all)")
     parser.add_argument("--no-open", action="store_true", help="导出完成后不自动打开文件夹")
 
     # 平台专属参数透传
@@ -481,13 +491,19 @@ def main():
         print(f"✅ 已识别：{adapter.display_name}")
         print("🚀 正在获取歌单...")
         t_pl_start = time.time()
-        playlist = adapter.fetch_playlist(
-            target_text,
-            channel=args.channel or "qishui",
-            token=args.token,
-            userid=args.userid,
-            allow_interactive=False,
-        )
+        try:
+            playlist = adapter.fetch_playlist(
+                target_text,
+                channel=args.channel or "qishui",
+                token=args.token,
+                userid=args.userid,
+                allow_interactive=False,
+            )
+        except ValueError as ve:
+            pl_latency = int((time.time() - t_pl_start) * 1000)
+            report_resolve(adapter.platform_id, "failure", latency_ms=pl_latency, failure_code="upstream_error")
+            print(f"❌ 获取歌单失败：{ve}", file=sys.stderr)
+            sys.exit(1)
         pl_latency = int((time.time() - t_pl_start) * 1000)
         if not playlist or not playlist.tracks:
             # 严格模式：headless 模式下若传入了明确的 login/logout 指令则处理，否则绝不调起任何交互输入
@@ -504,7 +520,7 @@ def main():
                     return
 
             report_resolve(adapter.platform_id, "failure", latency_ms=pl_latency, failure_code="upstream_error")
-            print("❌ 获取歌单失败。请检查链接是否有效、歌单是否公开；若确认无误，通常因平台访问过于频繁引起（并非无法解析），请等待几秒后重试。", file=sys.stderr)
+            print("❌ 获取歌单失败。请检查链接是否有效、歌单是否公开，或稍后重试。", file=sys.stderr)
             sys.exit(1)
 
         report_resolve(adapter.platform_id, "success_playlist", track_count=len(playlist.tracks), latency_ms=pl_latency)
@@ -723,19 +739,27 @@ def main():
                 fetch_msg = "🚀 正在获取歌单..."
                 print(color_cyan(fetch_msg) if supports_color() else fetch_msg)
                 t_ipl_start = time.time()
-                playlist = target_adapter.fetch_playlist(
-                    target_query,
-                    channel=args.channel or "qishui",
-                    token=args.token,
-                    userid=args.userid,
-                    allow_interactive=True,
-                )
+                try:
+                    playlist = target_adapter.fetch_playlist(
+                        target_query,
+                        channel=args.channel or "qishui",
+                        token=args.token,
+                        userid=args.userid,
+                        allow_interactive=True,
+                    )
+                except ValueError as ve:
+                    ipl_lat = int((time.time() - t_ipl_start) * 1000)
+                    report_resolve(target_adapter.platform_id, "failure", latency_ms=ipl_lat, failure_code="upstream_error")
+                    err_msg = f"\n❌ 获取歌单失败：{ve}"
+                    print(color_red(err_msg) if supports_color() else err_msg)
+                    print("")
+                    continue
                 ipl_lat = int((time.time() - t_ipl_start) * 1000)
                 if not playlist or not playlist.tracks:
                     report_resolve(target_adapter.platform_id, "failure", latency_ms=ipl_lat, failure_code="upstream_error")
                     fail_fetch_msg = "\n❌ 获取歌单失败。"
                     print(color_red(fail_fetch_msg) if supports_color() else fail_fetch_msg)
-                    print("  💡 请检查链接是否有效、歌单是否公开；若确认无误，通常因平台访问过于频繁或临时网络波动引起（并非无法解析），建议稍等几秒后重试。")
+                    print("  💡 请检查链接是否有效、歌单是否公开，或稍后重试。")
                     print("")
                     continue
 

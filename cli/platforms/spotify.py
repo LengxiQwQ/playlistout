@@ -12,7 +12,7 @@ from ..core.models import NormalizedPlaylist
 class SpotifyAdapter(BasePlatformAdapter):
     platform_id = 'spotify'
     display_name = 'Spotify'
-    description = '公开歌单长链接（免登录）'
+    description = '歌单链接 / 分享短链'
     aliases = ['spotify']
     supports_playlist = True
     supports_user_playlists = False

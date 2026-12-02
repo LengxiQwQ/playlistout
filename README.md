@@ -17,7 +17,7 @@
 
 </div>
 
-> v3.1.0 新增 Spotify 与 Apple Music 公开歌单支持，详见 [接入与用量说明](docs/INTERNATIONAL-PLATFORMS.md)。
+> v3.1.0 新增 Spotify、Apple Music 与 YouTube Music 公开歌单支持，详见 [接入与用量说明](docs/INTERNATIONAL-PLATFORMS.md)。
 
 ---
 
@@ -70,8 +70,9 @@
 | **酷我音乐** | ✅ | — | 支持歌单链接 / 分享短链 / 歌单 ID，自动分页获取完整歌单 |
 | **汽水音乐** | ✅ | — | 支持歌单链接 / 抖音分享文案 / 歌单 ID，可使用汽水官方或抖音解析通道 |
 | **咪咕音乐** | ✅ | — | 支持歌单链接 / 分享短链 / 歌单 ID，自动获取完整歌单 |
-| **Spotify** | ✅ | — | 支持公开歌单分享链接，保留未知状态 |
+| **Spotify** | ✅ | — | 支持公开歌单链接与短链，保留未知状态 |
 | **Apple Music** | ✅ | — | 支持含地区代码的公开歌单链接，保留未知状态 |
+| **YouTube Music** | ✅ | — | 支持公开歌单链接与歌单 ID |
 
 ---
 
@@ -83,7 +84,8 @@
 | **JSON (.json)** | **推荐**：Playlist Out 标准数据格式，适合播放器、插件、脚本和第三方程序使用 |
 | **CSV (.csv)** | 通用表格格式，适合迁移工具、数据分析和其他软件导入 |
 | **TXT (.txt)** | 纯文本歌曲清单（歌名 - 歌手），适合快速查看和复制 |
-| **M3U8 (.m3u8)** | 标准 Extended M3U 播放列表，适合兼容该格式的播放器和媒体管理工具 |
+| **M3U8 (.m3u8)** | 标准 Extended M3U 本地播放列表，适合兼容该格式的播放器和媒体管理工具 |
+| **Markdown (.md)** | 简洁可读的歌单表格，适合笔记归档与文档分享 |
 
 详细字段和格式定义见 [导出格式说明](docs/EXPORT-FORMATS.md) 和 [JSON Schema](docs/JSON-SCHEMA.md)。
 
@@ -111,7 +113,7 @@ BBPlayer 已完成 Playlist Out 歌单导入适配，将在下一正式版本中
 
 - [BBPlayer 官网](https://bbplayer.roitium.com) · [GitHub 仓库](https://github.com/bbplayer-app/BBPlayer)
 
-- **更多播放器适配计划**：我们规划了针对 **LX Music**、**Listen 1** 等开源播放器的本地歌单导入适配方案，欢迎社区共同推进。
+- **更多开源播放器支持**：网页端已内置 **LX Music（洛雪音乐）** 与 **Listen 1** 歌单文件导出（适用于已支持的国内音乐平台），以及 **Soundiiz** 跨平台迁移快捷入口。
 
 ---
 
@@ -123,7 +125,7 @@ Playlist Out CLI 支持**交互向导**与**命令行参数**两种模式，常�
 # 1. 交互向导模式（直接回车，根据屏幕提示粘贴链接即可）
 playlistout
 
-# 2. 单歌单直接导出（可多选格式：xlsx, csv, json, txt, m3u8）
+# 2. 单歌单直接导出（可多选格式：xlsx, csv, json, txt, m3u8, md）
 playlistout "https://music.163.com/playlist?id=2756674066" -f xlsx,csv
 
 # 3. 纯数字 ID 解析（通过 -p 锁定平台）

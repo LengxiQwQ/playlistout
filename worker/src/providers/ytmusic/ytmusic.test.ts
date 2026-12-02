@@ -349,4 +349,17 @@ describe('YouTube Music Provider - Mocked Client Flow', () => {
 
     await expect(fetchYoutubeMusicPlaylist('PL123456789012345678')).rejects.toThrow('The playlist does not exist.');
   });
+
+  it('ignores generic localized playlist label such as 播放列表 when inferring creator', () => {
+    const initialData = {
+      header: {
+        musicResponsiveHeaderRenderer: {
+          title: { runs: [{ text: 'Pop Music Playlist' }] },
+          subtitle: { runs: [{ text: '播放列表' }, { text: ' • ' }, { text: '2026' }] },
+        },
+      },
+    };
+    const playlist = normalizeYoutubeMusicPlaylist('PL_TEST_CREATOR_01', initialData, []);
+    expect(playlist.creator).toBeUndefined();
+  });
 });

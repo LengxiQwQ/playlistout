@@ -268,3 +268,65 @@ def test_ytmusic_error_alert(monkeypatch):
 
     with pytest.raises(ValueError, match="The playlist does not exist."):
         adapter.fetch_playlist("PL123456789012345678")
+
+
+def test_ytmusic_filters_generic_zh_creator_label(monkeypatch):
+    adapter = YouTubeMusicAdapter()
+
+    mock_page = {
+        "header": {
+            "musicResponsiveHeaderRenderer": {
+                "title": {"runs": [{"text": "Pop Hits"}]},
+                "subtitle": {"runs": [{"text": "播放列表"}, {"text": " • "}, {"text": "2026"}]},
+            }
+        },
+        "contents": {
+            "twoColumnBrowseResultsRenderer": {
+                "secondaryContents": {
+                    "sectionListRenderer": {
+                        "contents": [
+                            {
+                                "musicPlaylistShelfRenderer": {
+                                    "contents": [
+                                        {
+                                            "musicResponsiveListItemRenderer": {
+                                                "flexColumns": [
+                                                    {
+                                                        "musicResponsiveListItemFlexColumnRenderer": {
+                                                            "text": {
+                                                                "runs": [
+                                                                    {
+                                                                        "text": "Song A",
+                                                                        "navigationEndpoint": {"watchEndpoint": {"videoId": "vid_a"}},
+                                                                    }
+                                                                ]
+                                                            }
+                                                        }
+                                                    },
+                                                    {
+                                                        "musicResponsiveListItemFlexColumnRenderer": {
+                                                            "text": {"runs": [{"text": "Artist A"}]}
+                                                        }
+                                                    },
+                                                ]
+                                            }
+                                        }
+                                    ]
+                                }
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+    }
+
+    from cli.platforms.international import _Requests
+    monkeypatch.setattr(_Requests, "post", lambda self, url, **kw: json.dumps(mock_page))
+
+    playlist = adapter.fetch_playlist("https://music.youtube.com/playlist?list=PL123456789012345678")
+    assert playlist is not None
+    assert playlist.creator == ""
+    assert playlist.tracks[0].status == "playable"
+    assert playlist.tracks[0].status_text == "正常"
+    assert "isVip" not in playlist.tracks[0].to_canonical_dict()

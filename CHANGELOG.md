@@ -2,6 +2,33 @@
 
 本项目的所有重要变更均记录于此。遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 与 [语义化版本 2.0.0](https://semver.org/lang/zh-CN/) 规范。
 
+## [v3.1.0] - 2026-12-02
+
+### 🌍 接入 Spotify / Apple Music / YouTube Music、界面全面升级与生态导出扩展
+
+#### ✨ 核心功能与亮点
+- **正式接入三大国际音乐平台（全面覆盖九大平台）**：
+  - **Spotify (`spotify`)**：支持公开歌单链接、`intl-*` 路径与 `spotify.link` / `spoti.fi` 短链免登解析（上限 3000 首）；兼容普通曲目（Track）、本地音频（LocalTrack）与播客单集（Episode）元数据，遇损坏条目自动容错跳过。
+  - **Apple Music (`applemusic`)**：支持含地区代码的公开歌单链接及 `geo.music.apple.com` 跳转，保留原链接地区目录与 ISRC / 发行日期 / 曲目序号等完整元数据；Worker 端采用 BYOB 分块流式读取提前提取公开匿名令牌。
+  - **YouTube Music (`ytmusic`)**：基于 InnerTube `WEB_REMIX` 接口与 Continuation 分页解析公开歌单及 YouTube 歌单 ID，保留 `youtube` 专属扩展元数据（视频 ID、类型、频道等）。
+  - 三家国际平台统一曲目排序并保留合理未知状态（`unknown` / 缺失 VIP 字段），不臆造播放权限。
+- **新增 Markdown (`.md`) 导出与更多播放器支持**：
+  - Web 端与 CLI 同步新增 **Markdown (`.md`)** 歌单表格导出，连同 `.xlsx`、`.json`、`.csv`、`.txt`、`.m3u8` 组成 **6 大通用导出格式**。
+  - Web 端新增 **LX Music（洛雪音乐）** 与 **Listen 1** 歌单导入文件导出（适用于已支持的国内平台），并集成 **Soundiiz** 迁移快捷入口。
+  - **MusicFree 插件升级至 v2.3.0**：支持导入 Spotify / Apple Music / YouTube Music 歌单元数据并保留原始来源标识。
+- **Web 界面视觉与交互重塑**：
+  - 全新双栏手账时间轴（桌面端）与便签墙（移动端）布局，精简卡片层级与按钮反馈，统一触控点击热区与移动端吸顶头部体验。
+  - 深色模式重构为两层语义化 Design Tokens，覆盖全部组件并由 CI 门禁守卫零硬编码色值回归。
+  - 优化千首大歌单表格滚动性能、全屏预览布局与首屏字体/分包加载。
+
+#### 🛠️ CLI 与工程加固
+- **CLI 交互菜单与导出修复**：主菜单动态对齐 9 大平台列宽并精简文案，补齐格式菜单第 6 项 `MD (.md)` 对齐与 `--help` 说明；修复单歌单导出完成后未自动打开保存目录的问题；补全 Spotify / Apple Music 裸域名识别、Apple Music 分页 `limit=100` 与封面占位符替换、YouTube Music 会话释放与中文占位词过滤。
+- **Worker 容错与 D1 性能**：新增公用统计边缘缓存与 D1 覆盖索引，增强解析失败自动诊断记录与容错回退。
+- **分析看板与安全加固**：加固运维看板认证锁定、CORS 校验、数据完整性保护与 D1 维护清理机制。
+- **CI / 双线发布**：接入 Cloudflare Pages 自动部署，构建失败严格拦截。
+
+---
+
 ## [v3.0.0] - 2026-10-18
 
 ### 🚀 Playlist Out CLI 桌面版独立程序发布、六大主流音乐平台支持与核心架构升级

@@ -343,7 +343,7 @@ def perform_export(
             output_dir,
             formats,
         )
-    labels = {"xlsx": "Excel", "json": "JSON", "csv": "CSV", "txt": "TXT", "m3u8": "M3U8"}
+    labels = {"xlsx": "Excel", "json": "JSON", "csv": "CSV", "txt": "TXT", "m3u8": "M3U8", "md": "MD"}
 
     exported_files = []
     failed_count = 0
@@ -400,5 +400,8 @@ def perform_export(
             )
         except Exception:
             pass
+
+    if exported_files and reveal_folder_flag:
+        reveal_folder(exported_files[0])
 
     return exported_files

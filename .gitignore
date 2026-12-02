@@ -47,12 +47,10 @@ Desktop.ini
 /output/
 1160951354/
 *.zip
-videos/**/output/
-videos/**/out/
+/videos/
 *.txt
 !web/public/robots.txt
 !**/requirements*.txt
-!videos/**/*.txt
 *.csv
 *.xlsx
 # Specific JSON outputs from exports while preserving config JSONs

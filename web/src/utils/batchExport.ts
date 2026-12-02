@@ -1,5 +1,5 @@
 import type { Playlist, UserPlaylistSummary } from '../api/types';
-import { parsePlaylist } from '../api/client';
+import { parsePlaylist } from '../api/playlist';
 import {
   buildPlaylistStem,
   generateCSV,

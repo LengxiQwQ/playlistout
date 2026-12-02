@@ -260,7 +260,7 @@ def run_batch_flow(
             target_pls = user_playlists.created_playlists or all_pls
 
         if formats is None:
-            formats = ["xlsx", "json", "csv", "txt", "m3u8"]
+            formats = ["xlsx", "json", "csv", "txt", "m3u8", "md"]
 
     if not target_pls:
         warn_msg = "⚠️ 没有可导出的歌单。"

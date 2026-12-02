@@ -205,7 +205,7 @@ GET /api/v1/resolve?q=<input>&type=auto&platform=auto
 The flagship endpoint of PlaylistOut. It faithfully reproduces the server-side behavior of the website's universal search box:
 1. Strips promotional copy, emojis, boundaries, and punctuation from share texts.
 2. Identifies the input kind (single playlist, user profile, shortlink, or numeric ID).
-3. Detects the platform (QQ Music, NetEase, KuGou, Qishui, Kuwo, Migu, Spotify, Apple Music).
+3. Detects the platform (QQ Music, NetEase, KuGou, Qishui, Kuwo, Migu, Spotify, Apple Music, YouTube Music).
 4. Concurrently probes for ambiguous numeric IDs and returns `409 AMBIGUOUS_INPUT` if multiple candidates match.
 5. Returns a normalized result with light metadata wrappers (`kind`, `platform`, `result`).
 

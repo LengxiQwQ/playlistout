@@ -293,7 +293,7 @@ def run_self_test() -> int:
                 user_playlists=user_pls,
                 output_dir=batch_dir,
                 formats=["json", "csv"],
-                selection="all",
+                selection_input="all",
                 interactive=False,
                 reveal_folder_flag=False,
             )

@@ -53,16 +53,28 @@ Playlist Out 本地命令行版本，支持在 Windows、macOS 与 Linux 本地�
 进入程序后，主菜单会清晰引导你完成操作：
 
 ```text
-============================================================
-            Playlist Out CLI 歌单导出工具 v3.0.0
-============================================================
-  支持平台：网易云音乐 · QQ音乐 · 酷狗音乐 · 酷我音乐 · 汽水音乐 · 咪咕音乐 · Spotify · Apple Music · YouTube Music
-------------------------------------------------------------
-  [1] 网易云音乐   [2] QQ 音乐     [3] 酷狗音乐
-  [4] 酷我音乐     [5] 汽水音乐    [6] 咪咕音乐
-  [7] Spotify      [8] Apple Music [9] YouTube Music
-------------------------------------------------------------
-粘贴歌单链接、短链、分享文案或纯数字 ID（输入 0 或 q 退出）:
+Playlist Out CLI v3.1.0
+把你的歌单带走 - 命令行版
+
+你的歌单，不应该只困在一个音乐平台里。
+解析、导出，并把歌单继续带进支持的开源播放器。
+
+作者：LengxiQwQ · GitHub 开源仓库 · 在线网页版
+
+────────────────────────────────────────────────────────────────
+
+  1  网易云音乐     歌单链接 / 分享短链 / 歌单 ID / 用户 UID
+  2  QQ 音乐        歌单链接 / 分享短链 / 歌单 ID / 用户 QQ号
+  3  酷狗音乐       歌单链接 / 分享短链 / 歌单 ID (普通版需登录，概念版免登全量)
+  4  酷我音乐       歌单链接 / 分享短链 / 歌单 ID
+  5  汽水音乐       歌单链接 / 抖音分享文案 / 歌单 ID
+  6  咪咕音乐       歌单链接 / 分享短链 / 歌单 ID
+  7  Spotify        歌单链接 / 分享短链
+  8  Apple Music    歌单链接 / 分享链接
+  9  YouTube Music  歌单链接 / 歌单 ID
+
+💡 直接粘贴链接或分享文案即可自动识别平台。
+💡 只有歌单 ID？先输入平台编号。
 ```
 
 #### 常见操作流程：
@@ -117,7 +129,7 @@ PlaylistOut "https://qishui.douyin.com/s/xxx" --channel douyin
   -v, --version         显示版本号并退出
   -p, --platform        指定平台 (netease, qqmusic, kugou, kuwo, qishui, migu, spotify, applemusic, ytmusic 等)
   -i, --id              通过选项传入歌单链接、短链或 ID
-  -f, --format          导出格式，多个用逗号隔开: xlsx, csv, json, txt, m3u8 或 all (默认: all)
+  -f, --format          导出格式，多个用逗号隔开: xlsx, csv, json, txt, m3u8, md 或 all (默认: all)
   -o, --output-dir      导出目录 (默认: output)
   -u, --user            指定目标为用户（用于纯数字 QQ号/UID 批量导出；与单歌单链接互斥）
   -s, --select          批量模式下选择歌单序号，如 all (全部)、user (仅自建) 或 1,3,5、1-3
@@ -155,9 +167,9 @@ PlaylistOut "https://qishui.douyin.com/s/xxx" --channel douyin
 | **酷我音乐** | ✅ | — | 免登 (多页自动合并) | — |
 | **汽水音乐** | ✅ | — | 免登 (双通道支持) | `--channel {qishui,douyin}` |
 | **咪咕音乐** | ✅ | — | 免登 (并发分页获取) | — |
-| **Spotify** | ✅ | — | 免登公开歌单，最多 3000 首 | — |
-| **Apple Music** | ✅ | — | 免登公开歌单，保留链接地区，最多 3000 首 | — |
-| **YouTube Music** | ✅ | — | 免登公开歌单，保留专属扩展字段，最多 3000 首 | — |
+| **Spotify** | ✅ | — | 免登 (最多 3000 首) | — |
+| **Apple Music** | ✅ | — | 免登 (按链接地区，最多 3000 首) | — |
+| **YouTube Music** | ✅ | — | 免登 (最多 3000 首) | — |
 
 > 💡 **酷狗音乐凭据获取技巧（免终端扫码）**：  
 > 若在无显示界面的远程服务器、容器或 CI 流水线中运行，或希望直接复用网页端已登录会话：  
@@ -179,7 +191,8 @@ PlaylistOut "https://qishui.douyin.com/s/xxx" --channel douyin
 | **CSV** | `.csv` | UTF-8 带 BOM 编码（Excel 打开不乱码），适合跨软件迁移与数据处理 |
 | **JSON** | `.json` | 遵循 Playlist Out Canonical JSON 统一数据标准，适合程序脚本与开源播放器解析 |
 | **纯文本** | `.txt` | 每行格式为 `歌名 - 歌手 - 专辑`，适合快速查看和文本分享 |
-| **M3U8** | `.m3u8` | 标准 Extended M3U 播放列表格式，适合兼容本地音乐播放器导入 |
+| **M3U8** | `.m3u8` | 标准 Extended M3U 本地播放列表，适合兼容本地音乐播放器导入（需本地音频） |
+| **Markdown** | `.md` | 简洁可读的 Markdown 歌单表格，适合笔记与文档归档 |
 
 ---
 
@@ -228,7 +241,7 @@ cli/
 │
 ├── core/                       # 核心业务层 (与平台无关)
 │   ├── detector.py             # 链接分析、平台识别与目标分类 (Target Resolver)
-│   ├── exporter.py             # 统一全格式导出引擎 (XLSX, CSV, JSON, TXT, M3U8)
+│   ├── exporter.py             # 统一全格式导出引擎 (XLSX, CSV, JSON, TXT, M3U8, MD)
 │   ├── batch.py                # 用户歌单批量获取、过滤、重名递增与导出调度
 │   ├── models.py               # Canonical 统一数据模型 (NormalizedPlaylist, NormalizedTrack)
 │   ├── http.py                 # 安全 HTTP 请求、短链 302 追踪与重试
@@ -239,12 +252,16 @@ cli/
 ├── platforms/                  # 平台适配器层 (独立实现、统一接口)
 │   ├── base.py                 # BasePlatformAdapter 抽象基类
 │   ├── registry.py             # PlatformRegistry 注册工厂与 @register_platform 装饰器
+│   ├── international.py        # 国际平台公共 HTTP 预算、SSRF 防护与倒序工具
 │   ├── netease.py              # 网易云音乐适配器
 │   ├── qqmusic.py              # QQ 音乐适配器
 │   ├── kugou.py                # 酷狗音乐适配器
 │   ├── kuwo.py                 # 酷我音乐适配器
 │   ├── qishui.py               # 汽水音乐适配器
-│   └── migu.py                 # 咪咕音乐适配器
+│   ├── migu.py                 # 咪咕音乐适配器
+│   ├── spotify.py              # Spotify 适配器
+│   ├── applemusic.py           # Apple Music 适配器
+│   └── ytmusic.py              # YouTube Music 适配器
 │
 ├── packaging/                  # 打包资源 (图标与 PyInstaller spec 文件)
 └── tests/                      # 单元测试与集成测试套件
@@ -294,4 +311,4 @@ cli/
   ```
   产物将输出在 `dist/cli/artifacts/` 目录下，临时构建文件限制在 `.build/cli/` 中，不会污染根目录。
 - **CI 自动化全平台发行**：
-  推送版本标签（如 `git tag v3.0.0 && git push origin v3.0.0`）会自动触发 `.github/workflows/release-cli.yml`，在 4 种系统 Runner（Windows x64、Linux x64、macOS Apple Silicon、macOS Intel）上执行全套测试、打包可执行文件、计算 SHA-256 校验和并创建 Draft Release。
+  推送版本标签（如 `git tag v3.1.0 && git push origin v3.1.0`）会自动触发 `.github/workflows/release-cli.yml`，在 4 种系统 Runner（Windows x64、Linux x64、macOS Apple Silicon、macOS Intel）上执行全套测试、打包可执行文件、计算 SHA-256 校验和并创建 Draft Release。

@@ -9,9 +9,9 @@ v3.1.0 新增 Spotify、Apple Music 与 YouTube Music。三者均只解析公开
 - Apple Music：`https://music.apple.com/<地区>/playlist/<可选名称>/pl.…`，包括 `pl.u-…`；保留地区。支持白名单内 `geo.music.apple.com` 跳转。
 - YouTube Music：`https://music.youtube.com/playlist?list=<ID>` 或 `https://www.youtube.com/playlist?list=<ID>`，支持 `PL...`、`RD...`、`OLAK5uy_...` 等公开歌单 ID。
 - 歌曲、专辑、私人集合链接不能作为公开歌单处理。重定向必须为 HTTPS、无用户信息/自定义端口、白名单主机，最多三跳。
-- 三家取得完整歌单后，将上游顺序统一用于预览、复制、导出和播放器导入（Spotify/Apple Music 会整体反转为原始加入顺序，YouTube Music 保持浏览序并从 1 重新编号）；保留合法重复，不推断缺失的添加时间。Spotify 支持普通曲目（Track）、本地音频（LocalTrack）与播客单集（Episode）的元数据解析，遇损坏或空条目时安全跳过并按实际有效曲目导出，避免单条异常中断整单；歌单总数或分页异常时返回明确错误。
+- 三家取得完整歌单后，均整体反转为统一顺序并从 1 重新编号，用于预览、复制、导出和播放器导入；保留合法重复，不推断缺失的添加时间。Spotify 支持普通曲目（Track）、本地音频（LocalTrack）与播客单集（Episode）的元数据解析，遇损坏或空条目时安全跳过并按实际有效曲目导出，避免单条异常中断整单；歌单总数或分页异常时返回明确错误。
 
-歌曲状态新增 `unknown`。三家的匿名元数据不足以确认用户账号的 VIP、付费或可播放能力，故保留 `status: unknown`，不补 `isVip: false` 或 `isAvailable: true`。Spotify 当前不补查 ISRC、发行日期、碟号；缺失保持未知。Apple 可直接取得更多字段，但单条记录仍可能缺失时长等信息。YouTube Music 保留原生 `youtube` 命名空间私有扩展字段（如 `videoId`、`videoType`、`watchUrl`、`channelId` 等），便于下游工具或播放器精细化使用。
+歌曲状态新增 `unknown`。Spotify 与 Apple Music 的匿名元数据不足以确认用户账号的 VIP、付费或可播放能力，故保留 `status: unknown`，不补 `isVip: false` 或 `isAvailable: true`；YouTube Music 基于接口禁用标记区分 `playable` / `unplayable`，未知 VIP 同样保持缺失。Spotify 当前不补查 ISRC、发行日期、碟号；缺失保持未知。Apple 可直接取得更多字段，但单条记录仍可能缺失时长等信息。YouTube Music 保留原生 `youtube` 命名空间私有扩展字段（如 `videoId`、`videoType`、`videoUrl`、`musicUrl`、`channelId` 等），便于下游工具或播放器精细化使用。
 
 Web 和 CLI 提供 XLSX、CSV、JSON、TXT、M3U8、Markdown。Web 仍支持四种复制模式。CLI 的 Markdown 选项为 `md` / `markdown` / 菜单 6，输出 `.md`；统计归一为 `markdown`。
 

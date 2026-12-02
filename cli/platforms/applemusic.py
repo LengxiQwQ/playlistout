@@ -1,6 +1,6 @@
 # Protocol reference: omkarcloud/apple-music-scraper (MIT); see THIRD-PARTY-NOTICES.md.
 import base64
-from urllib.parse import urlparse, urljoin
+from urllib.parse import urlparse, urljoin, urlunparse, parse_qsl, urlencode
 import json
 import re
 from .base import BasePlatformAdapter
@@ -9,11 +9,23 @@ from .international import _Requests, _total, _url, _track, _reverse_tracks
 from ..core.models import NormalizedPlaylist
 
 
+def _format_artwork_url(url: str, size: int = 600) -> str:
+    if not url or not isinstance(url, str):
+        return ''
+    dim = str(size)
+    return (
+        url.replace('{w}', dim)
+        .replace('{h}', dim)
+        .replace('{c}', 'bb')
+        .replace('{f}', 'jpg')
+    )
+
+
 @register_platform
 class AppleMusicAdapter(BasePlatformAdapter):
     platform_id = 'applemusic'
     display_name = 'Apple Music'
-    description = '含地区代码的公开歌单长链接（免登录）'
+    description = '歌单链接 / 分享链接'
     aliases = ['applemusic', 'apple-music', 'apple']
     supports_playlist = True
     supports_user_playlists = False
@@ -58,7 +70,7 @@ class AppleMusicAdapter(BasePlatformAdapter):
                     v = t.get('attributes') or {}
                     if t.get('type') != 'songs':
                         raise ValueError('歌单包含无法解析的条目')
-                    art = v.get('artwork', {}).get('url', '').replace('{w}', '600').replace('{h}', '600')
+                    art = _format_artwork_url(v.get('artwork', {}).get('url', ''), 600)
                     tracks.append(_track(len(tracks)+1, v.get('name'), v.get('artistName'), id=t['id'], album=v.get('albumName', ''), duration_ms=v.get('durationInMillis'), isrc=v.get('isrc'), release_date=v.get('releaseDate'), track_number=v.get('trackNumber'), disc_number=v.get('discNumber'), source_url=v.get('url'), cover_url=art))
                 next_link = block.get('next')
                 if not next_link:
@@ -67,11 +79,14 @@ class AppleMusicAdapter(BasePlatformAdapter):
                 if not block['data'] or len(tracks) >= total or next_link in seen or u.hostname != 'amp-api.music.apple.com' or u.path != f'/v1/catalog/{country}/playlists/{pid}/tracks':
                     raise ValueError('Apple Music 分页异常')
                 seen.add(next_link)
-                block = json.loads(net.get(u.geturl(), headers))
+                params = dict(parse_qsl(u.query, keep_blank_values=True))
+                params['limit'] = '100'
+                next_url = urlunparse(u._replace(query=urlencode(params)))
+                block = json.loads(net.get(next_url, headers))
             if len(tracks) != total:
                 raise ValueError('未取得完整歌单')
             _reverse_tracks(tracks)
             notes = a.get('description') or {}
-            return NormalizedPlaylist(platform='applemusic', id=pid, name=a['name'], creator=a.get('curatorName', ''), description=notes.get('standard', '') if isinstance(notes, dict) else notes, source_url=f'https://music.apple.com/{country}/playlist/{pid}', cover_url=a.get('artwork', {}).get('url', '').replace('{w}', '600').replace('{h}', '600'), track_count=total, tracks=tracks)
+            return NormalizedPlaylist(platform='applemusic', id=pid, name=a['name'], creator=a.get('curatorName', ''), description=notes.get('standard', '') if isinstance(notes, dict) else notes, source_url=f'https://music.apple.com/{country}/playlist/{pid}', cover_url=_format_artwork_url(a.get('artwork', {}).get('url', ''), 600), track_count=total, tracks=tracks)
         finally:
             net.session.close()

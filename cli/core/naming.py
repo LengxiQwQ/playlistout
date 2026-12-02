@@ -32,7 +32,7 @@ PLATFORM_DISPLAY_NAMES = {
 }
 
 DEFAULT_PLATFORM_NAME = "音乐平台"
-DEFAULT_FORMATS = ["xlsx", "json", "csv", "txt", "m3u8"]
+DEFAULT_FORMATS = ["xlsx", "json", "csv", "txt", "m3u8", "md"]
 
 # Windows MAX_PATH（260）的安全预算：为冲突后缀 (2)、(3)… 与系统保留留出余量
 MAX_TOTAL_PATH_LENGTH = 240

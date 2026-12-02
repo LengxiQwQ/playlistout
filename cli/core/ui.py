@@ -289,10 +289,11 @@ def print_banner(platform_name: str = None):
 
 def print_main_menu(platforms: list):
     """主菜单界面：平台入口 + 最简使用提示。"""
+    col_width = max((_terminal_display_width(p.get("name", "")) for p in platforms), default=10) + 2
     for idx, p in enumerate(platforms, 1):
         num_str = color_bold(str(idx)) if supports_color() else str(idx)
         raw_name = p.get("name", "")
-        pad_spaces = " " * max(0, 12 - _terminal_display_width(raw_name))
+        pad_spaces = " " * max(2, col_width - _terminal_display_width(raw_name))
         colored_name = get_platform_brand_color(p.get("id"), raw_name)
         print(f"  {num_str}  {colored_name}{pad_spaces}{p.get('desc', '')}")
     print("")
@@ -309,6 +310,7 @@ def print_format_menu():
     k3 = color_bold("3") if supports_color() else "3"
     k4 = color_bold("4") if supports_color() else "4"
     k5 = color_bold("5") if supports_color() else "5"
+    k6 = color_bold("6") if supports_color() else "6"
     k_enter = color_bold("Enter") if supports_color() else "Enter"
     k0 = color_bold("0") if supports_color() else "0"
 
@@ -316,8 +318,8 @@ def print_format_menu():
     print(f"  {k2}  JSON  (.json)  适合第三方工具和程序导入")
     print(f"  {k3}  CSV   (.csv)   适合表格软件和迁移工具")
     print(f"  {k4}  TXT   (.txt)   简单的歌曲清单")
-    print(f"  {k5}  M3U8  (.m3u8)  本地文件播放列表（需自行持有音频）")
-    print("  6  Markdown (.md)  可阅读的歌单表格")
+    print(f"  {k5}  M3U8  (.m3u8)  通用播放列表")
+    print(f"  {k6}  MD    (.md)    Markdown 歌单表格")
     print("")
     print(f"  {k_enter}  全部导出")
     print(f"  {k0}      返回")
@@ -370,6 +372,8 @@ def resolve_export_formats(choice: str, strict: bool = False) -> List[str]:
 
 def reveal_folder(target_path: str):
     """跨平台非阻塞打开输出文件夹或在资源管理器中定位文件"""
+    if os.environ.get("PYTEST_CURRENT_TEST"):
+        return
     try:
         abs_path = os.path.abspath(target_path)
         folder = abs_path if os.path.isdir(abs_path) else os.path.dirname(abs_path)

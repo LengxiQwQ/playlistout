@@ -45,16 +45,17 @@ export function normalizeYoutubeMusicPlaylist(
       break;
     }
   }
+  const GENERIC_CREATOR_LABELS = new Set(['Playlist', '歌单', '播放列表', '播放清單']);
   if (!creator && subtitleRuns.length > 0) {
-    const candidate = subtitleRuns[0]?.text || '';
-    if (candidate !== 'Playlist' && candidate !== '歌单') {
+    const candidate = (subtitleRuns[0]?.text || '').trim();
+    if (candidate && !GENERIC_CREATOR_LABELS.has(candidate)) {
       creator = candidate;
     }
   }
   if (!creator) {
     const mfDesc = initialData?.microformat?.microformatDataRenderer?.description || '';
     const parts = mfDesc.split('•').map((s: string) => s.trim());
-    if (parts.length > 1 && parts[1]) {
+    if (parts.length > 1 && parts[1] && !GENERIC_CREATOR_LABELS.has(parts[1])) {
       creator = parts[1];
     }
   }

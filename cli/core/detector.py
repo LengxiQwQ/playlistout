@@ -73,7 +73,7 @@ def extract_clean_url_or_input(input_text: str) -> str:
 
     # 2. 匹配无协议前缀的各大音乐平台域名
     m_bare = re.search(
-        r'(?:^|[^\w.-])((?:(?:(?:[a-zA-Z0-9-]+\.)*y|music)\.qq\.com|(?:y\.)?music\.163\.com|163cn\.tv|(?:m\.|t\d?\.)?kugou\.com|(?:qishui\.|music\.)douyin\.com|(?:[a-zA-Z0-9-]+\.)*qishui\.com|(?:[a-zA-Z0-9-]+\.)*kuwo\.cn|(?:c\.|music\.|m\.music\.|h5\.nf\.)?migu\.cn|(?:music\.|www\.)?youtube\.com|youtu\.be)[^\s\u4e00-\u9fa5\u3000-\u303f\uff00-\uffef"\'<>`()\[\]{}]+)',
+        r'(?:^|[^\w.-])((?:(?:(?:[a-zA-Z0-9-]+\.)*y|music)\.qq\.com|(?:y\.)?music\.163\.com|163cn\.tv|(?:m\.|t\d?\.)?kugou\.com|(?:qishui\.|music\.)douyin\.com|(?:[a-zA-Z0-9-]+\.)*qishui\.com|(?:[a-zA-Z0-9-]+\.)*kuwo\.cn|(?:c\.|music\.|m\.music\.|h5\.nf\.)?migu\.cn|open\.spotify\.com|spotify\.link|spoti\.fi|(?:geo\.)?music\.apple\.com|(?:music\.|www\.|m\.)?youtube\.com|youtu\.be)[^\s\u4e00-\u9fa5\u3000-\u303f\uff00-\uffef"\'<>`()\[\]{}]+)',
         trimmed,
         re.I
     )
@@ -297,7 +297,7 @@ class SmartDetector:
                 explicit_platform = PlatformType.KUGOU
             elif norm_p in ("kuwo", "kw"):
                 explicit_platform = PlatformType.KUWO
-            elif norm_p in ("qishui", "douyin"):
+            elif norm_p in ("qishui", "qs", "douyin"):
                 explicit_platform = PlatformType.QISHUI
             elif norm_p == "spotify":
                 explicit_platform = PlatformType.SPOTIFY
