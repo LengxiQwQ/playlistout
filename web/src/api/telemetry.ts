@@ -446,6 +446,50 @@ export async function recordClipboardEvent(
 }
 
 /**
+ * Fires an anonymous resolve outcome event for client-side multi-probe flows
+ * (where individual speculative probes use X-Sample-Request to avoid D1 failure pollution).
+ */
+export async function recordResolveEvent(options: {
+  platform: string;
+  outcome: 'success_playlist' | 'success_user' | 'failure';
+  trackCount?: number;
+  latencyMs?: number;
+  failureCode?: string;
+}): Promise<void> {
+  const payload = JSON.stringify({
+    type: 'resolve',
+    platform: options.platform,
+    outcome: options.outcome,
+    ...(typeof options.trackCount === 'number' && options.trackCount >= 0
+      ? { trackCount: Math.floor(options.trackCount) }
+      : {}),
+    ...(typeof options.latencyMs === 'number' && Number.isFinite(options.latencyMs) && options.latencyMs >= 0
+      ? { latencyMs: Math.round(options.latencyMs) }
+      : {}),
+    ...(options.failureCode ? { failureCode: options.failureCode.toLowerCase() } : {}),
+  });
+  const url = `${API_BASE_URL || REMOTE_API_BASE_URL}/api/event`;
+
+  try {
+    await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: payload,
+      keepalive: true,
+    });
+  } catch {
+    try {
+      if (typeof navigator !== 'undefined' && navigator.sendBeacon) {
+        const blob = new Blob([payload], { type: 'application/json' });
+        navigator.sendBeacon(url, blob);
+      }
+    } catch {
+      // Fire-and-forget
+    }
+  }
+}
+
+/**
  * Submits a failed playlist URL for maintainer review.
  */
 export async function submitFeedback(

@@ -125,23 +125,6 @@ export function validateSingleEventPayload(body: unknown): ValidationResult {
       }
     }
 
-    if (!('platform' in obj) || typeof obj.platform !== 'string') {
-      return {
-        valid: false,
-        error: { code: 'INVALID_INPUT', message: 'Field "platform" is required and must be a string.' },
-      };
-    }
-    const platform = obj.platform.toLowerCase().trim();
-    if (!(SUPPORTED_PLATFORMS as readonly string[]).includes(platform)) {
-      return {
-        valid: false,
-        error: {
-          code: 'UNSUPPORTED_PLATFORM',
-          message: `Platform "${obj.platform}" is not supported. Supported platforms: ${SUPPORTED_PLATFORMS.join(', ')}.`,
-        },
-      };
-    }
-
     if (!('outcome' in obj) || typeof obj.outcome !== 'string') {
       return {
         valid: false,
@@ -153,6 +136,24 @@ export function validateSingleEventPayload(body: unknown): ValidationResult {
       return {
         valid: false,
         error: { code: 'INVALID_INPUT', message: 'Field "outcome" must be "success_playlist", "success_user", or "failure".' },
+      };
+    }
+
+    if (!('platform' in obj) || typeof obj.platform !== 'string') {
+      return {
+        valid: false,
+        error: { code: 'INVALID_INPUT', message: 'Field "platform" is required and must be a string.' },
+      };
+    }
+    const platform = obj.platform.toLowerCase().trim();
+    const isUnknownResolveFailure = platform === 'unknown' && outcome === 'failure';
+    if (!isUnknownResolveFailure && !(SUPPORTED_PLATFORMS as readonly string[]).includes(platform)) {
+      return {
+        valid: false,
+        error: {
+          code: 'UNSUPPORTED_PLATFORM',
+          message: `Platform "${obj.platform}" is not supported. Supported platforms: ${SUPPORTED_PLATFORMS.join(', ')}.`,
+        },
       };
     }
 

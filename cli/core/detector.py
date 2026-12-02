@@ -112,12 +112,12 @@ def extract_user_profile_target(input_text: str) -> Optional[Tuple[PlatformType,
             is_playlist = any(p in parsed.path for p in ("/playlist", "/taoge", "/playsquare")) or any(
                 k in parsed.query for k in ("disstid=", "dissid=", "tid=")
             )
-            is_profile = "/profile" in parsed.path or "uin=" in parsed.query or "hostuin=" in parsed.query
+            is_profile = "/profile" in parsed.path or "uin=" in parsed.query or "hostuin=" in parsed.query or "encrypt_uin=" in parsed.query
             if is_profile and not is_playlist:
-                m_uin = re.search(r'(?:^|[?&])(?:uin|hostuin)=(\d{4,15})', parsed.query)
+                m_uin = re.search(r'(?:^|[?&])(?:uin|hostuin|encrypt_uin)=(\d{4,15}|ow[a-zA-Z0-9_-]{10,32})', parsed.query)
                 if m_uin:
                     return PlatformType.QQMUSIC, m_uin.group(1)
-                m_path = re.search(r'/profile/(\d{4,15})', parsed.path)
+                m_path = re.search(r'/profile/(\d{4,15}|ow[a-zA-Z0-9_-]{10,32})', parsed.path)
                 if m_path:
                     return PlatformType.QQMUSIC, m_path.group(1)
 
@@ -201,6 +201,35 @@ class SmartDetector:
         # 5. 域名特征匹配 (严格收紧域名白名单，杜绝非音乐域名误判)
         parsed = urlparse(url_to_check)
         hostname = (parsed.hostname or "").lower()
+        effective_path = parsed.path
+        if (effective_path in ("", "/")) and parsed.fragment.startswith("/"):
+            effective_path = parsed.fragment.split("?", 1)[0]
+        path_and_query = f"{parsed.path}{parsed.query}{parsed.fragment}".lower()
+
+        # 拦截明显非歌单/主页的平台根首页、单曲、专辑、歌手或活动分享页
+        if hostname and re.search(r'(?:qq\.com|163\.com|kugou\.com|kuwo\.cn|migu\.cn|qishui|douyin\.com|spotify\.com|music\.apple\.com)', hostname):
+            has_playlist_or_profile_hint = bool(
+                is_shortlink
+                or re.search(r'(?:playlist|songlist|taoge|playsquare|special/single|global_specialid=|gcid_|src_cid=|listid=|/profile|/user|/portal/profile)', path_and_query)
+                or (
+                    re.search(r'(?:^|[?&#])(?:id|disstid|dissid|tid|playlist_id|playlistid|list|uin|hostuin|encrypt_uin)=', path_and_query)
+                    and not re.match(r'^/(?:song|songdetail|album|albumdetail|artist|singer|mv|dj|program|track)\b', effective_path, re.I)
+                )
+            )
+            if hostname == "activity.kugou.com" and re.search(r'/share/v-', effective_path, re.I):
+                if not re.search(r'(?:global_specialid=|collection_\d+|gcid_|src_cid=|listid=|[?&](?:uid|userid)=\d+)', path_and_query):
+                    return PlatformType.UNKNOWN, text
+            elif not has_playlist_or_profile_hint:
+                if (
+                    effective_path in ("", "/")
+                    or re.search(r'/share/track(?:/|$)', effective_path, re.I)
+                    or re.match(
+                        r'^(?:/(?:[a-z]{2}|intl-[a-z-]+))?/(?:song|songdetail|album|albumdetail|artist|singer|mv|dj|program|track|episode|show|mixsong|play_detail|album_detail|singer_detail)(?:/|$)',
+                        effective_path,
+                        re.I,
+                    )
+                ):
+                    return PlatformType.UNKNOWN, text
 
         # 网易云音乐
         if "163.com" in hostname or "163cn.tv" in hostname or "music.163.com" in url_to_check:
@@ -246,20 +275,21 @@ class SmartDetector:
             if is_douyin_music:
                 return PlatformType.QISHUI, url_to_check
 
-        # 6. 文案关键词兜底检测
-        raw_strip = raw_input.strip()
-        if "汽水音乐" in raw_strip or "qishui" in raw_strip.lower():
-            return PlatformType.QISHUI, url_to_check
-        if "咪咕音乐" in raw_strip or "migu" in raw_strip.lower():
-            return PlatformType.MIGU, url_to_check
-        if "网易云音乐" in raw_strip or "163.com" in raw_strip.lower():
-            return PlatformType.NETEASE, url_to_check
-        if "QQ音乐" in raw_strip or "qqmusic" in raw_strip.lower():
-            return PlatformType.QQMUSIC, url_to_check
-        if "酷狗音乐" in raw_strip or "kugou" in raw_strip.lower():
-            return PlatformType.KUGOU, url_to_check
-        if "酷我音乐" in raw_strip or "kuwo" in raw_strip.lower():
-            return PlatformType.KUWO, url_to_check
+        # 6. 仅当包含 URL 时才做文案关键词兜底检测，纯普通汉字关键词不误判为平台目标
+        if url_to_check.startswith("http://") or url_to_check.startswith("https://"):
+            raw_strip = raw_input.strip()
+            if "汽水音乐" in raw_strip or "qishui" in raw_strip.lower():
+                return PlatformType.QISHUI, url_to_check
+            if "咪咕音乐" in raw_strip or "migu" in raw_strip.lower():
+                return PlatformType.MIGU, url_to_check
+            if "网易云音乐" in raw_strip or "163.com" in raw_strip.lower():
+                return PlatformType.NETEASE, url_to_check
+            if "QQ音乐" in raw_strip or "qqmusic" in raw_strip.lower():
+                return PlatformType.QQMUSIC, url_to_check
+            if "酷狗音乐" in raw_strip or "kugou" in raw_strip.lower():
+                return PlatformType.KUGOU, url_to_check
+            if "酷我音乐" in raw_strip or "kuwo" in raw_strip.lower():
+                return PlatformType.KUWO, url_to_check
 
         # 无法识别
         return PlatformType.UNKNOWN, text

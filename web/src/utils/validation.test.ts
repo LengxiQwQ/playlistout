@@ -392,5 +392,45 @@ describe('Share Text URL Auto-Cleaning (extractCleanUrlOrInput)', () => {
     expect(res2.platform).toBe('netease');
     expect(res2.cleanedInput).toBe('https://163cn.tv/bhsHbRfW');
   });
+
+  it('recognizes QQ Music encrypted ow* UIN profile URLs as user_profile_url', () => {
+    const res1 = validatePlaylistInput('https://y.qq.com/n/ryqq_v2/profile?uin=owEk7ins7K-soc');
+    expect(res1.valid).toBe(true);
+    expect(res1.kind).toBe('user_profile_url');
+    expect(res1.platform).toBe('qqmusic');
+    expect(res1.extractedUin).toBe('owEk7ins7K-soc');
+
+    const res2 = validatePlaylistInput('https://y.qq.com/n/ryqq_v2/profile/like/song?uin=owEk7ins7K-soc');
+    expect(res2.valid).toBe(true);
+    expect(res2.kind).toBe('user_profile_url');
+    expect(res2.platform).toBe('qqmusic');
+    expect(res2.extractedUin).toBe('owEk7ins7K-soc');
+  });
+
+  it('rejects self-origin plugin URLs, bare music homepages, single tracks, and plain text locally', () => {
+    const pluginRes = validatePlaylistInput('https://playlistout.lengxiqwq.com/plugins/musicfree/把你的歌单带走-PlaylistOut.js');
+    expect(pluginRes.valid).toBe(false);
+    expect(pluginRes.reason).toBe('non_playlist_url');
+
+    const homeRes = validatePlaylistInput('https://music.163.com/');
+    expect(homeRes.valid).toBe(false);
+    expect(homeRes.reason).toBe('non_playlist_url');
+
+    const albumRes = validatePlaylistInput('https://open.spotify.com/album/5xEgbxKk8f0VYkoCuuFZaX');
+    expect(albumRes.valid).toBe(false);
+    expect(albumRes.reason).toBe('non_playlist_url');
+
+    const trackRes = validatePlaylistInput('https://music.douyin.com/qishui/share/track?track_id=7701914950638536730');
+    expect(trackRes.valid).toBe(false);
+    expect(trackRes.reason).toBe('non_playlist_url');
+
+    const activityRes = validatePlaylistInput('https://activity.kugou.com/share/v-c7b4da67/index.html?id=8baea95b425d5284a7453ce984c80ea5');
+    expect(activityRes.valid).toBe(false);
+    expect(activityRes.reason).toBe('non_playlist_url');
+
+    const plainTextRes = validatePlaylistInput('我为仙帝');
+    expect(plainTextRes.valid).toBe(false);
+    expect(plainTextRes.reason).toBe('invalid_text');
+  });
 });
 

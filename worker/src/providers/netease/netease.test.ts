@@ -499,5 +499,37 @@ describe('NetEase Song Status & Normalization', () => {
         globalThis.fetch = originalFetch;
       }
     });
+
+    it('throws UPSTREAM_ERROR instead of false PLAYLIST_NOT_FOUND on HTTP 403 or anti-bot code -460', async () => {
+      const originalFetch = globalThis.fetch;
+      try {
+        globalThis.fetch = vi.fn().mockResolvedValue({
+          ok: true,
+          status: 200,
+          json: async () => ({
+            code: -460,
+            message: 'Cheating',
+          }),
+        } as Response);
+
+        const { fetchNeteasePlaylist } = await import('./client');
+        await expect(fetchNeteasePlaylist('2462402644')).rejects.toMatchObject({
+          code: 'UPSTREAM_ERROR',
+          statusCode: 502,
+        });
+
+        globalThis.fetch = vi.fn().mockResolvedValue({
+          ok: false,
+          status: 403,
+        } as Response);
+
+        await expect(fetchNeteasePlaylist('2462402644')).rejects.toMatchObject({
+          code: 'UPSTREAM_ERROR',
+          statusCode: 502,
+        });
+      } finally {
+        globalThis.fetch = originalFetch;
+      }
+    });
   });
 });

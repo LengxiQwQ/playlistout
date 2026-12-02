@@ -9,6 +9,7 @@ import { getRequestCost } from '../providers/international/http';
 import { type Playlist, ProviderError } from '../models/playlist';
 import { providerRegistry, type MusicProvider, type SupportedPlatform } from '../providers';
 import { extractCleanUrlOrInput } from '../utils/clean-url';
+import { isPlainNonPlaylistNoise, isSelfOriginInputUrl } from './input-noise';
 import { recordResolveV2 } from '../analytics/v2-recorder';
 import {
   classifyInputType,
@@ -182,7 +183,12 @@ export async function parsePlaylistService(
     const failureClass = classifyResolveFailureClass(failureCode);
 
     // Best-effort anonymous statistics recording (failure)
-    if (!shouldSkipAnalytics && ctx && typeof ctx.waitUntil === 'function' && request) {
+    const isUnattributedNoise =
+      (!platformParam || platformParam === 'auto') &&
+      (rawErrorCode === 'UNSUPPORTED_URL' || rawErrorCode === 'INVALID_INPUT') &&
+      (isPlainNonPlaylistNoise(rawInput) || isSelfOriginInputUrl(rawInput));
+
+    if (!shouldSkipAnalytics && !isUnattributedNoise && ctx && typeof ctx.waitUntil === 'function' && request) {
       ctx.waitUntil(
         recordResolveV2(db, {
           request,

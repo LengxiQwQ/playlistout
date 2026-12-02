@@ -1622,6 +1622,28 @@ async function runAllTests() {
     }
   });
 
+  await test('Rejects plain non-playlist text, self plugin URLs, and user profile URLs locally without calling API', async () => {
+    const calls = installHttpMock([]);
+    try {
+      await assert.rejects(
+        async () => await plugin.importMusicSheet('我为仙帝'),
+        /有效的公开歌单链接/
+      );
+      await assert.rejects(
+        async () => await plugin.importMusicSheet('https://playlistout.lengxiqwq.com/plugins/musicfree/test.js'),
+        /插件或官网链接/
+      );
+      await assert.rejects(
+        async () => await plugin.importMusicSheet('https://music.163.com/user/home?id=1825474783'),
+        /暂不支持直接导入用户主页/
+      );
+      assert.strictEqual(calls.length, 0, 'Local pre-validation must not issue network requests');
+    } finally {
+      delete globalThis.axios;
+      plugin._setHostBridge(null);
+    }
+  });
+
   await test('Embedded media URL allowlist rejects unknown hosts and protocol spoofing', () => {
     const allowed = plugin._isAllowedEmbeddedMediaUrl;
     assert(allowed('https://ws.stream.qqmusic.qq.com/a.mp3'), 'QQ CDN must be allowed');

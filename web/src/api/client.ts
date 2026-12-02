@@ -58,6 +58,7 @@ export {
   recordExportFormats,
   recordBatchExportPlaylists,
   recordClipboardEvent,
+  recordResolveEvent,
   submitFeedback,
   type ReferrerSource,
   type ExportFormat,

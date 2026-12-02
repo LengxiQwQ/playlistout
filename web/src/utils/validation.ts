@@ -7,12 +7,14 @@ export interface ValidationResult {
   valid: boolean;
   error?: string;
   code?: 'INVALID_INPUT' | 'UNSUPPORTED_URL';
-  reason?: 'empty' | 'too_long';
+  reason?: 'empty' | 'too_long' | 'invalid_text' | 'non_playlist_url';
   kind?: InputKind;
   platform?: PlatformType;
   extractedUin?: string;
   cleanedInput?: string;
 }
+
+const QQ_UIN_PATTERN = /^(?:\d{4,15}|ow[a-zA-Z0-9_-]{10,32})$/;
 
 /**
  * Cleanly extracts a playlist/profile URL or raw numeric ID from mixed share text.
@@ -95,7 +97,7 @@ export function extractUinFromProfileUrl(input: string): string | null {
 
       if (isProfilePath || !isPlaylist) {
         const uin = parsed.searchParams.get('uin') || parsed.searchParams.get('hostuin');
-        if (uin && /^\d{4,15}$/.test(uin.trim())) {
+        if (uin && QQ_UIN_PATTERN.test(uin.trim())) {
           return uin.trim();
         }
       }
@@ -271,6 +273,109 @@ export const VALIDATION_RULES: ValidationRule[] = [
 ];
 
 /**
+ * Rejects self-origin links (like plugin URLs) and non-playlist pages on supported
+ * music domains (bare homepages, single tracks, albums, artists) before hitting the API.
+ */
+function detectNonPlaylistUrl(trimmed: string): ValidationResult | null {
+  if (!/^https?:\/\//i.test(trimmed)) return null;
+
+  let parsed: URL;
+  try {
+    const normalized = trimmed.replace(/#\/?/, '/');
+    parsed = new URL(normalized);
+  } catch {
+    return null;
+  }
+
+  const host = parsed.hostname.toLowerCase();
+  const pathAndQuery = `${parsed.pathname}${parsed.search}`.toLowerCase();
+
+  const isSelfDomain =
+    host === 'playlistout.com' ||
+    host.endsWith('.playlistout.com') ||
+    host === 'playlistout.lengxiqwq.com' ||
+    host === 'playlistout.pages.dev' ||
+    host === 'lengxiqwq.github.io';
+
+  if (isSelfDomain) {
+    return {
+      valid: false,
+      code: 'UNSUPPORTED_URL',
+      reason: 'non_playlist_url',
+      error: parsed.pathname.includes('/plugins/')
+        ? '这是播放器插件订阅/安装地址，请复制到对应播放器插件设置中，而不是粘贴到歌单解析框。'
+        : '这是 PlaylistOut 官网链接，请粘贴需要解析的音乐平台歌单链接或数字 ID。',
+    };
+  }
+
+  const isSupportedMusicHost =
+    /(?:^|\.)y\.qq\.com$|^(?:.*\.)?music\.qq\.com$/i.test(host) ||
+    /^(?:y\.)?music\.163\.com$/i.test(host) ||
+    /(?:^|\.)kugou\.com$/i.test(host) ||
+    /(?:^|\.)kuwo\.cn$/i.test(host) ||
+    /(?:^|\.)migu\.cn$/i.test(host) ||
+    /^(?:qishui\.|music\.)douyin\.com$|^(?:.*\.)?qishui\.com$/i.test(host) ||
+    host === 'open.spotify.com' ||
+    host === 'music.apple.com' ||
+    /^(?:music\.|www\.|m\.)?youtube\.com$|^youtu\.be$/i.test(host);
+
+  if (!isSupportedMusicHost) return null;
+
+  // Explicit activity share page without collection/songlist/user identifiers
+  if (
+    host === 'activity.kugou.com' &&
+    /\/share\/v-/i.test(parsed.pathname) &&
+    !/(?:global_specialid=|collection_\d+|gcid_|src_cid=|listid=|[?&](?:uid|userid)=\d+)/i.test(pathAndQuery)
+  ) {
+    return {
+      valid: false,
+      code: 'INVALID_INPUT',
+      reason: 'non_playlist_url',
+      error: '仅支持公开歌单或用户主页链接，暂不支持该酷狗活动分享页。',
+    };
+  }
+
+  // Allow shortlinks and explicit playlist/profile indicators through
+  if (
+    /(?:fcgi-bin\/u|\b__=|163cn\.tv|t\d?\.kugou\.com|\/s\/|c\.migu\.cn)/i.test(trimmed) ||
+    /(?:playlist|songlist|taoge|playsquare|special\/single|global_specialid=|gcid_|src_cid=|listid=|\/profile|\/user|\/portal\/profile)/i.test(
+      pathAndQuery,
+    ) ||
+    (/[?&](?:id|disstid|dissid|tid|playlist_id|playlistid|list|uin|hostuin)=/i.test(pathAndQuery) &&
+      !/^\/(?:song|album|artist|singer|mv|dj|program|track)\b/i.test(parsed.pathname))
+  ) {
+    return null;
+  }
+
+  // Bare root homepage (e.g. https://music.163.com/ or https://y.qq.com/)
+  if (parsed.pathname === '/' || parsed.pathname === '') {
+    return {
+      valid: false,
+      code: 'INVALID_INPUT',
+      reason: 'non_playlist_url',
+      error: '这是音乐平台首页链接，请进入具体歌单或个人主页后复制分享链接。',
+    };
+  }
+
+  // Explicit single-track, album, artist, MV, or activity non-playlist pages
+  if (
+    /^(?:\/(?:[a-z]{2}|intl-[a-z-]+))?\/(?:song|songdetail|album|albumdetail|artist|singer|mv|dj|program|track|episode|show|mixsong|play_detail|album_detail|singer_detail)(?:\/|$)/i.test(
+      parsed.pathname,
+    ) ||
+    /\/share\/track(?:\/|$)/i.test(parsed.pathname)
+  ) {
+    return {
+      valid: false,
+      code: 'INVALID_INPUT',
+      reason: 'non_playlist_url',
+      error: '仅支持公开歌单或用户主页链接，暂不支持单曲、专辑、歌手或活动页链接。',
+    };
+  }
+
+  return null;
+}
+
+/**
  * Validates user input client-side before sending an API request.
  * Supports:
  * - Public QQ Music, NetEase Cloud Music, KuGou Music, Qishui Music & Kuwo Music playlist URLs
@@ -304,8 +409,14 @@ export function validatePlaylistInput(input: string): ValidationResult {
     return {
       valid: false,
       code: 'UNSUPPORTED_URL',
+      reason: 'non_playlist_url',
       error: '当前版本支持 QQ 音乐、网易云音乐、酷狗音乐、汽水音乐、酷我音乐、咪咕音乐、Spotify、Apple Music 与 YouTube Music 公开歌单。',
     };
+  }
+
+  const nonPlaylistRejection = detectNonPlaylistUrl(trimmed);
+  if (nonPlaylistRejection) {
+    return nonPlaylistRejection;
   }
 
   for (const rule of VALIDATION_RULES) {
@@ -325,6 +436,7 @@ export function validatePlaylistInput(input: string): ValidationResult {
   return {
     valid: false,
     code: 'UNSUPPORTED_URL',
+    reason: /^https?:\/\//i.test(trimmed) ? 'non_playlist_url' : 'invalid_text',
     error: '请输入有效的 QQ 音乐、网易云音乐、酷狗音乐、汽水音乐、酷我音乐、咪咕音乐、Spotify、Apple Music 或 YouTube Music 歌单链接、用户主页链接或数字 ID。',
   };
 }

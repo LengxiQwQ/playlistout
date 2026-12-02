@@ -8,7 +8,7 @@ import {
 } from '../constants/platforms';
 import type { SupportedPlatform } from '../utils/platform';
 import { validatePlaylistInput } from '../utils/validation';
-import { parsePlaylist, fetchUserPlaylists, submitFeedback, clearParseCache } from '../api/client';
+import { parsePlaylist, fetchUserPlaylists, recordResolveEvent, submitFeedback, clearParseCache } from '../api/client';
 import { clearKugouAuth, getKugouAuth } from '../utils/kugouAuth';
 import { trackClarityEvent, setClarityTag, classifyPlaylistSize } from '../analytics/clarity';
 import { pickLookupFailure } from '../utils/lookupFailure';
@@ -204,7 +204,6 @@ export function usePlaylistParser(options: UsePlaylistParserOptions) {
           message: validation.error || '请输入有效的歌单链接、QQ 号或主页链接。',
           details: validation.reason ? { reason: validation.reason } : undefined,
         });
-        recordClarityParseFailure();
         return;
       }
 
@@ -317,20 +316,37 @@ export function usePlaylistParser(options: UsePlaylistParserOptions) {
         // Case B: Short link -> Try single playlist first, fallback to user profile (qqmusic/netease/kugou only)
         if (validation.kind === 'short_link') {
           const platform = resolveSinglePlatform(validation.platform);
+          const userFallbackPlatform = resolveShortLinkUserFallbackPlatform(platform);
+          const shortStartTime = Date.now();
+          const probePlaylistSilently = Boolean(userFallbackPlatform);
           const singleRes = channelHint
-            ? await parsePlaylist(targetUrl, controller.signal, platform, undefined, undefined, channelHint).catch(() => null)
-            : await parsePlaylist(targetUrl, controller.signal, platform).catch(() => null);
+            ? await parsePlaylist(targetUrl, controller.signal, platform, undefined, probePlaylistSilently, channelHint).catch(() => null)
+            : await parsePlaylist(targetUrl, controller.signal, platform, undefined, probePlaylistSilently).catch(() => null);
           if (isStale()) return;
 
           if (singleRes && singleRes.success && singleRes.data) {
+            if (probePlaylistSilently) {
+              void recordResolveEvent({
+                platform: singleRes.data.platform || platform || 'qqmusic',
+                outcome: 'success_playlist',
+                trackCount: singleRes.data.trackCount ?? singleRes.data.tracks?.length,
+                latencyMs: Date.now() - shortStartTime,
+              });
+            }
             applyPlaylistResult(singleRes.data, { platformHint: platform || 'unknown', skipScroll });
             return;
           }
 
           // Fallback to user playlists (only supported for qqmusic / netease / kugou)
-          const userFallbackPlatform = resolveShortLinkUserFallbackPlatform(platform);
+          const singleErrCode = singleRes && !singleRes.success ? singleRes.error?.code : undefined;
+          const shouldTryUserFallback =
+            Boolean(userFallbackPlatform) &&
+            singleErrCode !== 'RATE_LIMITED' &&
+            singleErrCode !== 'UPSTREAM_ERROR' &&
+            singleErrCode !== 'UPSTREAM_TIMEOUT';
+
           let userRes: ApiResponse<UserPlaylistsData> | null = null;
-          if (userFallbackPlatform) {
+          if (shouldTryUserFallback && userFallbackPlatform) {
             userRes = await fetchUserPlaylists(targetUrl, controller.signal, userFallbackPlatform).catch(() => null);
             if (isStale()) return;
 
@@ -338,6 +354,13 @@ export function usePlaylistParser(options: UsePlaylistParserOptions) {
               applyUserPlaylistsResult(userRes.data, userFallbackPlatform);
               return;
             }
+          } else if (probePlaylistSilently && singleRes && !singleRes.success && singleErrCode) {
+            void recordResolveEvent({
+              platform: platform || 'unknown',
+              outcome: 'failure',
+              failureCode: singleErrCode.toLowerCase(),
+              latencyMs: Date.now() - shortStartTime,
+            });
           }
 
           setError(
@@ -398,11 +421,12 @@ export function usePlaylistParser(options: UsePlaylistParserOptions) {
             return;
           }
 
+          const probeStartTime = Date.now();
           const [qqSingleRes, qqUserRes, neteaseSingleRes, neteaseUserRes] = await Promise.all([
-            parsePlaylist(targetUrl, controller.signal, 'qqmusic').catch(() => null),
-            fetchUserPlaylists(targetUrl, controller.signal, 'qqmusic').catch(() => null),
-            parsePlaylist(targetUrl, controller.signal, 'netease').catch(() => null),
-            fetchUserPlaylists(targetUrl, controller.signal, 'netease').catch(() => null),
+            parsePlaylist(targetUrl, controller.signal, 'qqmusic', undefined, true).catch(() => null),
+            fetchUserPlaylists(targetUrl, controller.signal, 'qqmusic', undefined, true).catch(() => null),
+            parsePlaylist(targetUrl, controller.signal, 'netease', undefined, true).catch(() => null),
+            fetchUserPlaylists(targetUrl, controller.signal, 'netease', undefined, true).catch(() => null),
           ]);
 
           if (isStale()) return;
@@ -463,17 +487,31 @@ export function usePlaylistParser(options: UsePlaylistParserOptions) {
 
           if (candidates.length === 0) {
             // Rate limiting / upstream / network failures must not be reported as "not found".
-            setError(
-              pickLookupFailure([qqSingleRes, qqUserRes, neteaseSingleRes, neteaseUserRes], {
-                code: 'PLAYLIST_NOT_FOUND',
-                message: `在 QQ 音乐 与 网易云音乐 中均未找到 ID 为 “${targetUrl}” 的歌单或用户公开主页，请检查输入是否正确。`,
-              }),
-            );
+            const pickedFailure = pickLookupFailure([qqSingleRes, qqUserRes, neteaseSingleRes, neteaseUserRes], {
+              code: 'PLAYLIST_NOT_FOUND',
+              message: `在 QQ 音乐 与 网易云音乐 中均未找到 ID 为 “${targetUrl}” 的歌单或用户公开主页，请检查输入是否正确。`,
+            });
+            void recordResolveEvent({
+              platform: 'unknown',
+              outcome: 'failure',
+              failureCode: pickedFailure.code.toLowerCase(),
+              latencyMs: Date.now() - probeStartTime,
+            });
+            setError(pickedFailure);
             setState('error');
             recordClarityParseFailure();
           } else if (candidates.length === 1) {
             // Unambiguous: Directly load matched item
             const only = candidates[0];
+            void recordResolveEvent({
+              platform: only.platform,
+              outcome: only.type === 'playlist' ? 'success_playlist' : 'success_user',
+              trackCount:
+                only.type === 'playlist'
+                  ? ((only.data as Playlist).trackCount ?? (only.data as Playlist).tracks?.length)
+                  : undefined,
+              latencyMs: Date.now() - probeStartTime,
+            });
             if (only.type === 'playlist') {
               applyPlaylistResult(only.data as Playlist, { platformHint: only.platform });
             } else {
@@ -481,6 +519,12 @@ export function usePlaylistParser(options: UsePlaylistParserOptions) {
             }
           } else {
             // Ambiguous: 2 or more targets matched across platforms/types
+            void recordResolveEvent({
+              platform: 'unknown',
+              outcome: 'failure',
+              failureCode: 'ambiguous_input',
+              latencyMs: Date.now() - probeStartTime,
+            });
             openDisambiguation(candidates, targetUrl);
             setState('idle');
           }
@@ -589,6 +633,20 @@ export function usePlaylistParser(options: UsePlaylistParserOptions) {
   const handleFeedback = useCallback(async () => {
     const currentError = errorRef.current;
     if (!currentError || feedbackSubmittedRef.current) return;
+    const reason =
+      typeof currentError.details === 'object' &&
+      currentError.details !== null &&
+      !Array.isArray(currentError.details)
+        ? (currentError.details as { reason?: unknown }).reason
+        : undefined;
+    if (
+      reason === 'empty' ||
+      reason === 'too_long' ||
+      reason === 'invalid_text' ||
+      reason === 'non_playlist_url'
+    ) {
+      return;
+    }
     const result = await submitFeedback(inputUrlRef.current, currentError.code);
     if (result.success) {
       setFeedbackSubmitted(true);

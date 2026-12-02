@@ -55,8 +55,19 @@ export const ParseErrorAlert: React.FC<ParseErrorAlertProps> = ({
   const isUpstreamOrBusyError =
     isUpstreamError || error.code === 'RATE_LIMITED' || error.code === 'NETWORK_ERROR';
 
+  const errorReason =
+    typeof error.details === 'object' && error.details !== null && !Array.isArray(error.details)
+      ? (error.details as { reason?: unknown }).reason
+      : undefined;
+  const isClientInvalidNoise =
+    errorReason === 'empty' ||
+    errorReason === 'too_long' ||
+    errorReason === 'invalid_text' ||
+    errorReason === 'non_playlist_url';
+
   const showFeedback =
     Boolean(onFeedback) &&
+    !isClientInvalidNoise &&
     error.code !== 'RATE_LIMITED' &&
     error.code !== 'NETWORK_ERROR' &&
     !isKugouAuth &&

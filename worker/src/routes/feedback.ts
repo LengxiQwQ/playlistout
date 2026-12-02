@@ -23,6 +23,11 @@ import {
   FEEDBACK_STATUSES,
   type FeedbackStatus,
 } from '../services/feedback-service';
+import {
+  isKnownNonPlaylistMusicUrl,
+  isPlainNonPlaylistNoise,
+  isSelfOriginInputUrl,
+} from '../services/input-noise';
 import { isEventOriginAllowed } from '../cors';
 import { getClientIp, checkDurableRateLimit } from '../security/rate-limit';
 import { authenticateMaintainerRequest } from '../auth';
@@ -193,7 +198,20 @@ export async function handleFeedback(
     );
   }
 
-  // 6. Submit feedback (best-effort, never throws to user)
+  // 6. Filter out plain invalid non-playlist text, self-origin URLs, and obvious single-track/homepage URLs
+  if (
+    isPlainNonPlaylistNoise(obj.url) ||
+    isSelfOriginInputUrl(obj.url) ||
+    isKnownNonPlaylistMusicUrl(obj.url)
+  ) {
+    return jsonResponse(
+      { success: true, alreadyReported: false, reportCount: 0 },
+      200,
+      feedbackHeaders,
+    );
+  }
+
+  // 7. Submit feedback (best-effort, never throws to user)
   try {
     const result = await submitFeedback(
       env.DB,

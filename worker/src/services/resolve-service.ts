@@ -28,6 +28,11 @@ import { parsePlaylistService } from './playlist-service';
 import { fetchUserPlaylistsService } from './user-service';
 import { submitFeedback } from './feedback-service';
 import { extractCleanUrlOrInput } from '../utils/clean-url';
+import {
+  isPlainNonPlaylistNoise,
+  isReportableAutoFeedback,
+  isSelfOriginInputUrl,
+} from './input-noise';
 import { providerRegistry, type SupportedPlatform } from '../providers';
 import { recordResolveV2 } from '../analytics/v2-recorder';
 import { createAnalyticsRequestContextV2 } from '../analytics/context';
@@ -75,6 +80,7 @@ interface ResolveTracking {
   requestedType: ResolveRequestedType;
   requestedPlatform: ResolveRequestedPlatform;
   providerFailurePath?: ProviderFailurePath;
+  isUserProfileConflict?: boolean;
 }
 
 interface ProbeResultWithPlatform {
@@ -234,54 +240,54 @@ function recordResolveFailure(
   };
 
   if (request) {
-    runAsync(
-      recordResolveV2(db, {
-        request,
-        outcome: 'failure',
-        platform,
-        latencyMs: Date.now() - startTime,
-        inputType,
-        requestedType: tracking.requestedType,
-        requestedPlatform: tracking.requestedPlatform,
-        failureCode,
-        failureClass,
-        failureStage,
-        providerFailurePath: providerFailurePath !== 'not_applicable' ? providerFailurePath : undefined,
-        endpoint: 'resolve',
-        hashSalt,
-      }),
-    );
+    const isUnattributedPlainNoise =
+      tracking.requestedPlatform === 'auto' &&
+      (rawCode === 'UNSUPPORTED_URL' || rawCode === 'INVALID_INPUT') &&
+      (isPlainNonPlaylistNoise(rawInput || '') || isSelfOriginInputUrl(rawInput || ''));
+
+    if (!isUnattributedPlainNoise) {
+      runAsync(
+        recordResolveV2(db, {
+          request,
+          outcome: 'failure',
+          platform,
+          latencyMs: Date.now() - startTime,
+          inputType,
+          requestedType: tracking.requestedType,
+          requestedPlatform: tracking.requestedPlatform,
+          failureCode,
+          failureClass,
+          failureStage,
+          providerFailurePath: providerFailurePath !== 'not_applicable' ? providerFailurePath : undefined,
+          endpoint: 'resolve',
+          hashSalt,
+        }),
+      );
+    }
 
     // Auto-record diagnosable format/parsing failures into feedback registry for developer debugging & repair
     const requestCtx = createAnalyticsRequestContextV2(request);
-    const diagnosableErrorCodes = new Set([
-      'INVALID_INPUT',
-      'UNSUPPORTED_URL',
-      'PARSE_ERROR',
-      'INCOMPLETE_PLAYLIST',
-    ]);
     if (
       !requestCtx.isAutomated &&
-      diagnosableErrorCodes.has(rawCode) &&
-      rawInput &&
-      rawInput.trim().length > 0
+      isReportableAutoFeedback(rawInput || '', rawCode, {
+        requestedType: tracking.requestedType,
+        isUserProfileConflict: tracking.isUserProfileConflict,
+      })
     ) {
       const trimmed = rawInput.trim();
-      if (!/^(?:javascript|data|vbscript):/i.test(trimmed)) {
-        const sanitized = trimmed
-          .slice(0, 1024)
-          .replace(/\b(password|token|secret|access_token|cookie|auth|apikey|api_key)=([^&\s]+)/gi, '$1=[REDACTED]');
+      const sanitized = trimmed
+        .slice(0, 1024)
+        .replace(/\b(password|token|secret|access_token|cookie|auth|apikey|api_key)=([^&\s]+)/gi, '$1=[REDACTED]');
 
-        runAsync(
-          submitFeedback(
-            db,
-            sanitized,
-            rawCode as any,
-            platform !== 'unknown' ? platform : undefined,
-            request,
-          ).catch(() => {}),
-        );
-      }
+      runAsync(
+        submitFeedback(
+          db,
+          sanitized,
+          rawCode as any,
+          platform !== 'unknown' ? platform : undefined,
+          request,
+        ).catch(() => {}),
+      );
     }
   }
 }
@@ -428,6 +434,7 @@ async function resolveServiceCore(
     // Reject type constraint conflict
     const isExplicitProfile = Boolean(userProfileProvider);
     if (normalizedType === 'playlist' && isExplicitProfile) {
+      tracking.isUserProfileConflict = true;
       throw new ProviderError(
         'INVALID_INPUT',
         'Input URL is a user profile, which conflicts with specified type constraint "playlist".',

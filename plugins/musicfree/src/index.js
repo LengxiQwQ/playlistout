@@ -1471,6 +1471,34 @@ async function importMusicSheet(urlLike) {
     return parseJsonTracks(fileContent, `本地文件 (${targetPath})`);
   }
 
+  // 4.5. 本地前置拦截明显无效的纯文本、插件自身地址或用户主页（避免误打云端 API 或污染反馈列表）
+  var isSelfUrl = /^https?:\/\/(?:[a-zA-Z0-9-]+\.)*(?:playlistout\.com|playlistout\.lengxiqwq\.com|playlistout\.pages\.dev|lengxiqwq\.github\.io)(?:\/|$)/i.test(trimmed);
+  if (isSelfUrl) {
+    throw new Error('这是 PlaylistOut 插件或官网链接，不是歌单地址；请复制音乐平台分享的公开歌单链接后再导入');
+  }
+
+  var hasHttpOrMusicDomain =
+    /https?:\/\/[^\s]+/i.test(trimmed) ||
+    /(?:y\.qq\.com|music\.qq\.com|music\.163\.com|y\.music\.163\.com|163cn\.tv|kugou\.com|qishui\.douyin\.com|music\.douyin\.com|qishui\.com|kuwo\.cn|migu\.cn|open\.spotify\.com|spotify\.link|spoti\.fi|music\.apple\.com|youtube\.com|youtu\.be)/i.test(trimmed);
+  var isNumericOrKnownId =
+    /^\d{4,20}$/.test(trimmed) ||
+    /(?:gcid_[a-zA-Z0-9]+|src_cid=[a-zA-Z0-9]+|collection_\d+_\d+_\d+_\d+|kugou_cloudlist_\d+|special\/single\/\d+|global_specialid=|^(?:PL|RD|OLAK5uy_|VL)[A-Za-z0-9_-]{10,}$)/i.test(trimmed);
+
+  if (!hasHttpOrMusicDomain && !isNumericOrKnownId) {
+    throw new Error('请输入有效的公开歌单链接或数字 ID（不支持直接输入歌名或普通文字）');
+  }
+
+  var isExplicitUserProfile =
+    (/(?:music\.163\.com|y\.music\.163\.com)/i.test(trimmed) &&
+      !/(?:playlist|songlist)/i.test(trimmed) &&
+      /(?:\/user\/|\/m\/user|\/user\?|\/user\/home\?)/i.test(trimmed)) ||
+    (/(?:y\.qq\.com|music\.qq\.com)/i.test(trimmed) &&
+      !/(?:playlist|taoge|playsquare)/i.test(trimmed) &&
+      /(?:portal\/profile|\/profile)/i.test(trimmed));
+  if (isExplicitUserProfile) {
+    throw new Error('插件仅支持导入单个公开歌单链接，暂不支持直接导入用户主页；请先在官网解析主页后导出单个歌单');
+  }
+
   // 5. 在线云端 API 解析模式 (调用 PlaylistOut 生产 API: QQ/网易云/酷狗/汽水)
   const apiUrl = `https://playlistout-api.lengxiqwq.com/api/v1/resolve?q=${encodeURIComponent(
     trimmed

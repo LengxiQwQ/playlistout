@@ -1474,5 +1474,30 @@ describe('Kugou Provider Unit Tests', () => {
         details: { authRequired: true, platform: 'kugou' },
       });
     });
+
+    it('wraps Kugou gateway network/JSON errors into UPSTREAM_ERROR / PARSE_ERROR instead of 500 INTERNAL_ERROR', async () => {
+      const originalFetch = globalThis.fetch;
+      try {
+        globalThis.fetch = vi.fn().mockRejectedValueOnce(new TypeError('network reset'));
+        const { fetchKugouUserPlaylists } = await import('./client');
+        await expect(fetchKugouUserPlaylists('tok', '1425711902')).rejects.toMatchObject({
+          code: 'UPSTREAM_ERROR',
+          statusCode: 502,
+        });
+
+        globalThis.fetch = vi.fn().mockResolvedValueOnce({
+          ok: true,
+          json: async () => {
+            throw new SyntaxError('Unexpected token < in JSON');
+          },
+        } as unknown as Response);
+        await expect(fetchKugouUserPlaylists('tok', '1425711902')).rejects.toMatchObject({
+          code: 'PARSE_ERROR',
+          statusCode: 502,
+        });
+      } finally {
+        globalThis.fetch = originalFetch;
+      }
+    });
   });
 });

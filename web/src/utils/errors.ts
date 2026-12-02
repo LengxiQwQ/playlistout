@@ -48,8 +48,14 @@ export function resolveErrorMessage(error: ApiError, t: Translations): string {
       if (details?.reason === 'too_long') {
         return t.errors.inputTooLong;
       }
+      if (details?.reason === 'non_playlist_url' && error.message) {
+        return error.message;
+      }
       return t.errors.invalidInput;
     case 'UNSUPPORTED_URL':
+      if (details?.reason === 'non_playlist_url' && error.message) {
+        return error.message;
+      }
       return t.errors.unsupportedUrl;
     case 'PLAYLIST_NOT_FOUND':
       return t.errors.playlistNotFound;

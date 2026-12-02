@@ -15,6 +15,7 @@ export async function fetchUserPlaylists(
   signal?: AbortSignal,
   platform?: 'qqmusic' | 'netease' | 'kugou',
   authOptions?: { token?: string; userid?: string },
+  isSample?: boolean,
 ): Promise<ApiResponse<UserPlaylistsData>> {
   try {
     const platformParam = platform ? `&platform=${encodeURIComponent(platform)}` : '';
@@ -34,6 +35,9 @@ export async function fetchUserPlaylists(
     const userHeaders: Record<string, string> = {
       Accept: 'application/json',
     };
+    if (isSample) {
+      userHeaders['X-Sample-Request'] = '1';
+    }
     if (token) {
       userHeaders['Authorization'] = `Bearer ${token}`;
       if (userid) {

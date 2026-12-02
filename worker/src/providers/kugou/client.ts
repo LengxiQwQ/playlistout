@@ -29,6 +29,44 @@ import {
 
 const MOBILE_UA =
   'Mozilla/5.0 (iPhone; CPU iPhone OS 16_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.5 Mobile/15E148 Safari/604.1';
+const KUGOU_FETCH_TIMEOUT_MS = 15000;
+const KUGOU_COLLECTION_CONCURRENCY = 4;
+
+async function fetchKugouResponse(
+  url: string,
+  init: RequestInit,
+  label: string,
+  timeoutMs: number = KUGOU_FETCH_TIMEOUT_MS,
+): Promise<Response> {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, {
+      ...init,
+      signal: controller.signal,
+    });
+  } catch (err: unknown) {
+    if (err instanceof ProviderError) throw err;
+    if (err instanceof Error && err.name === 'AbortError') {
+      throw new ProviderError('UPSTREAM_TIMEOUT', `${label} timed out after ${timeoutMs}ms.`, 504);
+    }
+    throw new ProviderError(
+      'UPSTREAM_ERROR',
+      `${label} network error: ${err instanceof Error ? err.message : String(err)}`,
+      502,
+    );
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
+
+async function parseKugouJson<T>(response: Response, label: string): Promise<T> {
+  try {
+    return (await response.json()) as T;
+  } catch {
+    throw new ProviderError('PARSE_ERROR', `Failed to parse ${label} response as JSON.`, 502);
+  }
+}
 
 export interface KugouAuthCredentials {
   token?: string;
@@ -134,7 +172,7 @@ export async function fetchKugouUserProfile(
   };
   queryParams.signature = signKugouGatewayParams(queryParams, dataStr, KUGOU_LITE_SALT);
 
-  const response = await fetch(
+  const response = await fetchKugouResponse(
     `https://gateway.kugou.com/v3/get_my_info?${new URLSearchParams(queryParams).toString()}`,
     {
       method: 'POST',
@@ -152,6 +190,7 @@ export async function fetchKugouUserProfile(
       },
       body: dataStr,
     },
+    'Kugou user profile gateway',
   );
 
   if (!response.ok) {
@@ -162,14 +201,14 @@ export async function fetchKugouUserProfile(
     );
   }
 
-  const json = (await response.json()) as {
+  const json = await parseKugouJson<{
     status?: number;
     error_code?: number;
     error?: string;
     msg?: string;
     message?: string;
     data?: Record<string, unknown> & { info?: Record<string, unknown> };
-  };
+  }>(response, 'Kugou user profile gateway');
 
   if (json.status !== 1) {
     if (isKugouAuthError(json)) {
@@ -239,7 +278,17 @@ async function fetchSpecialPlaylist(specialId: string, originalUrl?: string): Pr
 
   while (page <= maxPages) {
     const songUrl = `http://mobilecdn.kugou.com/api/v3/special/song?specialid=${specialId}&page=${page}&pagesize=${pageSize}&version=9108&area_code=1`;
-    const songRes = await fetch(songUrl, { headers: { 'User-Agent': MOBILE_UA } });
+    let songRes: Response;
+    try {
+      songRes = await fetchKugouResponse(
+        songUrl,
+        { headers: { 'User-Agent': MOBILE_UA } },
+        'Kugou special playlist',
+      );
+    } catch (err) {
+      if (rawSongs.length > 0) break;
+      throw err;
+    }
 
     if (!songRes.ok) {
       if (rawSongs.length > 0) break;
@@ -250,7 +299,7 @@ async function fetchSpecialPlaylist(specialId: string, originalUrl?: string): Pr
       );
     }
 
-    const songJson = (await songRes.json()) as {
+    let songJson: {
       status?: number;
       errcode?: number;
       data?: {
@@ -258,6 +307,12 @@ async function fetchSpecialPlaylist(specialId: string, originalUrl?: string): Pr
         total?: number;
       };
     };
+    try {
+      songJson = await parseKugouJson(songRes, 'Kugou special playlist');
+    } catch (err) {
+      if (rawSongs.length > 0) break;
+      throw err;
+    }
 
     const pageSongs = songJson.data?.info;
     if (!Array.isArray(pageSongs) || pageSongs.length === 0) {
@@ -331,13 +386,17 @@ async function fetchSonglistH5Output(gcid: string): Promise<{
   encodeGic?: string;
 }> {
   const url = `https://m.kugou.com/songlist/${gcid}/`;
-  const response = await fetch(url, {
-    method: 'GET',
-    headers: {
-      'User-Agent': MOBILE_UA,
-      Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+  const response = await fetchKugouResponse(
+    url,
+    {
+      method: 'GET',
+      headers: {
+        'User-Agent': MOBILE_UA,
+        Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+      },
     },
-  });
+    'Kugou songlist H5',
+  );
 
   if (!response.ok) {
     throw new ProviderError(
@@ -435,22 +494,33 @@ async function fetchCloudlistAllTracks(options: {
     const queryString = new URLSearchParams(queryParams).toString();
     const url = `https://gateway.kugou.com/v4/get_list_all_file?${queryString}`;
 
-    const response = await fetch(url, {
-      method: 'POST',
-      headers: {
-        'User-Agent': 'Android15-1070-11083-46-0-DiscoveryDRADProtocol-wifi',
-        'Content-Type': 'application/json',
-        'x-router': 'cloudlist.service.kugou.com',
-        dfid: '-',
-        clienttime,
-        mid,
-        'kg-rc': '1',
-        'kg-thash': '5d816a0',
-        'kg-rec': '1',
-        'kg-rf': 'B9EDA08A64250DEFFBCADDEE00F8F25F',
-      },
-      body: dataStr,
-    });
+    let response: Response;
+    try {
+      response = await fetchKugouResponse(
+        url,
+        {
+          method: 'POST',
+          headers: {
+            'User-Agent': 'Android15-1070-11083-46-0-DiscoveryDRADProtocol-wifi',
+            'Content-Type': 'application/json',
+            'x-router': 'cloudlist.service.kugou.com',
+            dfid: '-',
+            clienttime,
+            mid,
+            'kg-rc': '1',
+            'kg-thash': '5d816a0',
+            'kg-rec': '1',
+            'kg-rf': 'B9EDA08A64250DEFFBCADDEE00F8F25F',
+          },
+          body: dataStr,
+        },
+        'Kugou cloudlist gateway',
+      );
+    } catch (err) {
+      if (page === 1) throw err;
+      abortedPrematurely = true;
+      break;
+    }
 
     if (!response.ok) {
       if (page === 1) {
@@ -464,7 +534,7 @@ async function fetchCloudlistAllTracks(options: {
       break;
     }
 
-    const json = (await response.json()) as {
+    let json: {
       status?: number;
       error_code?: number;
       data?: {
@@ -472,6 +542,13 @@ async function fetchCloudlistAllTracks(options: {
         count?: number;
       };
     };
+    try {
+      json = await parseKugouJson(response, 'Kugou cloudlist gateway');
+    } catch (err) {
+      if (page === 1) throw err;
+      abortedPrematurely = true;
+      break;
+    }
 
     if (json.status !== 1 || !Array.isArray(json.data?.info)) {
       if (isKugouAuthError(json)) {
@@ -658,12 +735,10 @@ export async function fetchKugouCollectionPlaylist(target: KugouTarget): Promise
 
   // 2. Fetch full track list with pagination from pubsongscdn.kugou.com
   const allSongs: KugouRawSong[] = [];
-  let page = 1;
   const pagesize = 100;
-  let totalCount = Infinity;
   const maxPages = 50; // Safety cap (up to 5,000 tracks)
 
-  while (allSongs.length < totalCount && page <= maxPages) {
+  const fetchCollectionPage = async (pageNum: number): Promise<{ totalCount: number; batch: KugouRawSong[] }> => {
     const nowMs = Date.now();
     const params: Record<string, string> = {
       srcappid: '2919',
@@ -677,7 +752,7 @@ export async function fetchKugouCollectionPlaylist(target: KugouTarget): Promise
       token: '',
       type: '0',
       module: 'playlist',
-      page: String(page),
+      page: String(pageNum),
       pagesize: String(pagesize),
       global_collection_id: collectionId,
     };
@@ -686,15 +761,18 @@ export async function fetchKugouCollectionPlaylist(target: KugouTarget): Promise
     params.signature = md5(KUGOU_SONGINFO_KEY + pairs + KUGOU_SONGINFO_KEY);
 
     const pageUrl = `https://pubsongscdn.kugou.com/v2/get_other_list_file?${new URLSearchParams(params).toString()}`;
-    const res = await fetch(pageUrl, {
-      headers: {
-        'User-Agent': MOBILE_UA,
-        Referer: 'https://activity.kugou.com/',
+    const res = await fetchKugouResponse(
+      pageUrl,
+      {
+        headers: {
+          'User-Agent': MOBILE_UA,
+          Referer: 'https://activity.kugou.com/',
+        },
       },
-    });
+      'Kugou collection playlist',
+    );
 
     if (!res.ok) {
-      if (allSongs.length > 0) break;
       throw new ProviderError(
         'UPSTREAM_ERROR',
         `Failed to fetch songs from Kugou collection (HTTP ${res.status})`,
@@ -702,9 +780,8 @@ export async function fetchKugouCollectionPlaylist(target: KugouTarget): Promise
       );
     }
 
-    const json = (await res.json()) as Record<string, any>;
+    const json = await parseKugouJson<Record<string, any>>(res, 'Kugou collection playlist');
     if (json.status !== 1 || !json.data || !Array.isArray(json.data.info)) {
-      if (allSongs.length > 0) break;
       throw new ProviderError(
         'PLAYLIST_NOT_FOUND',
         `Kugou collection playlist not found or empty (${json.errmsg || 'no songs'})`,
@@ -712,20 +789,54 @@ export async function fetchKugouCollectionPlaylist(target: KugouTarget): Promise
       );
     }
 
-    totalCount = Number(json.data.count || 0);
-    const batch: KugouRawSong[] = json.data.info;
-    if (batch.length === 0) break;
+    return {
+      totalCount: Number(json.data.count || 0),
+      batch: json.data.info as KugouRawSong[],
+    };
+  };
 
-    // Use first song cover as playlist cover fallback if header cover is missing
-    if (!coverUrl && batch[0]) {
-      coverUrl = batch[0].cover || batch[0].trans_param?.union_cover;
+  const page1 = await fetchCollectionPage(1);
+  if (page1.batch.length > 0) {
+    if (!coverUrl && page1.batch[0]) {
+      coverUrl = page1.batch[0].cover || page1.batch[0].trans_param?.union_cover;
     }
+    allSongs.push(...page1.batch);
+  }
 
-    allSongs.push(...batch);
-    if (allSongs.length >= totalCount || batch.length < pagesize) {
-      break;
+  const totalCount = page1.totalCount;
+  if (page1.batch.length >= pagesize && (totalCount <= 0 || allSongs.length < totalCount)) {
+    if (totalCount > 0) {
+      const targetPages = Math.min(Math.ceil(totalCount / pagesize), maxPages);
+      for (let start = 2; start <= targetPages; start += KUGOU_COLLECTION_CONCURRENCY) {
+        const batchPages: number[] = [];
+        for (let p = start; p < start + KUGOU_COLLECTION_CONCURRENCY && p <= targetPages; p++) {
+          batchPages.push(p);
+        }
+        const results = await Promise.all(
+          batchPages.map((p) => fetchCollectionPage(p).catch(() => null)),
+        );
+        let reachedEnd = false;
+        for (const res of results) {
+          if (!res || res.batch.length === 0) {
+            reachedEnd = true;
+            break;
+          }
+          allSongs.push(...res.batch);
+          if (res.batch.length < pagesize || allSongs.length >= totalCount) {
+            reachedEnd = true;
+            break;
+          }
+        }
+        if (reachedEnd) break;
+      }
+    } else {
+      for (let page = 2; page <= maxPages; page++) {
+        const next = await fetchCollectionPage(page).catch(() => null);
+        if (!next || next.batch.length === 0) break;
+        allSongs.push(...next.batch);
+        if (next.batch.length < pagesize) break;
+      }
     }
-    page++;
   }
 
   // 3. Map tracks through canonical normalizer
@@ -1061,22 +1172,26 @@ export async function fetchKugouUserPlaylists(
   const queryString = new URLSearchParams(queryParams).toString();
   const url = `https://gateway.kugou.com/v7/get_all_list?${queryString}`;
 
-  const response = await fetch(url, {
-    method: 'POST',
-    headers: {
-      'User-Agent': 'Android15-1070-11083-46-0-DiscoveryDRADProtocol-wifi',
-      'Content-Type': 'application/json',
-      'x-router': 'cloudlist.service.kugou.com',
-      dfid: '-',
-      clienttime,
-      mid,
-      'kg-rc': '1',
-      'kg-thash': '5d816a0',
-      'kg-rec': '1',
-      'kg-rf': 'B9EDA08A64250DEFFBCADDEE00F8F25F',
+  const response = await fetchKugouResponse(
+    url,
+    {
+      method: 'POST',
+      headers: {
+        'User-Agent': 'Android15-1070-11083-46-0-DiscoveryDRADProtocol-wifi',
+        'Content-Type': 'application/json',
+        'x-router': 'cloudlist.service.kugou.com',
+        dfid: '-',
+        clienttime,
+        mid,
+        'kg-rc': '1',
+        'kg-thash': '5d816a0',
+        'kg-rec': '1',
+        'kg-rf': 'B9EDA08A64250DEFFBCADDEE00F8F25F',
+      },
+      body: dataStr,
     },
-    body: dataStr,
-  });
+    'Kugou user playlists gateway',
+  );
 
   if (!response.ok) {
     throw new ProviderError(
@@ -1086,7 +1201,7 @@ export async function fetchKugouUserPlaylists(
     );
   }
 
-  const json = (await response.json()) as {
+  const json = await parseKugouJson<{
     status?: number;
     error_code?: number;
     error?: string;
@@ -1104,7 +1219,7 @@ export async function fetchKugouUserPlaylists(
       }>;
       total?: number;
     };
-  };
+  }>(response, 'Kugou user playlists gateway');
 
   if (json.status !== 1) {
     if (isKugouAuthError(json)) {

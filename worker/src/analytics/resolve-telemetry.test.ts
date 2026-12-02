@@ -551,5 +551,39 @@ describe('PlaylistOut Insights R7 — Resolve Failure Telemetry (Deterministic T
     );
     await Promise.all(ctx3._promises);
     expect(captured.some((c) => c.sql.includes('parse_feedback'))).toBe(false);
+
+    // 4. Plain invalid text must not record resolve_failure or enter parse_feedback
+    captured.length = 0;
+    const ctx4 = createMockCtx();
+    const res4 = await worker.fetch(
+      new Request('https://playlistout-api.lengxiqwq.com/api/v1/resolve?q=' + encodeURIComponent('我为仙帝')),
+      { DB: db },
+      ctx4,
+    );
+    expect(res4.status).toBe(400);
+    await Promise.all(ctx4._promises);
+    expect(captured.some((c) => c.sql.includes('parse_feedback'))).toBe(false);
+    expect(captured.some((c) => c.sql.includes('analytics_v2_daily_core'))).toBe(false);
+
+    // 5. Self-origin URL and MusicFree type=playlist user-profile conflicts must not enter parse_feedback
+    captured.length = 0;
+    const ctx5 = createMockCtx();
+    await worker.fetch(
+      new Request('https://playlistout-api.lengxiqwq.com/api/v1/resolve?q=' + encodeURIComponent('https://playlistout.lengxiqwq.com/plugins/musicfree/test.js')),
+      { DB: db },
+      ctx5,
+    );
+    await Promise.all(ctx5._promises);
+    expect(captured.some((c) => c.sql.includes('parse_feedback'))).toBe(false);
+
+    captured.length = 0;
+    const ctx6 = createMockCtx();
+    await worker.fetch(
+      new Request('https://playlistout-api.lengxiqwq.com/api/v1/resolve?q=' + encodeURIComponent('https://music.163.com/user/home?id=3578143534') + '&type=playlist'),
+      { DB: db },
+      ctx6,
+    );
+    await Promise.all(ctx6._promises);
+    expect(captured.some((c) => c.sql.includes('parse_feedback'))).toBe(false);
   });
 });

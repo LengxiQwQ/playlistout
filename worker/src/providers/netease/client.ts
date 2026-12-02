@@ -108,7 +108,19 @@ export async function fetchSongDetails(
       throw new ProviderError('UPSTREAM_ERROR', `NetEase song detail API returned HTTP ${response.status}`, 502);
     }
 
-    const data: RawNeteaseSongDetailResponse = await response.json();
+    let data: RawNeteaseSongDetailResponse & { code?: number; msg?: string; message?: string };
+    try {
+      data = await response.json();
+    } catch {
+      throw new ProviderError('PARSE_ERROR', 'Failed to parse NetEase song detail response as JSON.', 502);
+    }
+    if (typeof data.code === 'number' && data.code !== 200) {
+      throw new ProviderError(
+        'UPSTREAM_ERROR',
+        `NetEase song detail API returned code ${data.code}`,
+        502,
+      );
+    }
     return {
       songs: Array.isArray(data.songs) ? data.songs : [],
       privileges: Array.isArray(data.privileges) ? data.privileges : [],
@@ -152,6 +164,78 @@ export async function fetchNeteasePlaylist(playlistId: string): Promise<Playlist
   let rawJson: RawNeteasePlaylistDetailResponse | undefined;
   let lastUpstreamError: unknown;
 
+  const inspectDetailResponse = async (
+    response: Response,
+    isLegacy = false,
+  ): Promise<RawNeteasePlaylistDetailResponse | null> => {
+    if (!response.ok) {
+      if (response.status === 404) {
+        return { code: 404 };
+      }
+      lastUpstreamError = new ProviderError(
+        'UPSTREAM_ERROR',
+        `NetEase upstream service error (HTTP ${response.status})`,
+        502,
+      );
+      return null;
+    }
+
+    let payload: Record<string, any>;
+    try {
+      payload = (await response.json()) as Record<string, any>;
+    } catch {
+      lastUpstreamError = new ProviderError(
+        'PARSE_ERROR',
+        'Failed to parse NetEase playlist detail response as JSON.',
+        502,
+      );
+      return null;
+    }
+
+    const playlistBody = isLegacy ? payload?.result : payload?.playlist;
+    if (payload && payload.code === 200 && playlistBody) {
+      return isLegacy
+        ? {
+            code: payload.code,
+            playlist: playlistBody as RawNeteasePlaylistDetailResponse['playlist'],
+            privileges: payload.privileges,
+          }
+        : (payload as RawNeteasePlaylistDetailResponse);
+    }
+
+    if (
+      payload &&
+      (payload.code === 401 ||
+        String(payload.msg || '').includes('隐私') ||
+        String(payload.message || '').includes('隐私'))
+    ) {
+      throw new ProviderError(
+        'FORBIDDEN',
+        '该歌单已被创建者设置为隐私。若是您的歌单，请在网易云 App 中将歌单设为公开后再试。',
+        403,
+      );
+    }
+
+    if (payload && payload.code === 404) {
+      return { code: 404 };
+    }
+
+    if (payload && typeof payload.code === 'number' && payload.code !== 200) {
+      lastUpstreamError = new ProviderError(
+        'UPSTREAM_ERROR',
+        `NetEase upstream anti-bot or error (code ${payload.code})`,
+        502,
+      );
+    } else if (payload && !playlistBody) {
+      lastUpstreamError = new ProviderError(
+        'UPSTREAM_ERROR',
+        'NetEase upstream returned empty playlist payload.',
+        502,
+      );
+    }
+    return null;
+  };
+
   // 1. Primary: Try v6 API via POST (avoids datacenter GET -462 anti-bot blocks and provides up to 1000 inline tracks)
   try {
     const v6Response = await fetchWithTimeout('https://music.163.com/api/v6/playlist/detail', {
@@ -159,20 +243,8 @@ export async function fetchNeteasePlaylist(playlistId: string): Promise<Playlist
       headers: postHeaders,
       body: postBody,
     });
-    if (v6Response.ok) {
-      const data = (await v6Response.json()) as RawNeteasePlaylistDetailResponse;
-      if (data && data.code === 200 && data.playlist) {
-        rawJson = data;
-      } else if (data && (data.code === 401 || (data as any).msg?.includes('隐私') || (data as any).message?.includes('隐私'))) {
-        throw new ProviderError('FORBIDDEN', '该歌单已被创建者设置为隐私。若是您的歌单，请在网易云 App 中将歌单设为公开后再试。', 403);
-      } else if (data && data.code === 404) {
-        rawJson = { code: 404 };
-      } else if (data && ((data as any).code === -462 || data.code === 429 || data.code === 503)) {
-        lastUpstreamError = new ProviderError('UPSTREAM_ERROR', `NetEase upstream anti-bot or rate limit (code ${data.code})`, 502);
-      }
-    } else if (v6Response.status >= 500 || v6Response.status === 429) {
-      lastUpstreamError = new ProviderError('UPSTREAM_ERROR', `NetEase upstream service error (HTTP ${v6Response.status})`, 502);
-    }
+    const parsed = await inspectDetailResponse(v6Response);
+    if (parsed) rawJson = parsed;
   } catch (err) {
     if (err instanceof ProviderError && err.code === 'FORBIDDEN') throw err;
     lastUpstreamError = err;
@@ -187,20 +259,8 @@ export async function fetchNeteasePlaylist(playlistId: string): Promise<Playlist
         headers: postHeaders,
         body: postBody,
       });
-      if (v3Response.ok) {
-        const data = (await v3Response.json()) as RawNeteasePlaylistDetailResponse;
-        if (data && data.code === 200 && data.playlist) {
-          rawJson = data;
-        } else if (data && (data.code === 401 || (data as any).msg?.includes('隐私') || (data as any).message?.includes('隐私'))) {
-          throw new ProviderError('FORBIDDEN', '该歌单已被创建者设置为隐私。若是您的歌单，请在网易云 App 中将歌单设为公开后再试。', 403);
-        } else if (data && data.code === 404) {
-          rawJson = { code: 404 };
-        } else if (data && ((data as any).code === -462 || data.code === 429 || data.code === 503)) {
-          lastUpstreamError = new ProviderError('UPSTREAM_ERROR', `NetEase upstream anti-bot or rate limit (code ${data.code})`, 502);
-        }
-      } else if (v3Response.status >= 500 || v3Response.status === 429) {
-        lastUpstreamError = new ProviderError('UPSTREAM_ERROR', `NetEase upstream service error (HTTP ${v3Response.status})`, 502);
-      }
+      const parsed = await inspectDetailResponse(v3Response);
+      if (parsed) rawJson = parsed;
     } catch (err) {
       if (err instanceof ProviderError && err.code === 'FORBIDDEN') throw err;
       lastUpstreamError = err;
@@ -213,24 +273,8 @@ export async function fetchNeteasePlaylist(playlistId: string): Promise<Playlist
     try {
       const legacyUrl = `https://music.163.com/api/playlist/detail?id=${encodeURIComponent(cleanId)}`;
       const legacyResponse = await fetchWithTimeout(legacyUrl, { method: 'GET', headers: commonHeaders });
-      if (legacyResponse.ok) {
-        const legacyJson = (await legacyResponse.json()) as Record<string, any>;
-        if (legacyJson && legacyJson.code === 200 && legacyJson.result) {
-          rawJson = {
-            code: legacyJson.code,
-            playlist: legacyJson.result as RawNeteasePlaylistDetailResponse['playlist'],
-            privileges: legacyJson.privileges,
-          };
-        } else if (legacyJson && (legacyJson.code === 401 || legacyJson.msg?.includes('隐私') || legacyJson.message?.includes('隐私'))) {
-          throw new ProviderError('FORBIDDEN', '该歌单已被创建者设置为隐私。若是您的歌单，请在网易云 App 中将歌单设为公开后再试。', 403);
-        } else if (legacyJson && legacyJson.code === 404) {
-          rawJson = { code: 404 };
-        } else if (legacyJson && (legacyJson.code === -462 || legacyJson.code === 429 || legacyJson.code === 503)) {
-          lastUpstreamError = new ProviderError('UPSTREAM_ERROR', `NetEase upstream anti-bot or rate limit (code ${legacyJson.code})`, 502);
-        }
-      } else if (legacyResponse.status >= 500 || legacyResponse.status === 429) {
-        lastUpstreamError = new ProviderError('UPSTREAM_ERROR', `NetEase upstream service error (HTTP ${legacyResponse.status})`, 502);
-      }
+      const parsed = await inspectDetailResponse(legacyResponse, true);
+      if (parsed) rawJson = parsed;
     } catch (err) {
       if (err instanceof ProviderError && err.code === 'FORBIDDEN') throw err;
       lastUpstreamError = err;
@@ -243,19 +287,10 @@ export async function fetchNeteasePlaylist(playlistId: string): Promise<Playlist
     try {
       const v6GetUrl = `https://music.163.com/api/v6/playlist/detail?id=${encodeURIComponent(cleanId)}`;
       const v6GetResponse = await fetchWithTimeout(v6GetUrl, { method: 'GET', headers: commonHeaders });
-      if (v6GetResponse.ok) {
-        const data = (await v6GetResponse.json()) as RawNeteasePlaylistDetailResponse;
-        if (data && data.playlist) {
-          rawJson = data;
-        } else if (data && data.code === 404) {
-          rawJson = { code: 404 };
-        } else if (data && ((data as any).code === -462 || data.code === 429 || data.code === 503)) {
-          lastUpstreamError = new ProviderError('UPSTREAM_ERROR', `NetEase upstream anti-bot or rate limit (code ${data.code})`, 502);
-        }
-      } else if (v6GetResponse.status >= 500 || v6GetResponse.status === 429) {
-        lastUpstreamError = new ProviderError('UPSTREAM_ERROR', `NetEase upstream service error (HTTP ${v6GetResponse.status})`, 502);
-      }
+      const parsed = await inspectDetailResponse(v6GetResponse);
+      if (parsed) rawJson = parsed;
     } catch (err) {
+      if (err instanceof ProviderError && err.code === 'FORBIDDEN') throw err;
       lastUpstreamError = err;
       // Fall through
     }

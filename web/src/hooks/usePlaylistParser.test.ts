@@ -208,4 +208,65 @@ describe('platform constants & usePlaylistParser helpers (A5.1 / A5.2)', () => {
     expect(options.setViewMode).toHaveBeenLastCalledWith('single');
     expect(options.scrollToElement).toHaveBeenLastCalledWith('result');
   });
+
+  it('silences 4-way numeric probes with isSample=true and records 1 authoritative resolve event', async () => {
+    const parseSpy = vi.spyOn(client, 'parsePlaylist').mockImplementation(async (_id, _sig, platform) => {
+      if (platform === 'qqmusic') {
+        return {
+          success: true,
+          data: {
+            platform: 'qqmusic',
+            id: '9044196528',
+            name: '唯一匹配歌单',
+            trackCount: 1,
+            tracks: [{ index: 1, title: '晴天', artist: '周杰伦' }],
+          },
+        };
+      }
+      return { success: false, error: { code: 'PLAYLIST_NOT_FOUND', message: 'Not found' } };
+    });
+    const userSpy = vi.spyOn(client, 'fetchUserPlaylists').mockResolvedValue({
+      success: false,
+      error: { code: 'USER_NOT_FOUND', message: 'Not found' },
+    });
+    const resolveEventSpy = vi.spyOn(client, 'recordResolveEvent').mockResolvedValue();
+
+    const options = createMockOptions();
+    const { result } = renderHook(() => usePlaylistParser(options));
+
+    await act(async () => {
+      await result.current.handleParse('9044196528');
+    });
+
+    expect(parseSpy).toHaveBeenCalledWith('9044196528', expect.any(AbortSignal), 'qqmusic', undefined, true);
+    expect(parseSpy).toHaveBeenCalledWith('9044196528', expect.any(AbortSignal), 'netease', undefined, true);
+    expect(userSpy).toHaveBeenCalledWith('9044196528', expect.any(AbortSignal), 'qqmusic', undefined, true);
+    expect(userSpy).toHaveBeenCalledWith('9044196528', expect.any(AbortSignal), 'netease', undefined, true);
+    expect(resolveEventSpy).toHaveBeenCalledTimes(1);
+    expect(resolveEventSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        platform: 'qqmusic',
+        outcome: 'success_playlist',
+        trackCount: 1,
+      }),
+    );
+  });
+
+  it('does not record errors or allow feedback submission on plain invalid text', async () => {
+    const feedbackSpy = vi.spyOn(client, 'submitFeedback').mockResolvedValue({ success: true });
+    const options = createMockOptions();
+    const { result } = renderHook(() => usePlaylistParser(options));
+
+    await act(async () => {
+      await result.current.handleParse('我为仙帝');
+    });
+
+    expect(result.current.state).toBe('error');
+    expect(result.current.error?.details).toEqual({ reason: 'invalid_text' });
+
+    await act(async () => {
+      await result.current.handleFeedback();
+    });
+    expect(feedbackSpy).not.toHaveBeenCalled();
+  });
 });

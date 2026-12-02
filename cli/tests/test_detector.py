@@ -308,4 +308,27 @@ def test_resolve_target_marks_playlist_inputs_for_user_conflict():
     assert t.is_playlist_input is False
 
 
+def test_encrypted_qq_uin_and_non_playlist_noise_rejection():
+    """验证 QQ 音乐加密 ow* UIN 识别，以及纯文字/非歌单链接拦截"""
+    prof = extract_user_profile_target("https://y.qq.com/n/ryqq_v2/profile/like/song?uin=owEk7ins7K-soc")
+    assert prof == (PlatformType.QQMUSIC, "owEk7ins7K-soc")
+
+    t_enc = SmartDetector.resolve_target("https://y.qq.com/n/ryqq_v2/profile?uin=owEk7ins7K-soc", resolve_redirect=False)
+    assert t_enc.platform == PlatformType.QQMUSIC
+    assert t_enc.kind == TargetKind.USER
+    assert t_enc.value == "owEk7ins7K-soc"
+
+    for noise in (
+        "QQ音乐",
+        "网易云音乐",
+        "https://music.163.com/",
+        "https://open.spotify.com/album/5xEgbxKk8f0VYkoCuuFZaX",
+        "https://music.douyin.com/qishui/share/track?track_id=7701914950638536730",
+        "https://activity.kugou.com/share/v-c7b4da67/index.html?id=8baea95b425d5284a7453ce984c80ea5",
+    ):
+        p, _ = SmartDetector.detect(noise, resolve_redirect=False)
+        assert p == PlatformType.UNKNOWN, f"Expected UNKNOWN for non-playlist noise: {noise}"
+
+
+
 

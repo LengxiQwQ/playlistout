@@ -220,16 +220,16 @@ def extract_user_uin(text):
     if not text:
         return None
     from cli.core.detector import extract_clean_url_or_input
-    cleaned = extract_clean_url_or_input(text)
-    if re.fullmatch(r'\d{5,12}', cleaned.strip()):
-        return cleaned.strip()
+    cleaned = extract_clean_url_or_input(text).strip()
+    if re.fullmatch(r'\d{5,15}|ow[a-zA-Z0-9_-]{10,32}', cleaned):
+        return cleaned
     resolved = resolve_shortlink(cleaned)
     if '/playlist' in resolved or '/taoge' in resolved or '/playsquare' in resolved:
         return None
-    m = re.search(r'[?&#](?:uin|hostuin)=(\d{5,12})', resolved)
+    m = re.search(r'[?&#](?:uin|hostuin|encrypt_uin)=(\d{5,15}|ow[a-zA-Z0-9_-]{10,32})', resolved)
     if m:
         return m.group(1)
-    m_path = re.search(r'/profile/(\d{5,12})', resolved)
+    m_path = re.search(r'/profile/(\d{5,15}|ow[a-zA-Z0-9_-]{10,32})', resolved)
     if m_path:
         return m_path.group(1)
     return None
@@ -361,9 +361,11 @@ def get_user_playlists(uin):
             return s
 
     url = "https://c.y.qq.com/rsc/fcgi-bin/fcg_user_created_diss"
+    uin_str = str(uin).strip()
     params = {
-        "hostUin": 0,
-        "hostuin": str(uin),
+        "hostUin": uin_str if uin_str.isdigit() else 0,
+        "hostuin": uin_str,
+        "encrypt_uin": uin_str,
         "sin": 0,
         "size": 200,
         "g_tk": 5381,
