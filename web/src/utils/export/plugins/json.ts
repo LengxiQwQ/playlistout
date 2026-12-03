@@ -16,7 +16,8 @@ import {
  * Kept faithful to source text without formula injection escaping.
  */
 export function generateJSON(playlist: Playlist): string {
-  const isPartial = playlist.tracks.length < playlist.trackCount;
+  const isPartial =
+    playlist.tracks.length < playlist.trackCount || playlist.retrieval?.mode === 'partial';
   const createdStr = formatTimestamp(playlist.createTime) || undefined;
   const exportedStr = formatDateTime();
   const updatedStr = formatTimestamp(playlist.updateTime) || undefined;

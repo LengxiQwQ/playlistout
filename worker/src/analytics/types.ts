@@ -134,6 +134,7 @@ export interface ResolveEventPayload {
   trackCount?: number;
   latencyMs?: number;
   failureCode?: string;
+  failureReason?: string;
 }
 
 /**
@@ -251,6 +252,13 @@ export const RESOLVE_FAILURE_CODES = [
   'internal_error',
 ] as const;
 export type ResolveFailureCode = typeof RESOLVE_FAILURE_CODES[number];
+
+export const RESOLVE_FAILURE_REASONS = [
+  'upstream_risk_control',
+  'private_playlist',
+  'missing_playlist_id',
+] as const;
+export type ResolveFailureReason = typeof RESOLVE_FAILURE_REASONS[number];
 
 export const RESOLVE_FAILURE_CLASSES = [
   'input',

@@ -594,6 +594,11 @@ export function formatHumanLabel(val: string | null | undefined): string {
     ambiguous_input: '输入存在歧义需消歧',
     internal_error: '服务端内部异常',
 
+    // 失败细分原因 Failure Reason
+    upstream_risk_control: '上游风控拦截',
+    private_playlist: '私密歌单限制',
+    missing_playlist_id: '残缺链接缺少歌单 ID',
+
     // 导出文件格式 Export Format
     xlsx: 'Excel 表格 (.xlsx)',
     csv: 'CSV 表格 (.csv)',
@@ -1582,7 +1587,11 @@ export class DashboardApp {
               <div id="latencyBars" class="bars"></div>
             </div>
           </div>
-          <div class="grid2">
+          <div class="grid3">
+            <div class="panel">
+              <div class="panel-head"><h3>🔍 细分失败原因 Failure Reason</h3><span class="muted" style="font-size:11px">风控 / 隐私 / 残缺归因</span></div>
+              <div id="failureReasonBars" class="bars"></div>
+            </div>
             <div class="panel">
               <div class="panel-head"><h3>🛣️ 通道调度 Provider Path</h3><span class="muted" style="font-size:11px">主备失败与降级路径</span></div>
               <div id="providerBars" class="bars"></div>
@@ -3808,6 +3817,7 @@ export class DashboardApp {
     }
 
     this.renderBars('failureCodeBars', b['failure_code'] || []);
+    this.renderBars('failureReasonBars', b['failure_reason'] || []);
     this.renderBars('failureStageBars', b['failure_stage'] || []);
     this.renderComponent('latency');
     this.renderBars('providerBars', b['provider_failure_path'] || []);

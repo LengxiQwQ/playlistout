@@ -8,6 +8,7 @@ describe('QQ Music User Playlists Input Extraction', () => {
     expect(isValidQQNumber('123456789')).toBe(true);
     expect(isValidQQNumber(' 987654321 ')).toBe(true);
     expect(isValidQQNumber('owEk7ins7K-soc')).toBe(true);
+    expect(isValidQQNumber('oi6q7iCi7Kci7c**')).toBe(true);
     expect(isValidQQNumber('123')).toBe(false); // too short
     expect(isValidQQNumber('abc12345')).toBe(false);
     expect(isValidQQNumber('not-a-valid-input')).toBe(false);
@@ -21,6 +22,8 @@ describe('QQ Music User Playlists Input Extraction', () => {
     expect(extractQQNumber('https://y.qq.com/n/ryqq/profile/like/song?uin=12345678&tab=create')).toBe('12345678');
     expect(extractQQNumber('https://y.qq.com/n/ryqq_v2/profile/like/song?uin=owEk7ins7K-soc')).toBe('owEk7ins7K-soc');
     expect(extractQQNumber('https://y.qq.com/portal/profile.html?hostuin=888888')).toBe('888888');
+    expect(extractQQNumber('https://i.y.qq.com/n2/m/share/details/playlist.html?hosteuin=ownA7eE57wEF7z')).toBe('ownA7eE57wEF7z');
+    expect(extractQQNumber('https://i2.y.qq.com/n3/other/pages/details/playlist.html?hosteuin=oi6q7iCi7Kci7c**')).toBe('oi6q7iCi7Kci7c');
     expect(extractQQNumber('not-a-valid-input')).toBeNull();
   });
 });

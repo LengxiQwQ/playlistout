@@ -329,6 +329,35 @@ def test_encrypted_qq_uin_and_non_playlist_noise_rejection():
         p, _ = SmartDetector.detect(noise, resolve_redirect=False)
         assert p == PlatformType.UNKNOWN, f"Expected UNKNOWN for non-playlist noise: {noise}"
 
+    # 兼容 QQ 音乐 profile 中的 hosteuin 与末尾 ** 号
+    prof_euin = extract_user_profile_target("https://y.qq.com/portal/profile.html?hosteuin=oi6q7iCi7Kci7c**")
+    assert prof_euin == (PlatformType.QQMUSIC, "oi6q7iCi7Kci7c")
+
+
+def test_netease_weibo_direct_share_multi_hop_redirect():
+    """验证 #61 网易云微博历史跳转链接支持多跳重定向展开至真实歌单页"""
+    from cli.netease.netease_playlist_export import extract_playlist_id
+
+    hop1 = MagicMock(status_code=302, headers={"Location": "https://music.163.com/share/sina/direct/13/13729122905"})
+    hop2 = MagicMock(status_code=302, headers={"Location": "http://music.163.com/playlist?id=13729122905"})
+
+    with patch("requests.request", side_effect=[hop1, hop2]):
+        p, resolved = SmartDetector.detect(
+            "http://music.163.com/share/sina/direct/13/13729122905?uid=4149965231",
+            resolve_redirect=True,
+        )
+        assert p == PlatformType.NETEASE
+        assert "playlist?id=13729122905" in resolved
+
+    song_redirect = MagicMock(status_code=302, headers={"Location": "https://music.163.com/song?id=123456"})
+    with patch("requests.request", side_effect=[song_redirect]):
+        p_song, _ = SmartDetector.detect("https://163cn.tv/songlink", resolve_redirect=True)
+        assert p_song == PlatformType.UNKNOWN
+
+    with patch("requests.get", side_effect=[hop1, hop2]):
+        pid = extract_playlist_id("http://music.163.com/share/sina/direct/13/13729122905?uid=4149965231")
+        assert pid == "13729122905"
+
 
 
 

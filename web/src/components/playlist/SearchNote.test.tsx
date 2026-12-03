@@ -441,4 +441,78 @@ describe('SearchNote Component (Phase 4)', () => {
       vi.useRealTimers();
     }
   });
+
+  it('renders separate risk-control and private-playlist error copy, and offers sharer lookup for missing_playlist_id (#70)', () => {
+    const handleLookupUser = vi.fn();
+
+    const { rerender } = render(
+      <LanguageProvider defaultLanguage="zh-CN">
+        <SearchNote
+          inputUrl="https://i.y.qq.com/n2/m/share/details/playlist.html?ADTAG=qfshare&hosteuin=ownA7eE57wEF7z"
+          onInputChange={vi.fn()}
+          onClear={vi.fn()}
+          onParse={vi.fn()}
+          isLoading={false}
+          error={{
+            code: 'INVALID_INPUT',
+            message: 'Missing playlist id',
+            details: {
+              reason: 'missing_playlist_id',
+              platform: 'qqmusic',
+              fallbackUserId: 'ownA7eE57wEF7z',
+            },
+          }}
+          onRetry={vi.fn()}
+          onLookupUser={handleLookupUser}
+          onFeedback={vi.fn()}
+          onSelectSample={vi.fn()}
+        />
+      </LanguageProvider>,
+    );
+
+    const lookupBtn = screen.getByRole('button', { name: '🔍 查找分享者的公开歌单' });
+    fireEvent.click(lookupBtn);
+    expect(handleLookupUser).toHaveBeenCalledWith('ownA7eE57wEF7z', 'qqmusic');
+    expect(screen.queryByRole('button', { name: '一键反馈' })).not.toBeInTheDocument();
+
+    rerender(
+      <LanguageProvider defaultLanguage="zh-CN">
+        <SearchNote
+          inputUrl="https://music.163.com/playlist?id=2462402644"
+          onInputChange={vi.fn()}
+          onClear={vi.fn()}
+          onParse={vi.fn()}
+          isLoading={false}
+          error={{
+            code: 'UPSTREAM_ERROR',
+            message: 'Risk control',
+            details: { reason: 'upstream_risk_control', upstreamCode: 401 },
+          }}
+          onRetry={vi.fn()}
+          onSelectSample={vi.fn()}
+        />
+      </LanguageProvider>,
+    );
+    expect(screen.getByText(/临时访问风控/)).toBeInTheDocument();
+
+    rerender(
+      <LanguageProvider defaultLanguage="zh-CN">
+        <SearchNote
+          inputUrl="https://music.163.com/playlist?id=6860214927"
+          onInputChange={vi.fn()}
+          onClear={vi.fn()}
+          onParse={vi.fn()}
+          isLoading={false}
+          error={{
+            code: 'FORBIDDEN',
+            message: 'Private playlist',
+            details: { reason: 'private_playlist', upstreamCode: 401 },
+          }}
+          onRetry={vi.fn()}
+          onSelectSample={vi.fn()}
+        />
+      </LanguageProvider>,
+    );
+    expect(screen.getByText(/设置为隐私/)).toBeInTheDocument();
+  });
 });

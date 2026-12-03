@@ -187,7 +187,7 @@ All errors adhere to a consistent error schema:
 | `AMBIGUOUS_INPUT` | `409` | Numeric input matched multiple targets across platforms or types. Use `&platform=` or `&type=` to disambiguate. |
 | `RATE_LIMITED` | `429` | Request rate limit exceeded. Check `Retry-After` response header. |
 | `INTERNAL_ERROR` | `500` | Unexpected internal server error. Safe message returned without stack traces. |
-| `INCOMPLETE_PLAYLIST` | `502` | Upstream returned fewer tracks than reported total or pagination stalled. Fail-closed guarantee. |
+| `INCOMPLETE_PLAYLIST` | `502` | Pagination stalled/replayed, initial track list was empty despite non-zero total, or no valid tracks could be parsed. Partial valid retrievals return `200` with `retrieval.mode = "partial"`. |
 | `UPSTREAM_ERROR` | `502` | Upstream music platform returned an error or malformed payload. |
 | `PARSE_ERROR` | `502` | Failed to parse upstream response payload. |
 | `UPSTREAM_TIMEOUT` | `504` | Upstream request timed out (> 15,000ms). |

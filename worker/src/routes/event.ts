@@ -37,10 +37,12 @@ import {
   MAX_TRACK_COUNT,
   REFERRER_SOURCES,
   RESOLVE_FAILURE_CODES,
+  RESOLVE_FAILURE_REASONS,
 } from '../analytics/types';
 import {
   classifyResolveFailureClass,
   classifyResolveFailureCode,
+  classifyResolveFailureReason,
 } from '../analytics/dimensions';
 import {
   recordProductEventV2,
@@ -115,7 +117,15 @@ export function validateSingleEventPayload(body: unknown): ValidationResult {
 
   // Resolve payload schema (used by CLI and client telemetry)
   if (type === 'resolve') {
-    const allowedResolveKeys = new Set(['type', 'platform', 'outcome', 'trackCount', 'latencyMs', 'failureCode']);
+    const allowedResolveKeys = new Set([
+      'type',
+      'platform',
+      'outcome',
+      'trackCount',
+      'latencyMs',
+      'failureCode',
+      'failureReason',
+    ]);
     for (const key of keys) {
       if (!allowedResolveKeys.has(key)) {
         return {
@@ -212,6 +222,27 @@ export function validateSingleEventPayload(body: unknown): ValidationResult {
       failureCode = cleanFailureCode;
     }
 
+    let failureReason: string | undefined;
+    if ('failureReason' in obj && obj.failureReason !== undefined) {
+      if (typeof obj.failureReason !== 'string' || obj.failureReason.length > 64) {
+        return {
+          valid: false,
+          error: { code: 'INVALID_INPUT', message: 'Field "failureReason" must be a string with maximum length of 64.' },
+        };
+      }
+      const cleanFailureReason = obj.failureReason.trim().toLowerCase();
+      if (!(RESOLVE_FAILURE_REASONS as readonly string[]).includes(cleanFailureReason)) {
+        return {
+          valid: false,
+          error: {
+            code: 'INVALID_INPUT',
+            message: `Invalid failureReason. Must be one of: ${RESOLVE_FAILURE_REASONS.join(', ')}.`,
+          },
+        };
+      }
+      failureReason = cleanFailureReason;
+    }
+
     return {
       valid: true,
       payload: {
@@ -221,6 +252,7 @@ export function validateSingleEventPayload(body: unknown): ValidationResult {
         trackCount,
         latencyMs,
         failureCode,
+        ...(failureReason ? { failureReason } : {}),
       },
     };
   }
@@ -839,6 +871,10 @@ export async function handleEvent(
       const failureClass = normalizedFailureCode
         ? classifyResolveFailureClass(normalizedFailureCode)
         : undefined;
+      const normalizedFailureReason =
+        payload.outcome === 'failure' && payload.failureReason
+          ? classifyResolveFailureReason(payload.failureReason)
+          : undefined;
       ctx.waitUntil(
         recordResolveV2(env.DB, {
           request,
@@ -847,6 +883,7 @@ export async function handleEvent(
           trackCount: payload.trackCount,
           latencyMs: payload.latencyMs,
           failureCode: normalizedFailureCode,
+          failureReason: normalizedFailureReason,
           failureClass,
           endpoint: 'resolve',
           hashSalt,

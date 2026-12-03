@@ -231,7 +231,16 @@ describe('Error Code Mapping', () => {
     expect(resolveErrorMessage({ code: 'UNSUPPORTED_URL', message: '' }, zhCN)).toContain('YouTube Music');
     expect(resolveErrorMessage({ code: 'UNSUPPORTED_URL', message: '' }, zhCN)).not.toContain('目前仅支持 QQ 音乐');
     expect(resolveErrorMessage({ code: 'PLAYLIST_NOT_FOUND', message: '' }, zhCN)).toContain('未找到该歌单');
-    expect(resolveErrorMessage({ code: 'INCOMPLETE_PLAYLIST', message: '' }, zhCN)).toContain('严格完整性保障');
+    expect(resolveErrorMessage({ code: 'INCOMPLETE_PLAYLIST', message: '' }, zhCN)).toContain('未能从音乐平台获取到有效曲目');
+    expect(
+      resolveErrorMessage({ code: 'FORBIDDEN', message: '', details: { reason: 'private_playlist' } }, zhCN),
+    ).toContain('设置为隐私');
+    expect(
+      resolveErrorMessage({ code: 'UPSTREAM_ERROR', message: '', details: { reason: 'upstream_risk_control' } }, zhCN),
+    ).toContain('临时访问风控');
+    expect(
+      resolveErrorMessage({ code: 'INVALID_INPUT', message: '', details: { reason: 'missing_playlist_id' } }, zhCN),
+    ).toContain('缺少歌单 ID');
     expect(resolveErrorMessage({ code: 'UPSTREAM_TIMEOUT', message: '' }, zhCN)).toContain('超时');
     expect(resolveErrorMessage({ code: 'UPSTREAM_ERROR', message: '' }, zhCN)).toContain('响应异常');
     expect(resolveErrorMessage({ code: 'RATE_LIMITED', message: '' }, enUS)).toContain('Too many requests');

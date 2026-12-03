@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import type { ApiError, Playlist } from '../../api/types';
+import type { PlatformId } from '../../constants/platforms';
 import { useTranslation } from '../../i18n';
 import { Paper } from '../ui/Paper';
 import { Tape } from '../ui/Tape';
@@ -19,6 +20,7 @@ export interface ResultPaperProps {
   onViewAllUserPlaylists?: () => void;
   inlineError?: ApiError | null;
   onRetry?: () => void;
+  onLookupUser?: (userId: string, platform: PlatformId) => void;
   onFeedback?: () => void;
   feedbackSubmitted?: boolean;
 }
@@ -33,6 +35,7 @@ export const ResultPaper: React.FC<ResultPaperProps> = React.memo(({
   onViewAllUserPlaylists,
   inlineError,
   onRetry,
+  onLookupUser,
   onFeedback,
   feedbackSubmitted = false,
 }) => {
@@ -236,6 +239,7 @@ export const ResultPaper: React.FC<ResultPaperProps> = React.memo(({
                 onRetry={onRetry}
                 retryCount={retryCount}
                 onRetryCountIncrement={() => setRetryCount((prev) => prev + 1)}
+                onLookupUser={onLookupUser}
                 onReturnToBatch={onReturnToBatch}
                 onFeedback={onFeedback}
                 feedbackSubmitted={feedbackSubmitted}

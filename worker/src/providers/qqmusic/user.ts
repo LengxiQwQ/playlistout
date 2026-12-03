@@ -11,11 +11,11 @@ const ALLOWED_UPSTREAM_HOSTS: ReadonlySet<string> = new Set(['c.y.qq.com', 'u.y.
  */
 export function isValidQQNumber(uin: string): boolean {
   if (!uin || typeof uin !== 'string') return false;
-  const trimmed = uin.trim();
+  const trimmed = uin.trim().replace(/\*+$/, '');
   // 1. Classic numeric QQ (4-15 digits)
   if (/^\d{4,15}$/.test(trimmed)) return true;
-  // 2. Encrypted UIN from new web profile / ryqq_v2 (e.g. owEk7ins7K-soc, starts with ow)
-  if (/^ow[a-zA-Z0-9_-]{10,32}$/.test(trimmed)) return true;
+  // 2. Encrypted UIN from web/mobile share links & ryqq_v2 (e.g. owEk7ins7K-soc, oi6q7iCi7Kci7c**)
+  if (/^o[a-zA-Z0-9_-]{10,32}$/.test(trimmed)) return true;
   return false;
 }
 
@@ -32,22 +32,24 @@ import { resolveQQShortLinkIfNeeded, extractUrlFromText } from './input';
 
 export function extractQQNumber(input: string): string | null {
   if (!input || typeof input !== 'string') return null;
-  const trimmed = input.trim();
+  const trimmed = input.trim().replace(/\*+$/, '');
   if (isValidQQNumber(trimmed)) {
     return trimmed;
   }
 
   try {
-    const clean = extractUrlFromText(trimmed);
+    const clean = extractUrlFromText(input.trim());
     const urlToParse = /^https?:\/\//i.test(clean) ? clean : `https://${clean}`;
     const parsed = new URL(urlToParse);
-    const uinParam =
+    const rawParam =
       parsed.searchParams.get('uin') ||
       parsed.searchParams.get('hostuin') ||
       parsed.searchParams.get('hostUin') ||
+      parsed.searchParams.get('hosteuin') ||
       parsed.searchParams.get('encrypt_uin');
+    const uinParam = rawParam ? rawParam.trim().replace(/\*+$/, '') : '';
     if (uinParam && isValidQQNumber(uinParam)) {
-      return uinParam.trim();
+      return uinParam;
     }
   } catch {
     // Not a valid URL

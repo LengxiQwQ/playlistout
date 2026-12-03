@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import type { ApiError } from '../../api/types';
+import { type PlatformId, isSupportedPlatform } from '../../constants/platforms';
 import { useTranslation } from '../../i18n';
 import { StatusAlert } from '../StatusAlert';
 import { isKugouAuthError, resolveErrorMessage } from '../../utils/errors';
@@ -10,6 +11,7 @@ export interface ParseErrorAlertProps {
   retryCount?: number;
   onRetryCountIncrement?: () => void;
   onOpenKugouAuth?: () => void;
+  onLookupUser?: (userId: string, platform: PlatformId) => void;
   onReturnToBatch?: () => void;
   onFeedback?: () => void;
   feedbackSubmitted?: boolean;
@@ -26,6 +28,7 @@ export const ParseErrorAlert: React.FC<ParseErrorAlertProps> = ({
   retryCount = 0,
   onRetryCountIncrement,
   onOpenKugouAuth,
+  onLookupUser,
   onReturnToBatch,
   onFeedback,
   feedbackSubmitted = false,
@@ -51,19 +54,34 @@ export const ParseErrorAlert: React.FC<ParseErrorAlertProps> = ({
   }, [countdown > 0]);
 
   const isKugouAuth = isKugouAuthError(error);
+  const errorDetails =
+    typeof error.details === 'object' && error.details !== null && !Array.isArray(error.details)
+      ? (error.details as { reason?: unknown; platform?: unknown; fallbackUserId?: unknown })
+      : undefined;
+  const errorReason = errorDetails?.reason;
   const isUpstreamError = error.code === 'UPSTREAM_ERROR' || error.code === 'UPSTREAM_TIMEOUT';
   const isUpstreamOrBusyError =
-    isUpstreamError || error.code === 'RATE_LIMITED' || error.code === 'NETWORK_ERROR';
+    isUpstreamError ||
+    error.code === 'RATE_LIMITED' ||
+    error.code === 'NETWORK_ERROR' ||
+    errorReason === 'upstream_risk_control';
 
-  const errorReason =
-    typeof error.details === 'object' && error.details !== null && !Array.isArray(error.details)
-      ? (error.details as { reason?: unknown }).reason
-      : undefined;
+  const fallbackUserId =
+    errorReason === 'missing_playlist_id' && typeof errorDetails?.fallbackUserId === 'string'
+      ? errorDetails.fallbackUserId.trim()
+      : '';
+  const fallbackPlatform: PlatformId = isSupportedPlatform(
+    typeof errorDetails?.platform === 'string' ? errorDetails.platform : undefined,
+  )
+    ? (errorDetails!.platform as PlatformId)
+    : 'qqmusic';
+
   const isClientInvalidNoise =
     errorReason === 'empty' ||
     errorReason === 'too_long' ||
     errorReason === 'invalid_text' ||
-    errorReason === 'non_playlist_url';
+    errorReason === 'non_playlist_url' ||
+    errorReason === 'missing_playlist_id';
 
   const showFeedback =
     Boolean(onFeedback) &&
@@ -94,12 +112,26 @@ export const ParseErrorAlert: React.FC<ParseErrorAlertProps> = ({
     onRetry();
   };
 
+  const hasLookupUserFallback = Boolean(fallbackUserId && onLookupUser);
+  const actionHandler =
+    isKugouAuth && onOpenKugouAuth
+      ? onOpenKugouAuth
+      : hasLookupUserFallback
+      ? () => onLookupUser!(fallbackUserId, fallbackPlatform)
+      : undefined;
+  const actionText =
+    isKugouAuth && onOpenKugouAuth
+      ? t.errors.kugouAuthAction
+      : hasLookupUserFallback
+      ? t.errors.lookupUserPlaylistsAction
+      : undefined;
+
   return (
     <StatusAlert
       type="error"
       message={resolveErrorMessage(error, t)}
-      onAction={isKugouAuth && onOpenKugouAuth ? onOpenKugouAuth : undefined}
-      actionLabel={isKugouAuth && onOpenKugouAuth ? t.errors.kugouAuthAction : undefined}
+      onAction={actionHandler}
+      actionLabel={actionText}
       onRetry={isKugouAuth && onOpenKugouAuth ? undefined : handleRetryClick}
       retryLabel={retryLabel}
       retryDisabled={isRateLimitedWaiting}

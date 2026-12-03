@@ -1,4 +1,4 @@
-import type { Playlist, Track, TrackAvailability } from '../../models/playlist';
+import type { Playlist, PlaylistRetrievalInfo, Track, TrackAvailability } from '../../models/playlist';
 import type { RawKuwoPlaylistData, RawKuwoSong } from './types';
 
 /**
@@ -71,6 +71,7 @@ export function normalizeKuwoPlaylist(
   playlistId: string,
   raw: RawKuwoPlaylistData,
   tracks: Track[],
+  retrieval?: PlaylistRetrievalInfo,
 ): Playlist {
   const name = unescapeHtml(String(raw.name || '').trim()) || '酷我歌单';
   const creator = unescapeHtml(String(raw.uname || '').trim()) || '酷我用户';
@@ -79,7 +80,12 @@ export function normalizeKuwoPlaylist(
   const playCount = typeof raw.listencnt === 'number' ? raw.listencnt : Number(raw.listencnt || 0) || undefined;
 
   const rawTotal = typeof raw.total === 'number' ? raw.total : Number(raw.total || 0);
-  const trackCount = rawTotal > 0 ? rawTotal : tracks.length;
+  const trackCount =
+    retrieval?.expectedCount && retrieval.expectedCount > 0
+      ? Math.max(rawTotal, retrieval.expectedCount, tracks.length)
+      : rawTotal > 0
+        ? rawTotal
+        : tracks.length;
 
   return {
     platform: 'kuwo',
@@ -92,5 +98,6 @@ export function normalizeKuwoPlaylist(
     description: description || undefined,
     playCount,
     sourceUrl: `https://www.kuwo.cn/playlist_detail/${playlistId}`,
+    ...(retrieval ? { retrieval } : {}),
   };
 }

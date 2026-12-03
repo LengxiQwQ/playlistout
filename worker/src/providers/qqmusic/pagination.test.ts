@@ -87,7 +87,7 @@ describe('Deterministic QQ Music Pagination & Fail-Closed Tests', () => {
     expect(result.tracks[1199].index).toBe(1200);
   });
 
-  it('fails closed with INCOMPLETE_PLAYLIST when upstream returns fewer tracks than total_song_num', async () => {
+  it('degrades gracefully to partial retrieval when upstream returns fewer tracks than total_song_num', async () => {
     const fetchMock = vi.fn().mockImplementation(async (url: string) => {
       const parsedUrl = new URL(url);
       const songBegin = parsedUrl.searchParams.get('song_begin');
@@ -129,15 +129,15 @@ describe('Deterministic QQ Music Pagination & Fail-Closed Tests', () => {
 
     globalThis.fetch = fetchMock;
 
-    await expect(fetchQQPlaylist('1234567890')).rejects.toThrowError(ProviderError);
-    try {
-      await fetchQQPlaylist('1234567890');
-    } catch (err) {
-      const pErr = err as ProviderError;
-      expect(pErr.code).toBe('INCOMPLETE_PLAYLIST');
-      expect(pErr.statusCode).toBe(502);
-      expect(pErr.details).toEqual({ expectedCount: 1500, actualCount: 1000 });
-    }
+    const result = await fetchQQPlaylist('1234567890');
+    expect(result.trackCount).toBe(1500);
+    expect(result.tracks).toHaveLength(1000);
+    expect(result.retrieval).toEqual({
+      mode: 'partial',
+      reason: 'pagination_incomplete',
+      expectedCount: 1500,
+      retrievedCount: 1000,
+    });
   });
 
   it('fails closed when upstream ignores offset and returns repeated page 1 songs (stalled pagination)', async () => {
@@ -367,7 +367,7 @@ describe('Deterministic QQ Music Pagination & Fail-Closed Tests', () => {
     expect(result.tracks[1149].title).toBe('Song 1150');
   });
 
-  it('fails closed when fallback musicu returns fewer tracks than songnum', async () => {
+  it('degrades gracefully when fallback musicu returns fewer tracks than songnum', async () => {
     const fetchMock = vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
       if (url.includes('c.y.qq.com')) {
         return new Response('Primary Down', { status: 502 });
@@ -417,13 +417,15 @@ describe('Deterministic QQ Music Pagination & Fail-Closed Tests', () => {
 
     globalThis.fetch = fetchMock;
 
-    await expect(fetchQQPlaylist('1234567890')).rejects.toThrowError(ProviderError);
-    try {
-      await fetchQQPlaylist('1234567890');
-    } catch (err) {
-      const pErr = err as ProviderError;
-      expect(pErr.code).toBe('INCOMPLETE_PLAYLIST');
-    }
+    const result = await fetchQQPlaylist('1234567890');
+    expect(result.trackCount).toBe(1500);
+    expect(result.tracks).toHaveLength(1000);
+    expect(result.retrieval).toEqual({
+      mode: 'partial',
+      reason: 'pagination_incomplete',
+      expectedCount: 1500,
+      retrievedCount: 1000,
+    });
   });
 
   it('normalizes tracks with empty artists to "" without fabricating 未知歌手', () => {
@@ -442,8 +444,8 @@ describe('Deterministic QQ Music Pagination & Fail-Closed Tests', () => {
     expect(track.artist).not.toContain('未知歌手');
   });
 
-  it('enforces fail-closed completeness check directly in normalizeCYQQResponse', () => {
-    const rawCdlist = {
+  it('marks partial retrieval in normalizeCYQQResponse when partial tracks exist and rejects zero-track truncation', () => {
+    const partialCdlist = {
       code: 0,
       cdlist: [
         {
@@ -456,16 +458,33 @@ describe('Deterministic QQ Music Pagination & Fail-Closed Tests', () => {
       ],
     };
 
-    expect(() => normalizeCYQQResponse(rawCdlist, '123')).toThrowError(ProviderError);
-    try {
-      normalizeCYQQResponse(rawCdlist, '123');
-    } catch (err) {
-      expect((err as ProviderError).code).toBe('INCOMPLETE_PLAYLIST');
-    }
+    const partial = normalizeCYQQResponse(partialCdlist, '123');
+    expect(partial.trackCount).toBe(5);
+    expect(partial.tracks).toHaveLength(1);
+    expect(partial.retrieval).toEqual({
+      mode: 'partial',
+      reason: 'count_drift',
+      expectedCount: 5,
+      retrievedCount: 1,
+    });
+
+    const emptyCdlist = {
+      code: 0,
+      cdlist: [
+        {
+          disstid: '123',
+          dissname: 'Empty Diss',
+          total_song_num: 5,
+          cur_song_num: 0,
+          songlist: [],
+        },
+      ],
+    };
+    expect(() => normalizeCYQQResponse(emptyCdlist, '123')).toThrowError(ProviderError);
   });
 
-  it('enforces fail-closed completeness check directly in normalizeMusicUResponse', () => {
-    const rawMusicU = {
+  it('marks partial retrieval in normalizeMusicUResponse when partial tracks exist and rejects zero-track truncation', () => {
+    const partialMusicU = {
       code: 0,
       playlist: {
         code: 0,
@@ -480,17 +499,36 @@ describe('Deterministic QQ Music Pagination & Fail-Closed Tests', () => {
       },
     };
 
-    expect(() => normalizeMusicUResponse(rawMusicU, '123')).toThrowError(ProviderError);
-    try {
-      normalizeMusicUResponse(rawMusicU, '123');
-    } catch (err) {
-      expect((err as ProviderError).code).toBe('INCOMPLETE_PLAYLIST');
-    }
+    const partial = normalizeMusicUResponse(partialMusicU, '123');
+    expect(partial.trackCount).toBe(10);
+    expect(partial.tracks).toHaveLength(1);
+    expect(partial.retrieval).toEqual({
+      mode: 'partial',
+      reason: 'count_drift',
+      expectedCount: 10,
+      retrievedCount: 1,
+    });
+
+    const emptyMusicU = {
+      code: 0,
+      playlist: {
+        code: 0,
+        data: {
+          code: 0,
+          dirinfo: {
+            title: 'Empty MusicU',
+            total_song_num: 10,
+          },
+          songlist: [],
+        },
+      },
+    };
+    expect(() => normalizeMusicUResponse(emptyMusicU, '123')).toThrowError(ProviderError);
   });
 
-  it('fails closed when playlist size exceeds MAX_PAGES bounds (bounded pagination)', async () => {
+  it('exports partial playlist cleanly when size exceeds MAX_PAGES bounds (bounded pagination)', async () => {
     // MAX_PAGES = 50, each page 1000 songs -> 50,000 songs.
-    // If upstream promises 60,000 songs, after 50 pages it must terminate the loop and fail closed.
+    // If upstream promises 60,000 songs, after 50 pages it terminates the loop and returns partial retrieval.
     let pageCount = 0;
     const fetchMock = vi.fn().mockImplementation(async (url: string) => {
       const parsedUrl = new URL(url);
@@ -516,21 +554,18 @@ describe('Deterministic QQ Music Pagination & Fail-Closed Tests', () => {
 
     globalThis.fetch = fetchMock;
 
-    let thrownError: unknown;
-    try {
-      await fetchQQPlaylist('1234567890');
-    } catch (err) {
-      thrownError = err;
-    }
+    const result = await fetchQQPlaylist('1234567890');
+    expect(result.trackCount).toBe(60000);
+    expect(result.tracks).toHaveLength(50000);
+    expect(result.retrieval).toEqual({
+      mode: 'partial',
+      reason: 'pagination_incomplete',
+      expectedCount: 60000,
+      retrievedCount: 50000,
+    });
 
-    expect(thrownError).toBeInstanceOf(ProviderError);
-    const pErr = thrownError as ProviderError;
-    expect(pErr.code).toBe('INCOMPLETE_PLAYLIST');
-    expect(pErr.statusCode).toBe(502);
-    expect(pErr.details).toEqual({ expectedCount: 60000, actualCount: 50000 });
-
-    // Primary fetched exactly 50 pages (MAX_PAGES), plus 1 fallback attempt
-    expect(pageCount).toBe(51);
+    // Primary fetched exactly 50 pages (MAX_PAGES) without throwing into fallback
+    expect(pageCount).toBe(50);
   });
 });
 

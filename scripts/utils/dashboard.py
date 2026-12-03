@@ -2788,7 +2788,11 @@ tbody tr:hover{background:color-mix(in srgb,var(--p) 90%,var(--a))}
     </div>
   </div>
 
-  <div class="grid2">
+  <div class="grid3">
+    <div class="panel">
+      <div class="panel-head"><h3>🔍 细分失败原因 Failure Reason</h3><span class="muted" style="font-size:11px">风控 / 隐私 / 残缺归因</span></div>
+      <div id="failureReasonBars" class="bars"></div>
+    </div>
     <div class="panel">
       <div class="panel-head"><h3>🛣️ 通道调度 Provider Path</h3><span class="muted" style="font-size:11px">主备失败与降级路径</span></div>
       <div id="providerBars" class="bars"></div>
@@ -3581,6 +3585,8 @@ function formatHumanLabel(name){
     "PLAYLIST_NOT_FOUND": "歌单不存在或已删除", "INVALID_INPUT": "输入参数非法",
     "PARSE_ERROR": "上游协议解析异常", "UPSTREAM_TIMEOUT": "上游响应超时",
     "RATE_LIMITED": "触发访问频控", "FORBIDDEN": "上游访问被拒绝",
+    "upstream_risk_control": "上游风控拦截", "private_playlist": "私密歌单限制",
+    "missing_playlist_id": "残缺链接缺少歌单 ID",
     
     // 失败触发阶段
     "input": "参数输入校验", "client": "上游网络请求",
@@ -4905,6 +4911,7 @@ function render(){
   let geoPartial=Boolean($("#country").value||$("#region").value);
   scopeNote("#reliabilityScope","Country / Region 只作用于 Overview、趋势和 Geo cube；Failure Code、Stage、Latency 等可靠性 breakdown 不做地理关联，因此不会随地理筛选变化。",geoPartial,true);
   bars("#failureCodeBars",b.failure_code);
+  bars("#failureReasonBars",b.failure_reason);
   bars("#failureStageBars",b.failure_stage);
   renderComponent("latency");
   bars("#providerBars",b.provider_failure_path);

@@ -15,6 +15,7 @@ import {
 } from '../utils/platform';
 import { QishuiChannelBanner } from './playlist/QishuiChannelBanner';
 import { KugouPreviewBanner } from './playlist/KugouPreviewBanner';
+import { PartialRetrievalBanner } from './playlist/PartialRetrievalBanner';
 
 export interface PlaylistSummaryProps {
   playlist: Playlist;
@@ -480,6 +481,9 @@ export const PlaylistSummary: React.FC<PlaylistSummaryProps> = ({
           setIsKugouModalOpen(true);
         }}
       />
+
+      {/* Generic Partial Export Notice Banner */}
+      <PartialRetrievalBanner playlist={playlist} onReload={onReload} />
 
       {(isKugouModalOpen || hasOpenedKugouModal) && (
         <Suspense fallback={isKugouModalOpen ? <ModalShellFallback maxWidth="480px" /> : null}>

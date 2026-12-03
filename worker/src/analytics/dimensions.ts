@@ -5,19 +5,22 @@
  * No side effects, no data persistence, no privacy-sensitive data handling.
  */
 
-import type {
-  InputType,
-  PlaylistSizeBucket,
-  LatencyBucket,
-  ErrorCategory,
-  ResolveFailureCode,
-  ResolveFailureClass,
-  ResolveFailureStage,
-  ResolveRequestedType,
-  ResolveRequestedPlatform,
-  AnalyticsPlatform,
-  ProviderFailurePath,
+import {
+  RESOLVE_FAILURE_REASONS,
+  type InputType,
+  type PlaylistSizeBucket,
+  type LatencyBucket,
+  type ErrorCategory,
+  type ResolveFailureCode,
+  type ResolveFailureClass,
+  type ResolveFailureReason,
+  type ResolveFailureStage,
+  type ResolveRequestedType,
+  type ResolveRequestedPlatform,
+  type AnalyticsPlatform,
+  type ProviderFailurePath,
 } from './types';
+import { ProviderError } from '../models/playlist';
 import { isSupportedPlatform } from '../providers/platforms';
 
 /**
@@ -281,5 +284,27 @@ export function classifyResolveFailureStage(
     default:
       return 'finalization';
   }
+}
+
+/**
+ * Normalizes a failure sub-reason into a strictly bounded enum value.
+ * Returns undefined for absent or unrecognized tokens so unlisted strings never pollute D1.
+ */
+export function classifyResolveFailureReason(rawReason: unknown): ResolveFailureReason | undefined {
+  if (typeof rawReason !== 'string') return undefined;
+  const clean = rawReason.trim().toLowerCase();
+  if ((RESOLVE_FAILURE_REASONS as readonly string[]).includes(clean)) {
+    return clean as ResolveFailureReason;
+  }
+  return undefined;
+}
+
+/**
+ * Extracts and bounds the structured failure reason from a thrown ProviderError.
+ */
+export function extractResolveFailureReason(err: unknown): ResolveFailureReason | undefined {
+  if (!(err instanceof ProviderError)) return undefined;
+  if (typeof err.details !== 'object' || err.details === null) return undefined;
+  return classifyResolveFailureReason((err.details as Record<string, unknown>).reason);
 }
 

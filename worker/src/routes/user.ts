@@ -8,6 +8,7 @@ import {
   classifyResolveFailureClass,
   classifyResolveFailureCode,
   classifyResolveRequestedPlatform,
+  extractResolveFailureReason,
 } from '../analytics/dimensions';
 import { fetchUserPlaylistsService } from '../services/user-service';
 import { buildResponseMetadata } from '../analytics/context';
@@ -172,6 +173,7 @@ const handleUserPlaylists = async (c: any) => {
     if (!isSampleRequest && ctx && typeof ctx.waitUntil === 'function') {
       const rawCode = err instanceof ProviderError ? err.code : 'INTERNAL_ERROR';
       const failureCode = classifyResolveFailureCode(rawCode);
+      const failureReason = extractResolveFailureReason(err);
       const failureClass = classifyResolveFailureClass(failureCode);
       const failurePlatform = classifyAnalyticsPlatform(
         err instanceof ProviderError && err.telemetry?.platform ? err.telemetry.platform : platformParam,
@@ -186,6 +188,7 @@ const handleUserPlaylists = async (c: any) => {
           requestedType: 'user',
           requestedPlatform: classifyResolveRequestedPlatform(platformParam),
           failureCode,
+          failureReason,
           failureClass,
           failureStage: 'user_resolution',
           endpoint: 'user',

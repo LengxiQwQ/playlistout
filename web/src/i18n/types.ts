@@ -88,6 +88,10 @@ export interface Translations {
     internalError: string;
     methodNotAllowed: string;
     forbidden: string;
+    privatePlaylist: string;
+    upstreamRiskControl: string;
+    missingPlaylistId: string;
+    lookupUserPlaylistsAction: string;
     genericError: string;
     kugouAuthRequired: string;
     kugouAuthAction: string;
@@ -146,6 +150,11 @@ export interface Translations {
     channelBannerTip: string;
     channelOfficialTracks: string;
     channelVideoSoundtracks: string;
+    partialBannerTitle: string;
+    partialCountSummary: string;
+    partialReasonPagination: string;
+    partialReasonTracksOmitted: string;
+    partialReasonCountDrift: string;
   };
   table: {
     listTitle: string;

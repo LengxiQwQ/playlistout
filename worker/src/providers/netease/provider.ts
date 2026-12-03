@@ -37,7 +37,7 @@ export const neteaseProvider: DualNeteaseProvider = {
   },
 
   isShortLink(input: string): boolean {
-    return /163cn\.tv/i.test(input);
+    return /(?:163cn\.tv|(?:y\.)?music\.163\.com\/share\/)/i.test(input);
   },
 
   isUserProfileUrl(input: string): boolean {

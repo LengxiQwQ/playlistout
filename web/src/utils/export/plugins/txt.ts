@@ -35,7 +35,8 @@ export function generateTXT(playlist: Playlist): string {
   if (updatedStr) {
     lines.push(`  最后更新: ${updatedStr}`);
   }
-  const isPartial = playlist.tracks.length < playlist.trackCount;
+  const isPartial =
+    playlist.tracks.length < playlist.trackCount || playlist.retrieval?.mode === 'partial';
   if (isPartial) {
     lines.push(
       `  已解析歌曲: ${playlist.tracks.length} / ${playlist.trackCount} 首${durationStr ? ` (已解析部分总时长 ${durationStr})` : ''}`,

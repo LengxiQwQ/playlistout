@@ -1,5 +1,6 @@
-import type { Playlist, Track } from '../../models/playlist';
+import type { Playlist } from '../../models/playlist';
 import { ProviderError } from '../../models/playlist';
+import { collectTracksSafely, resolvePartialRetrieval } from '../partial';
 import type { RawMiguPlaylistResponse, RawMiguSongListResponse } from './types';
 import { normalizeMiguPlaylist, normalizeMiguTrack } from './normalize';
 
@@ -177,6 +178,7 @@ export async function fetchMiguPlaylist(playlistId: string): Promise<Playlist> {
 
   const rawSongList = [...(page1Data?.songList || [])];
   const totalCount = page1Data?.totalCount ?? meta?.musicNum ?? rawSongList.length;
+  let paginationIncomplete = false;
 
   // 2. Paginate if playlist has more than PAGE_SIZE songs
   if (totalCount > PAGE_SIZE && rawSongList.length >= PAGE_SIZE) {
@@ -186,18 +188,41 @@ export async function fetchMiguPlaylist(playlistId: string): Promise<Playlist> {
     for (let i = 0; i < remainingPages.length; i += CONCURRENT_BATCH_SIZE) {
       const batch = remainingPages.slice(i, i + CONCURRENT_BATCH_SIZE);
       const batchResults = await Promise.all(
-        batch.map((pageNo) => fetchSongPage(cleanId, pageNo)),
+        batch.map((pageNo) =>
+          fetchSongPage(cleanId, pageNo).catch((err) => {
+            if (rawSongList.length > 0) {
+              paginationIncomplete = true;
+              return null;
+            }
+            throw err;
+          }),
+        ),
       );
 
       for (const pageData of batchResults) {
-        if (pageData?.songList && pageData.songList.length > 0) {
+        if (!pageData) {
+          paginationIncomplete = true;
+          continue;
+        }
+        if (pageData.songList && pageData.songList.length > 0) {
           rawSongList.push(...pageData.songList);
         }
       }
     }
+
+    if (Math.ceil(totalCount / PAGE_SIZE) > MAX_PAGES && rawSongList.length < totalCount) {
+      paginationIncomplete = true;
+    }
   }
 
-  // 3. Normalize all songs and playlist meta
-  const tracks: Track[] = rawSongList.map((raw, idx) => normalizeMiguTrack(raw, idx + 1));
-  return normalizeMiguPlaylist(meta, tracks, cleanId);
+  // 3. Normalize all songs and playlist meta safely
+  const { tracks, skippedCount } = collectTracksSafely(rawSongList, normalizeMiguTrack);
+  const { trackCount, retrieval } = resolvePartialRetrieval({
+    tracks,
+    expectedCount: totalCount,
+    skippedCount,
+    paginationIncomplete,
+    emptyPlaylistMessage: `未取得有效的咪咕歌单曲目，请稍后重试。`,
+  });
+  return normalizeMiguPlaylist(meta, tracks, cleanId, { trackCount, retrieval });
 }

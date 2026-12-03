@@ -25,7 +25,8 @@ import {
  */
 export async function generateXLSX(playlist: Playlist): Promise<Uint8Array> {
   const XLSX = await import('xlsx');
-  const isPartial = playlist.tracks.length < playlist.trackCount;
+  const isPartial =
+    playlist.tracks.length < playlist.trackCount || playlist.retrieval?.mode === 'partial';
   const createdStr = formatTimestamp(playlist.createTime) || '';
   const exportedStr = formatDateTime();
   const updatedStr = formatTimestamp(playlist.updateTime) || '';

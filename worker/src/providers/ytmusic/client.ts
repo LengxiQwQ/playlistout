@@ -1,5 +1,6 @@
 import { ProviderError, type Playlist } from '../../models/playlist';
 import { RequestBudget, json, setRequestCost } from '../international/http';
+import { resolvePartialRetrieval } from '../partial';
 import { ytmusicId } from './input';
 import { normalizeYoutubeMusicPlaylist } from './normalize';
 
@@ -91,15 +92,24 @@ export async function fetchYoutubeMusicPlaylist(rawInput: string): Promise<Playl
   }
 
   // 2. 分页处理 Continuation Tokens (上限 3000 首，请求次数受 RequestBudget 限制)
+  let paginationIncomplete = false;
   while (continuationToken && trackItems.length < 3000) {
     const nextUrl = `https://music.youtube.com/youtubei/v1/browse?key=${INNERTUBE_API_KEY}&continuation=${continuationToken}`;
     const nextPayload = JSON.stringify({
       context: DEFAULT_CONTEXT,
     });
 
-    const nextText = await budget.post(nextUrl, nextPayload, DEFAULT_HEADERS);
-
-    const nextData = json(nextText);
+    let nextData: any;
+    try {
+      const nextText = await budget.post(nextUrl, nextPayload, DEFAULT_HEADERS);
+      nextData = json(nextText);
+    } catch (pageErr) {
+      if (trackItems.length > 0) {
+        paginationIncomplete = true;
+        break;
+      }
+      throw pageErr;
+    }
     const newItems: any[] = [];
     let nextContinuationToken: string | undefined;
 
@@ -138,6 +148,7 @@ export async function fetchYoutubeMusicPlaylist(rawInput: string): Promise<Playl
     }
 
     if (newItems.length === 0) {
+      paginationIncomplete = Boolean(continuationToken);
       break;
     }
 
@@ -145,7 +156,21 @@ export async function fetchYoutubeMusicPlaylist(rawInput: string): Promise<Playl
     continuationToken = nextContinuationToken;
   }
 
+  if (continuationToken && trackItems.length >= 3000) {
+    paginationIncomplete = true;
+  }
+
   const playlist = normalizeYoutubeMusicPlaylist(playlistId, firstData, trackItems);
+  const skippedCount = Math.max(0, trackItems.length - playlist.tracks.length);
+  const { trackCount, retrieval } = resolvePartialRetrieval({
+    tracks: playlist.tracks,
+    expectedCount: playlist.trackCount,
+    skippedCount,
+    paginationIncomplete,
+    emptyPlaylistMessage: '未取得任何有效的 YouTube Music 曲目，请稍后重试。',
+  });
+  playlist.trackCount = trackCount;
+  playlist.retrieval = retrieval;
   setRequestCost(playlist, budget.count);
 
   return playlist;

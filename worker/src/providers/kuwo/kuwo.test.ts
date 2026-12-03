@@ -256,4 +256,162 @@ describe('Kuwo Music Provider — Upstream Client & Fetch Flow', () => {
       statusCode: 502,
     });
   });
+
+  it('recovers from transient 502 on page 1 via retry and degrades cleanly when page 2 fails', async () => {
+    const page1Songs: RawKuwoSong[] = Array.from({ length: 100 }, (_, i) => ({
+      rid: 1000 + i,
+      name: `歌曲_${i + 1}`,
+      artist: '歌手',
+      duration: 180,
+      online: 1,
+    }));
+
+    let page1Attempts = 0;
+    globalThis.fetch = vi.fn().mockImplementation(async (url: string) => {
+      const parsed = new URL(url);
+      if (parsed.hostname === 'm.kuwo.cn' && parsed.searchParams.get('pn') === '1') {
+        page1Attempts++;
+        if (page1Attempts === 1) {
+          return { ok: false, status: 502 } as unknown as Response;
+        }
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            code: 200,
+            data: { name: '海外波动测试歌单', uname: '测试', total: 150, musicList: page1Songs },
+          }),
+        } as unknown as Response;
+      }
+      return { ok: false, status: 502 } as unknown as Response;
+    });
+
+    const playlist = await fetchKuwoPlaylist('2311665489');
+    expect(page1Attempts).toBe(2);
+    expect(playlist.trackCount).toBe(150);
+    expect(playlist.tracks).toHaveLength(100);
+    expect(playlist.retrieval).toEqual({
+      mode: 'partial',
+      reason: 'pagination_incomplete',
+      expectedCount: 150,
+      retrievedCount: 100,
+    });
+  });
+
+  it('recovers cleanly via nplserver.kuwo.cn fallback (with 0-based paging) when m.kuwo.cn fails', async () => {
+    const { resetKuwoSessionForTest } = await import('./client');
+    resetKuwoSessionForTest();
+
+    const page1Npl = Array.from({ length: 100 }, (_, i) => ({
+      id: String(1000 + i),
+      name: `备用曲目_${i + 1}`,
+      artist: '酷我歌手',
+      duration: '180',
+      online: '1',
+    }));
+    const page2Npl = Array.from({ length: 20 }, (_, i) => ({
+      id: String(2000 + i),
+      name: `备用曲目_${101 + i}`,
+      artist: '酷我歌手',
+      duration: '200',
+      online: '1',
+    }));
+
+    let h5Calls = 0;
+    const seenNplPns: string[] = [];
+    globalThis.fetch = vi.fn().mockImplementation(async (url: string) => {
+      const parsed = new URL(url);
+      if (parsed.hostname === 'm.kuwo.cn') {
+        h5Calls++;
+        return { ok: false, status: 502 } as unknown as Response;
+      }
+      if (parsed.hostname === 'nplserver.kuwo.cn') {
+        const pn = parsed.searchParams.get('pn') || '';
+        seenNplPns.push(pn);
+        if (pn === '0') {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              result: 'ok',
+              title: '备用通道测试歌单',
+              uname: '创建者',
+              total: 120,
+              musiclist: page1Npl,
+            }),
+          } as unknown as Response;
+        }
+        if (pn === '1') {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              result: 'ok',
+              title: '备用通道测试歌单',
+              uname: '创建者',
+              total: 120,
+              musiclist: page2Npl,
+            }),
+          } as unknown as Response;
+        }
+      }
+      return { ok: false, status: 500 } as unknown as Response;
+    });
+
+    const playlist = await fetchKuwoPlaylist('2311665489');
+    expect(playlist.name).toBe('备用通道测试歌单');
+    expect(playlist.trackCount).toBe(120);
+    expect(playlist.tracks).toHaveLength(120);
+    expect(playlist.tracks[100].title).toBe('备用曲目_101');
+    expect((playlist as any).__providerPath).toBe('fallback');
+    // Sticky session: page 2 goes straight to nplserver without re-burning m.kuwo.cn retries
+    expect(seenNplPns).toEqual(['0', '1']);
+    expect(h5Calls).toBe(3);
+  });
+
+  it('recovers via www.kuwo.cn CSRF + Secret fallback when m.kuwo.cn and nplserver fail', async () => {
+    const { resetKuwoSessionForTest, computeKuwoSecret } = await import('./client');
+    resetKuwoSessionForTest();
+
+    expect(computeKuwoSecret('testToken123')).toMatch(/^[0-9a-f]+$/);
+
+    globalThis.fetch = vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
+      const parsed = new URL(url);
+      if (parsed.hostname === 'm.kuwo.cn' || parsed.hostname === 'nplserver.kuwo.cn') {
+        return { ok: false, status: 502 } as unknown as Response;
+      }
+      if (parsed.hostname === 'www.kuwo.cn' && parsed.pathname === '/') {
+        const headers = new Headers();
+        (headers as unknown as { getSetCookie?: () => string[] }).getSetCookie = () => [
+          'Hm_Iuvt_cdb524f42f23cer9b268564v7y735ewrq2324=mockCsrfToken123; Path=/',
+        ];
+        return { ok: true, status: 200, headers } as unknown as Response;
+      }
+      if (parsed.hostname === 'www.kuwo.cn' && parsed.pathname.includes('/api/www/playlist/playListInfo')) {
+        const reqHeaders = (init?.headers || {}) as Record<string, string>;
+        expect(reqHeaders.Cookie).toContain('Hm_Iuvt_cdb524f42f23cer9b268564v7y735ewrq2324=mockCsrfToken123');
+        expect(reqHeaders.Secret).toBeTruthy();
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            code: 200,
+            data: {
+              name: '桌面CSRF通道恢复歌单',
+              uname: '测试',
+              total: 1,
+              musicList: [{ rid: 501, name: 'Recovered Desktop Song', artist: 'Singer', online: 1 }],
+            },
+          }),
+        } as unknown as Response;
+      }
+      return { ok: false, status: 500 } as unknown as Response;
+    });
+
+    const playlist = await fetchKuwoPlaylist('2311665489');
+    expect(playlist.name).toBe('桌面CSRF通道恢复歌单');
+    expect(playlist.tracks).toHaveLength(1);
+    expect((playlist as any).__providerPath).toBe('fallback');
+    resetKuwoSessionForTest();
+  });
 });

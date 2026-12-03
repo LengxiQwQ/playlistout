@@ -112,14 +112,14 @@ def extract_user_profile_target(input_text: str) -> Optional[Tuple[PlatformType,
             is_playlist = any(p in parsed.path for p in ("/playlist", "/taoge", "/playsquare")) or any(
                 k in parsed.query for k in ("disstid=", "dissid=", "tid=")
             )
-            is_profile = "/profile" in parsed.path or "uin=" in parsed.query or "hostuin=" in parsed.query or "encrypt_uin=" in parsed.query
+            is_profile = "/profile" in parsed.path or "uin=" in parsed.query or "hostuin=" in parsed.query or "hosteuin=" in parsed.query or "encrypt_uin=" in parsed.query
             if is_profile and not is_playlist:
-                m_uin = re.search(r'(?:^|[?&])(?:uin|hostuin|encrypt_uin)=(\d{4,15}|ow[a-zA-Z0-9_-]{10,32})', parsed.query)
+                m_uin = re.search(r'(?:^|[?&])(?:uin|hostuin|hosteuin|encrypt_uin)=(\d{4,15}|o[a-zA-Z0-9_-]{10,32}(?:\*+)?)', parsed.query)
                 if m_uin:
-                    return PlatformType.QQMUSIC, m_uin.group(1)
-                m_path = re.search(r'/profile/(\d{4,15}|ow[a-zA-Z0-9_-]{10,32})', parsed.path)
+                    return PlatformType.QQMUSIC, m_uin.group(1).rstrip('*')
+                m_path = re.search(r'/profile/(\d{4,15}|o[a-zA-Z0-9_-]{10,32}(?:\*+)?)', parsed.path)
                 if m_path:
-                    return PlatformType.QQMUSIC, m_path.group(1)
+                    return PlatformType.QQMUSIC, m_path.group(1).rstrip('*')
 
         # 网易云音乐用户主页
         if "music.163.com" in hostname or "163.com" in hostname:
@@ -188,15 +188,21 @@ class SmartDetector:
         # 3. 提取有效 URL
         url_to_check = text if (text.startswith("http://") or text.startswith("https://")) else (extract_url_from_text(text) or text)
 
-        # 4. 如果是短链且允许重定向，先解析多跳重定向
-        is_shortlink = (
-            any(s in url_to_check for s in ("163cn.tv", "c6.y.qq.com", "fcgi-bin/u", "t.kugou.com", "t1.kugou.com", "t2.kugou.com", "t3.kugou.com", "t.kuwo.cn", "v.douyin.com", "/s/"))
-            or bool(re.search(r'(?:^|[/.\b])c\.migu\.cn', url_to_check))
-        )
+        def _matches_shortlink(candidate: str) -> bool:
+            return (
+                any(s in candidate for s in ("163cn.tv", "c6.y.qq.com", "fcgi-bin/u", "t.kugou.com", "t1.kugou.com", "t2.kugou.com", "t3.kugou.com", "t.kuwo.cn", "v.douyin.com", "/s/"))
+                or bool(re.search(r'(?:^|[/.\b])c\.migu\.cn', candidate))
+                or bool(re.search(r'(?:y\.)?music\.163\.com/share/', candidate, re.I))
+            )
+
+        # 4. 如果是短链/历史跳转且允许重定向，先解析多跳重定向
+        is_shortlink = _matches_shortlink(url_to_check)
         if is_shortlink and resolve_redirect:
             resolved = resolve_shortlink(url_to_check)
             if resolved:
                 url_to_check = resolved
+
+        still_shortlink = _matches_shortlink(url_to_check)
 
         # 5. 域名特征匹配 (严格收紧域名白名单，杜绝非音乐域名误判)
         parsed = urlparse(url_to_check)
@@ -209,7 +215,7 @@ class SmartDetector:
         # 拦截明显非歌单/主页的平台根首页、单曲、专辑、歌手或活动分享页
         if hostname and re.search(r'(?:qq\.com|163\.com|kugou\.com|kuwo\.cn|migu\.cn|qishui|douyin\.com|spotify\.com|music\.apple\.com)', hostname):
             has_playlist_or_profile_hint = bool(
-                is_shortlink
+                still_shortlink
                 or re.search(r'(?:playlist|songlist|taoge|playsquare|special/single|global_specialid=|gcid_|src_cid=|listid=|/profile|/user|/portal/profile)', path_and_query)
                 or (
                     re.search(r'(?:^|[?&#])(?:id|disstid|dissid|tid|playlist_id|playlistid|list|uin|hostuin|encrypt_uin)=', path_and_query)

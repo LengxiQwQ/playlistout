@@ -362,4 +362,63 @@ describe('YouTube Music Provider - Mocked Client Flow', () => {
     const playlist = normalizeYoutubeMusicPlaylist('PL_TEST_CREATOR_01', initialData, []);
     expect(playlist.creator).toBeUndefined();
   });
+
+  it('degrades gracefully when continuation page fails after loading first page tracks', async () => {
+    const firstResponse = {
+      header: {
+        musicResponsiveHeaderRenderer: {
+          title: { runs: [{ text: 'Partial YT Playlist' }] },
+          secondSubtitle: { runs: [{ text: '2 songs' }] },
+        },
+      },
+      contents: {
+        twoColumnBrowseResultsRenderer: {
+          secondaryContents: {
+            sectionListRenderer: {
+              contents: [
+                {
+                  musicPlaylistShelfRenderer: {
+                    contents: [
+                      {
+                        musicResponsiveListItemRenderer: {
+                          flexColumns: [
+                            { musicResponsiveListItemFlexColumnRenderer: { text: { runs: [{ text: 'First Track', navigationEndpoint: { watchEndpoint: { videoId: 'vid1' } } }] } } },
+                            { musicResponsiveListItemFlexColumnRenderer: { text: { runs: [{ text: 'Artist 1' }] } } },
+                          ],
+                        },
+                      },
+                      {
+                        continuationItemRenderer: {
+                          continuationEndpoint: { continuationCommand: { token: 'NEXT_TOKEN' } },
+                        },
+                      },
+                    ],
+                  },
+                },
+              ],
+            },
+          },
+        },
+      },
+    };
+
+    let calls = 0;
+    globalThis.fetch = vi.fn().mockImplementation(async () => {
+      calls++;
+      if (calls === 1) {
+        return new Response(JSON.stringify(firstResponse), { status: 200 });
+      }
+      return new Response('Upstream Error', { status: 502 });
+    });
+
+    const playlist = await fetchYoutubeMusicPlaylist('PL123456789012345678');
+    expect(playlist.trackCount).toBe(2);
+    expect(playlist.tracks).toHaveLength(1);
+    expect(playlist.retrieval).toEqual({
+      mode: 'partial',
+      reason: 'pagination_incomplete',
+      expectedCount: 2,
+      retrievedCount: 1,
+    });
+  });
 });

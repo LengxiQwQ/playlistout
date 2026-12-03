@@ -15,6 +15,7 @@ import {
   classifyInputType,
   classifyResolveFailureCode,
   classifyResolveFailureClass,
+  extractResolveFailureReason,
 } from '../analytics/dimensions';
 import { defaultPlaylistPipeline } from '../pipeline';
 
@@ -180,6 +181,7 @@ export async function parsePlaylistService(
     const latencyMs = Date.now() - startTime;
     const rawErrorCode = err instanceof ProviderError ? err.code : 'INTERNAL_ERROR';
     const failureCode = classifyResolveFailureCode(rawErrorCode);
+    const failureReason = extractResolveFailureReason(err);
     const failureClass = classifyResolveFailureClass(failureCode);
 
     // Best-effort anonymous statistics recording (failure)
@@ -199,6 +201,7 @@ export async function parsePlaylistService(
           requestedType: 'playlist',
           requestedPlatform: platformParam || 'auto',
           failureCode,
+          failureReason,
           failureClass,
           failureStage: 'playlist_resolution',
           endpoint: 'playlist',

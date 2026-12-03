@@ -43,7 +43,7 @@ export interface Track {
   youtube?: YoutubeTrackMeta;
 }
 
-export type PlaylistRetrievalMode = 'full' | 'preview';
+export type PlaylistRetrievalMode = 'full' | 'partial' | 'preview';
 
 export type PlaylistRetrievalReason =
   | 'auth_required'
@@ -52,12 +52,18 @@ export type PlaylistRetrievalReason =
   | 'owner_mismatch'
   | 'identity_unresolved'
   | 'upstream_unavailable'
-  | 'platform_preview';
+  | 'platform_preview'
+  | 'tracks_omitted'
+  | 'pagination_incomplete'
+  | 'count_drift';
 
 export interface PlaylistRetrievalInfo {
   mode: PlaylistRetrievalMode;
   reason?: PlaylistRetrievalReason;
   message?: string;
+  expectedCount?: number;
+  retrievedCount?: number;
+  skippedCount?: number;
 }
 
 export type PlaylistChannel = 'qishui' | 'douyin';

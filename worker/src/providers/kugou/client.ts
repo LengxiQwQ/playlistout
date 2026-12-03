@@ -10,6 +10,7 @@ import type {
   UserPlaylistSummary,
   PlaylistRetrievalReason,
 } from '../../models/playlist';
+import { collectTracksSafely, resolvePartialRetrieval } from '../partial';
 import type { KugouTarget } from './input';
 import {
   normalizeKugouPlaylist,
@@ -31,6 +32,35 @@ const MOBILE_UA =
   'Mozilla/5.0 (iPhone; CPU iPhone OS 16_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.5 Mobile/15E148 Safari/604.1';
 const KUGOU_FETCH_TIMEOUT_MS = 15000;
 const KUGOU_COLLECTION_CONCURRENCY = 4;
+const KUGOU_SPECIAL_CONCURRENCY = 3;
+const KUGOU_CLOUDLIST_CONCURRENCY = 2;
+
+function buildKugouPageFingerprint(songs: readonly KugouRawSong[]): string {
+  return songs
+    .map((s) => `${s.hash || s.FileHash || ''}:${s.name || s.songname || s.filename || ''}`)
+    .join(';');
+}
+
+function isRetryableKugouError(err: unknown): boolean {
+  if (!(err instanceof ProviderError)) return true;
+  return err.code === 'UPSTREAM_TIMEOUT' || err.code === 'UPSTREAM_ERROR';
+}
+
+async function withKugouRetry<T>(fn: () => Promise<T>, maxRetries: number = 1): Promise<T> {
+  let attempt = 0;
+  while (true) {
+    try {
+      return await fn();
+    } catch (err) {
+      if (attempt >= maxRetries || !isRetryableKugouError(err)) {
+        throw err;
+      }
+      attempt++;
+      const delayMs = 100 + Math.floor(Math.random() * 80);
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
+    }
+  }
+}
 
 async function fetchKugouResponse(
   url: string,
@@ -274,98 +304,143 @@ async function fetchSpecialPlaylist(specialId: string, originalUrl?: string): Pr
   const maxPages = 50;
   const rawSongs: KugouRawSong[] = [];
   const seenPageFingerprints = new Set<string>();
-  let page = 1;
+  let paginationIncomplete = false;
 
-  while (page <= maxPages) {
-    const songUrl = `http://mobilecdn.kugou.com/api/v3/special/song?specialid=${specialId}&page=${page}&pagesize=${pageSize}&version=9108&area_code=1`;
-    let songRes: Response;
-    try {
-      songRes = await fetchKugouResponse(
-        songUrl,
-        { headers: { 'User-Agent': MOBILE_UA } },
-        'Kugou special playlist',
-      );
-    } catch (err) {
-      if (rawSongs.length > 0) break;
-      throw err;
-    }
-
+  const fetchSpecialPage = async (
+    pageNum: number,
+  ): Promise<{ pageSongs: KugouRawSong[]; total: number }> => {
+    const songUrl = `http://mobilecdn.kugou.com/api/v3/special/song?specialid=${specialId}&page=${pageNum}&pagesize=${pageSize}&version=9108&area_code=1`;
+    const songRes = await fetchKugouResponse(
+      songUrl,
+      { headers: { 'User-Agent': MOBILE_UA } },
+      'Kugou special playlist',
+    );
     if (!songRes.ok) {
-      if (rawSongs.length > 0) break;
       throw new ProviderError(
         'UPSTREAM_ERROR',
         `Kugou special playlist upstream error: ${songRes.status}`,
         502,
       );
     }
-
-    let songJson: {
+    const songJson = await parseKugouJson<{
       status?: number;
       errcode?: number;
       data?: {
         info?: KugouRawSong[];
         total?: number;
       };
-    };
-    try {
-      songJson = await parseKugouJson(songRes, 'Kugou special playlist');
-    } catch (err) {
-      if (rawSongs.length > 0) break;
-      throw err;
+    }>(songRes, 'Kugou special playlist');
+
+    const pageSongs = Array.isArray(songJson.data?.info) ? songJson.data.info : [];
+    const total = typeof songJson.data?.total === 'number' && songJson.data.total > 0 ? songJson.data.total : 0;
+    return { pageSongs, total };
+  };
+
+  const applySpecialPage = (
+    pageNum: number,
+    result: { pageSongs: KugouRawSong[]; total: number },
+  ): 'continue' | 'done' => {
+    const { pageSongs, total } = result;
+    if (pageSongs.length === 0) {
+      return 'done';
     }
 
-    const pageSongs = songJson.data?.info;
-    if (!Array.isArray(pageSongs) || pageSongs.length === 0) {
-      break;
-    }
-
-    // Repeated-page / no-progress detection (Fail-closed on replay loop)
-    const pageFingerprint = pageSongs
-      .map((s) => `${s.hash || s.FileHash || ''}:${s.name || s.songname || s.filename || ''}`)
-      .join(';');
-
+    const pageFingerprint = buildKugouPageFingerprint(pageSongs);
     if (seenPageFingerprints.has(pageFingerprint)) {
       throw new ProviderError(
         'INCOMPLETE_PLAYLIST',
-        `Pagination made no trustworthy progress: Kugou special playlist returned duplicate page sequence at page ${page}.`,
+        `Pagination made no trustworthy progress: Kugou special playlist returned duplicate page sequence at page ${pageNum}.`,
         502,
-        { page, expectedCount: expectedTotal, actualCount: rawSongs.length },
+        { page: pageNum, expectedCount: expectedTotal, actualCount: rawSongs.length },
       );
     }
     seenPageFingerprints.add(pageFingerprint);
 
-    // If expectedTotal was not known from listInfo (e.g. info request failed), update it from song API's data.total
-    if (expectedTotal <= 0 && typeof songJson.data?.total === 'number' && songJson.data.total > 0) {
-      expectedTotal = songJson.data.total;
+    if (expectedTotal <= 0 && total > 0) {
+      expectedTotal = total;
     }
 
     rawSongs.push(...pageSongs);
 
-    const totalFromSong = typeof songJson.data?.total === 'number' && songJson.data.total > 0 ? songJson.data.total : expectedTotal;
-    if (totalFromSong > 0 && rawSongs.length >= totalFromSong) {
-      break;
+    const totalFromSong = total > 0 ? total : expectedTotal;
+    if ((totalFromSong > 0 && rawSongs.length >= totalFromSong) || pageSongs.length < pageSize) {
+      return 'done';
     }
-    if (pageSongs.length < pageSize) {
-      break;
+    return 'continue';
+  };
+
+  // Fetch page 1 first (fail-closed on initial failure)
+  const page1Result = await fetchSpecialPage(1);
+  if (applySpecialPage(1, page1Result) === 'continue') {
+    if (expectedTotal > 0) {
+      const targetPages = Math.min(Math.ceil(expectedTotal / pageSize), maxPages);
+      for (let start = 2; start <= targetPages; start += KUGOU_SPECIAL_CONCURRENCY) {
+        const batchPages: number[] = [];
+        for (let p = start; p < start + KUGOU_SPECIAL_CONCURRENCY && p <= targetPages; p++) {
+          batchPages.push(p);
+        }
+        const results = await Promise.all(
+          batchPages.map((p) =>
+            withKugouRetry(() => fetchSpecialPage(p)).catch((err) => {
+              if (err instanceof ProviderError && err.code === 'INCOMPLETE_PLAYLIST') {
+                throw err;
+              }
+              return null;
+            }),
+          ),
+        );
+        let reachedEnd = false;
+        let hadFailure = false;
+        for (let i = 0; i < batchPages.length; i++) {
+          const res = results[i];
+          if (!res) {
+            paginationIncomplete = true;
+            hadFailure = true;
+            break;
+          }
+          if (applySpecialPage(batchPages[i], res) === 'done') {
+            reachedEnd = true;
+            break;
+          }
+        }
+        if (reachedEnd || hadFailure) break;
+      }
+      if (!paginationIncomplete && expectedTotal > rawSongs.length && targetPages >= maxPages) {
+        paginationIncomplete = true;
+      }
+    } else {
+      for (let page = 2; page <= maxPages; page++) {
+        let nextResult: { pageSongs: KugouRawSong[]; total: number };
+        try {
+          nextResult = await withKugouRetry(() => fetchSpecialPage(page));
+        } catch (err) {
+          if (err instanceof ProviderError && err.code === 'INCOMPLETE_PLAYLIST') {
+            throw err;
+          }
+          paginationIncomplete = true;
+          break;
+        }
+        if (applySpecialPage(page, nextResult) === 'done') {
+          break;
+        }
+      }
     }
-    page++;
   }
 
-  // Completeness check: fail-closed if actual retrieved songs do not match expected
-  if (expectedTotal > 0 && rawSongs.length !== expectedTotal) {
-    throw new ProviderError(
-      'INCOMPLETE_PLAYLIST',
-      `Incomplete playlist: Kugou special playlist reported ${expectedTotal} songs, but only ${rawSongs.length} could be retrieved.`,
-      502,
-      { expectedCount: expectedTotal, actualCount: rawSongs.length },
-    );
-  }
+  const { tracks, skippedCount } = collectTracksSafely(rawSongs, (s, idx) =>
+    normalizeKugouTrack(s, idx),
+  );
+  const retrievalSummary = resolvePartialRetrieval({
+    tracks,
+    expectedCount: expectedTotal > 0 ? expectedTotal : tracks.length,
+    skippedCount,
+    paginationIncomplete,
+    emptyPlaylistMessage: `Incomplete playlist: Kugou special playlist reported ${expectedTotal} songs, but 0 valid tracks could be retrieved.`,
+  });
 
-  if (expectedTotal > 0) {
-    listInfo.songcount = expectedTotal;
+  if (retrievalSummary.trackCount > 0) {
+    listInfo.songcount = retrievalSummary.trackCount;
   }
-
-  const tracks = rawSongs.map((s, idx) => normalizeKugouTrack(s, idx + 1));
 
   return normalizeKugouPlaylist({
     id: specialId,
@@ -373,7 +448,7 @@ async function fetchSpecialPlaylist(specialId: string, originalUrl?: string): Pr
     tracks,
     sourceUrl: originalUrl || `https://www.kugou.com/yy/special/single/${specialId}.html`,
     isPartialPreview: false,
-    retrieval: { mode: 'full' },
+    retrieval: retrievalSummary.retrieval,
   });
 }
 
@@ -440,28 +515,36 @@ async function fetchSonglistH5Output(gcid: string): Promise<{
   }
 }
 
+interface CloudlistFetchResult {
+  songs: KugouRawSong[];
+  expectedCount: number;
+  paginationIncomplete: boolean;
+}
+
 /**
  * Fetches all tracks of a cloudlist playlist using authenticated credentials.
- * Handles pagination up to 50 pages (15,000 songs) and verifies completeness.
+ * Handles pagination up to 50 pages (15,000 songs), supports bounded concurrency for large
+ * playlists, and degrades gracefully when partial tracks are retrieved.
  */
 async function fetchCloudlistAllTracks(options: {
   listid: string | number;
   token: string;
   userid: string;
   expectedCount?: number;
-}): Promise<KugouRawSong[]> {
+}): Promise<CloudlistFetchResult> {
   const { listid, token, userid, expectedCount } = options;
   const pageSize = 300;
   const maxPages = 50;
-  let page = 1;
   const allSongs: KugouRawSong[] = [];
   const seenPageFingerprints = new Set<string>();
   let expectedTotal = expectedCount && expectedCount > 0 ? expectedCount : -1;
-  let abortedPrematurely = false;
+  let paginationIncomplete = false;
 
-  while (page <= maxPages) {
+  const fetchCloudlistPage = async (
+    pageNum: number,
+  ): Promise<{ pageSongs: KugouRawSong[]; count: number; emptySuccess: boolean }> => {
     const clienttime = String(Math.floor(Date.now() / 1000));
-    const mid = md5(`cloudlist_${clienttime}_${userid}_${page}`);
+    const mid = md5(`cloudlist_${clienttime}_${userid}_${pageNum}`);
 
     const postData = {
       listid: String(listid),
@@ -473,7 +556,7 @@ async function fetchCloudlistAllTracks(options: {
       show_cover: 1,
       type: 0,
       token,
-      page,
+      page: pageNum,
     };
 
     const dataStr = JSON.stringify(postData);
@@ -494,61 +577,43 @@ async function fetchCloudlistAllTracks(options: {
     const queryString = new URLSearchParams(queryParams).toString();
     const url = `https://gateway.kugou.com/v4/get_list_all_file?${queryString}`;
 
-    let response: Response;
-    try {
-      response = await fetchKugouResponse(
-        url,
-        {
-          method: 'POST',
-          headers: {
-            'User-Agent': 'Android15-1070-11083-46-0-DiscoveryDRADProtocol-wifi',
-            'Content-Type': 'application/json',
-            'x-router': 'cloudlist.service.kugou.com',
-            dfid: '-',
-            clienttime,
-            mid,
-            'kg-rc': '1',
-            'kg-thash': '5d816a0',
-            'kg-rec': '1',
-            'kg-rf': 'B9EDA08A64250DEFFBCADDEE00F8F25F',
-          },
-          body: dataStr,
+    const response = await fetchKugouResponse(
+      url,
+      {
+        method: 'POST',
+        headers: {
+          'User-Agent': 'Android15-1070-11083-46-0-DiscoveryDRADProtocol-wifi',
+          'Content-Type': 'application/json',
+          'x-router': 'cloudlist.service.kugou.com',
+          dfid: '-',
+          clienttime,
+          mid,
+          'kg-rc': '1',
+          'kg-thash': '5d816a0',
+          'kg-rec': '1',
+          'kg-rf': 'B9EDA08A64250DEFFBCADDEE00F8F25F',
         },
-        'Kugou cloudlist gateway',
-      );
-    } catch (err) {
-      if (page === 1) throw err;
-      abortedPrematurely = true;
-      break;
-    }
+        body: dataStr,
+      },
+      'Kugou cloudlist gateway',
+    );
 
     if (!response.ok) {
-      if (page === 1) {
-        throw new ProviderError(
-          'UPSTREAM_ERROR',
-          `Kugou cloudlist gateway returned HTTP ${response.status}`,
-          502,
-        );
-      }
-      abortedPrematurely = true;
-      break;
+      throw new ProviderError(
+        'UPSTREAM_ERROR',
+        `Kugou cloudlist gateway returned HTTP ${response.status}`,
+        502,
+      );
     }
 
-    let json: {
+    const json = await parseKugouJson<{
       status?: number;
       error_code?: number;
       data?: {
         info?: KugouRawSong[];
         count?: number;
       };
-    };
-    try {
-      json = await parseKugouJson(response, 'Kugou cloudlist gateway');
-    } catch (err) {
-      if (page === 1) throw err;
-      abortedPrematurely = true;
-      break;
-    }
+    }>(response, 'Kugou cloudlist gateway');
 
     if (json.status !== 1 || !Array.isArray(json.data?.info)) {
       if (isKugouAuthError(json)) {
@@ -559,74 +624,127 @@ async function fetchCloudlistAllTracks(options: {
           { authInvalid: true, errorCode: json.error_code },
         );
       }
-      if (page === 1) {
-        if (json.status === 1 && (json.data?.count === 0 || !json.data?.info)) {
-          // Gracefully treat as empty playlist
-          break;
-        }
-        throw new ProviderError(
-          'UPSTREAM_ERROR',
-          `Kugou cloudlist gateway returned status=${json.status} error_code=${json.error_code}`,
-          502,
-          { errorCode: json.error_code },
-        );
+      if (pageNum === 1 && json.status === 1 && (json.data?.count === 0 || !json.data?.info)) {
+        return { pageSongs: [], count: 0, emptySuccess: true };
       }
-      abortedPrematurely = true;
-      break;
+      throw new ProviderError(
+        'UPSTREAM_ERROR',
+        `Kugou cloudlist gateway returned status=${json.status} error_code=${json.error_code}`,
+        502,
+        { errorCode: json.error_code },
+      );
     }
 
-    // Only set from API if expectedTotal wasn't explicitly supplied by trusted caller
-    if (expectedTotal <= 0 && typeof json.data?.count === 'number' && json.data.count > 0) {
-      expectedTotal = json.data.count;
+    const count = typeof json.data.count === 'number' && json.data.count > 0 ? json.data.count : 0;
+    return { pageSongs: json.data.info, count, emptySuccess: false };
+  };
+
+  const applyCloudlistPage = (
+    pageNum: number,
+    res: { pageSongs: KugouRawSong[]; count: number; emptySuccess: boolean },
+  ): 'continue' | 'done' => {
+    if (res.emptySuccess) {
+      return 'done';
+    }
+    if (expectedTotal <= 0 && res.count > 0) {
+      expectedTotal = res.count;
+    }
+    if (res.pageSongs.length === 0) {
+      return 'done';
     }
 
-    const pageSongs = json.data.info;
-    if (pageSongs.length === 0) {
-      break;
-    }
-
-    // Repeated-page / no-progress detection (Fail-closed on replay loop)
-    const pageFingerprint = pageSongs
-      .map((s) => `${s.hash || s.FileHash || ''}:${s.name || s.songname || s.filename || ''}`)
-      .join(';');
-
+    const pageFingerprint = buildKugouPageFingerprint(res.pageSongs);
     if (seenPageFingerprints.has(pageFingerprint)) {
       throw new ProviderError(
         'INCOMPLETE_PLAYLIST',
-        `Pagination made no trustworthy progress: Kugou cloudlist returned duplicate page sequence at page ${page}.`,
+        `Pagination made no trustworthy progress: Kugou cloudlist returned duplicate page sequence at page ${pageNum}.`,
         502,
-        { page, expectedCount: expectedTotal, actualCount: allSongs.length },
+        { page: pageNum, expectedCount: expectedTotal, actualCount: allSongs.length },
       );
     }
     seenPageFingerprints.add(pageFingerprint);
 
-    allSongs.push(...pageSongs);
+    allSongs.push(...res.pageSongs);
 
-    if (expectedTotal > 0 && allSongs.length >= expectedTotal) {
-      break;
+    if ((expectedTotal > 0 && allSongs.length >= expectedTotal) || res.pageSongs.length < pageSize) {
+      return 'done';
     }
-    if (pageSongs.length < pageSize) {
-      break;
+    return 'continue';
+  };
+
+  const page1Result = await fetchCloudlistPage(1);
+  if (applyCloudlistPage(1, page1Result) === 'continue') {
+    if (expectedTotal > 0) {
+      const targetPages = Math.min(Math.ceil(expectedTotal / pageSize), maxPages);
+      const concurrency = expectedTotal > 600 ? KUGOU_CLOUDLIST_CONCURRENCY : 1;
+      for (let start = 2; start <= targetPages; start += concurrency) {
+        const batchPages: number[] = [];
+        for (let p = start; p < start + concurrency && p <= targetPages; p++) {
+          batchPages.push(p);
+        }
+        const results = await Promise.all(
+          batchPages.map((p) =>
+            withKugouRetry(() => fetchCloudlistPage(p)).catch((err) => {
+              if (
+                err instanceof ProviderError &&
+                (err.code === 'FORBIDDEN' || err.code === 'INCOMPLETE_PLAYLIST')
+              ) {
+                throw err;
+              }
+              return null;
+            }),
+          ),
+        );
+        let reachedEnd = false;
+        let hadFailure = false;
+        for (let i = 0; i < batchPages.length; i++) {
+          const res = results[i];
+          if (!res) {
+            paginationIncomplete = true;
+            hadFailure = true;
+            break;
+          }
+          if (applyCloudlistPage(batchPages[i], res) === 'done') {
+            reachedEnd = true;
+            break;
+          }
+        }
+        if (reachedEnd || hadFailure) break;
+      }
+      if (!paginationIncomplete && expectedTotal > allSongs.length && targetPages >= maxPages) {
+        paginationIncomplete = true;
+      }
+    } else {
+      for (let page = 2; page <= maxPages; page++) {
+        let nextResult: { pageSongs: KugouRawSong[]; count: number; emptySuccess: boolean };
+        try {
+          nextResult = await withKugouRetry(() => fetchCloudlistPage(page));
+        } catch (err) {
+          if (
+            err instanceof ProviderError &&
+            (err.code === 'FORBIDDEN' || err.code === 'INCOMPLETE_PLAYLIST')
+          ) {
+            throw err;
+          }
+          paginationIncomplete = true;
+          break;
+        }
+        if (applyCloudlistPage(page, nextResult) === 'done') {
+          break;
+        }
+      }
     }
-    page++;
   }
 
-  // Completeness verification:
-  // - If aborted prematurely (HTTP or gateway error on page 2+), fail closed with INCOMPLETE_PLAYLIST.
-  // - If retrieved count is severely truncated compared to expected (e.g. 2 vs 100), fail closed with INCOMPLETE_PLAYLIST.
-  // - For natural completion where track count has minor differences due to delisted/unplayable copyright tracks, accept the retrieved songs.
-  const requiredCount = expectedCount && expectedCount > 0 ? expectedCount : expectedTotal;
-  if (requiredCount > 0) {
-    const isSeverelyTruncated =
-      allSongs.length < Math.floor(requiredCount * 0.8) && requiredCount - allSongs.length > 5;
-    if (abortedPrematurely || isSeverelyTruncated) {
-      throw new ProviderError(
-        'INCOMPLETE_PLAYLIST',
-        `Incomplete cloudlist: Kugou reported ${requiredCount} songs, but only ${allSongs.length} could be retrieved.`,
-        502,
-        { expectedCount: requiredCount, actualCount: allSongs.length },
-      );
-    }
+  // Fail closed only if cloudlist reported songs but zero tracks could be retrieved
+  const requiredCount = expectedCount && expectedCount > 0 ? expectedCount : Math.max(0, expectedTotal);
+  if (requiredCount > 0 && allSongs.length === 0) {
+    throw new ProviderError(
+      'INCOMPLETE_PLAYLIST',
+      `Incomplete cloudlist: Kugou reported ${requiredCount} songs, but only 0 could be retrieved.`,
+      502,
+      { expectedCount: requiredCount, actualCount: 0 },
+    );
   }
 
   // Preserve user's mobile app custom song order:
@@ -653,7 +771,11 @@ async function fetchCloudlistAllTracks(options: {
     return 0;
   });
 
-  return allSongs;
+  return {
+    songs: allSongs,
+    expectedCount: requiredCount,
+    paginationIncomplete,
+  };
 }
 
 /**
@@ -670,6 +792,7 @@ export async function fetchKugouCollectionPlaylist(target: KugouTarget): Promise
   let creatorNickname: string | undefined;
   let coverUrl: string | undefined;
   let createTime: number | undefined;
+  let infoSongCount = 0;
 
   try {
     const nowMs = Date.now();
@@ -712,6 +835,7 @@ export async function fetchKugouCollectionPlaylist(target: KugouTarget): Promise
         if (d.nickname && typeof d.nickname === 'string') creatorNickname = d.nickname.trim();
         if (d.user_avatar && typeof d.user_avatar === 'string') coverUrl = d.user_avatar.trim();
         else if (d.imgurl && typeof d.imgurl === 'string') coverUrl = d.imgurl.trim();
+        if (typeof d.songcount === 'number' && d.songcount > 0) infoSongCount = d.songcount;
         if (d.publishtime) {
           const ts = Date.parse(String(d.publishtime).replace(' ', 'T'));
           if (!isNaN(ts)) createTime = Math.floor(ts / 1000);
@@ -795,15 +919,18 @@ export async function fetchKugouCollectionPlaylist(target: KugouTarget): Promise
     };
   };
 
+  const seenPageFingerprints = new Set<string>();
   const page1 = await fetchCollectionPage(1);
   if (page1.batch.length > 0) {
     if (!coverUrl && page1.batch[0]) {
       coverUrl = page1.batch[0].cover || page1.batch[0].trans_param?.union_cover;
     }
+    seenPageFingerprints.add(buildKugouPageFingerprint(page1.batch));
     allSongs.push(...page1.batch);
   }
 
-  const totalCount = page1.totalCount;
+  const totalCount = page1.totalCount > 0 ? page1.totalCount : infoSongCount;
+  let paginationIncomplete = false;
   if (page1.batch.length >= pagesize && (totalCount <= 0 || allSongs.length < totalCount)) {
     if (totalCount > 0) {
       const targetPages = Math.min(Math.ceil(totalCount / pagesize), maxPages);
@@ -813,26 +940,62 @@ export async function fetchKugouCollectionPlaylist(target: KugouTarget): Promise
           batchPages.push(p);
         }
         const results = await Promise.all(
-          batchPages.map((p) => fetchCollectionPage(p).catch(() => null)),
+          batchPages.map((p) => withKugouRetry(() => fetchCollectionPage(p)).catch(() => null)),
         );
         let reachedEnd = false;
-        for (const res of results) {
-          if (!res || res.batch.length === 0) {
+        let hadFailure = false;
+        for (let i = 0; i < batchPages.length; i++) {
+          const res = results[i];
+          if (!res) {
+            paginationIncomplete = true;
+            hadFailure = true;
+            break;
+          }
+          if (res.batch.length === 0) {
             reachedEnd = true;
             break;
           }
+          const fp = buildKugouPageFingerprint(res.batch);
+          if (seenPageFingerprints.has(fp)) {
+            throw new ProviderError(
+              'INCOMPLETE_PLAYLIST',
+              `Pagination made no trustworthy progress: Kugou collection playlist returned duplicate page sequence at page ${batchPages[i]}.`,
+              502,
+              { page: batchPages[i], expectedCount: totalCount, actualCount: allSongs.length },
+            );
+          }
+          seenPageFingerprints.add(fp);
           allSongs.push(...res.batch);
           if (res.batch.length < pagesize || allSongs.length >= totalCount) {
             reachedEnd = true;
             break;
           }
         }
-        if (reachedEnd) break;
+        if (reachedEnd || hadFailure) break;
+      }
+      if (!paginationIncomplete && totalCount > allSongs.length && targetPages >= maxPages) {
+        paginationIncomplete = true;
       }
     } else {
       for (let page = 2; page <= maxPages; page++) {
-        const next = await fetchCollectionPage(page).catch(() => null);
+        let next: { totalCount: number; batch: KugouRawSong[] } | null;
+        try {
+          next = await withKugouRetry(() => fetchCollectionPage(page));
+        } catch {
+          paginationIncomplete = true;
+          break;
+        }
         if (!next || next.batch.length === 0) break;
+        const fp = buildKugouPageFingerprint(next.batch);
+        if (seenPageFingerprints.has(fp)) {
+          throw new ProviderError(
+            'INCOMPLETE_PLAYLIST',
+            `Pagination made no trustworthy progress: Kugou collection playlist returned duplicate page sequence at page ${page}.`,
+            502,
+            { page, expectedCount: totalCount, actualCount: allSongs.length },
+          );
+        }
+        seenPageFingerprints.add(fp);
         allSongs.push(...next.batch);
         if (next.batch.length < pagesize) break;
       }
@@ -840,14 +1003,23 @@ export async function fetchKugouCollectionPlaylist(target: KugouTarget): Promise
   }
 
   // 3. Map tracks through canonical normalizer
-  const tracks = allSongs.map((s, idx) => normalizeKugouTrack(s, idx + 1));
+  const { tracks, skippedCount } = collectTracksSafely(allSongs, (s, idx) =>
+    normalizeKugouTrack(s, idx),
+  );
+  const retrievalSummary = resolvePartialRetrieval({
+    tracks,
+    expectedCount: totalCount > 0 ? totalCount : tracks.length,
+    skippedCount,
+    paginationIncomplete,
+    emptyPlaylistMessage: `Incomplete collection playlist: Kugou reported ${totalCount} songs, but 0 valid tracks could be retrieved.`,
+  });
 
   return normalizeKugouPlaylist({
     id: collectionId,
     listInfo: {
       name: listName,
       pic: coverUrl,
-      count: tracks.length,
+      count: retrievalSummary.trackCount,
       nickname: creatorNickname,
       list_create_username: creatorNickname,
       ctime: createTime,
@@ -855,7 +1027,7 @@ export async function fetchKugouCollectionPlaylist(target: KugouTarget): Promise
     tracks,
     sourceUrl: target.originalUrl,
     isPartialPreview: false,
-    retrieval: { mode: 'full' },
+    retrieval: retrievalSummary.retrieval,
   });
 }
 
@@ -903,24 +1075,35 @@ export async function fetchKugouPlaylist(
       // Non-fatal if user playlists lookup fails
     }
 
-    const fullSongs = await fetchCloudlistAllTracks({
+    const cloudResult = await fetchCloudlistAllTracks({
       listid: target.id,
       token: auth.token,
       userid: auth.userid,
+      expectedCount: expectedCount > 0 ? expectedCount : undefined,
     });
 
-    const tracks = fullSongs.map((s, idx) => normalizeKugouTrack(s, idx + 1));
+    const { tracks, skippedCount } = collectTracksSafely(cloudResult.songs, (s, idx) =>
+      normalizeKugouTrack(s, idx),
+    );
+    const retrievalSummary = resolvePartialRetrieval({
+      tracks,
+      expectedCount: cloudResult.expectedCount > 0 ? cloudResult.expectedCount : tracks.length,
+      skippedCount,
+      paginationIncomplete: cloudResult.paginationIncomplete,
+      emptyPlaylistMessage: `Incomplete cloudlist: Kugou reported ${cloudResult.expectedCount} songs, but 0 valid tracks could be retrieved.`,
+    });
+
     return normalizeKugouPlaylist({
       id: target.id,
       listInfo: {
         name: listName,
         pic: listCover,
-        count: fullSongs.length,
+        count: retrievalSummary.trackCount,
       },
       tracks,
       sourceUrl: target.originalUrl,
       isPartialPreview: false,
-      retrieval: { mode: 'full' },
+      retrieval: retrievalSummary.retrieval,
     });
   }
 
@@ -1077,27 +1260,37 @@ export async function fetchKugouPlaylist(
 
         if (matched && matched.id !== undefined && matched.id !== '') {
           const trustedExpected = Number(matched.trackCount || listInfo.count || 0);
-          const fullSongs = await fetchCloudlistAllTracks({
+          const cloudResult = await fetchCloudlistAllTracks({
             listid: matched.id,
             token: auth.token,
             userid: auth.userid,
             expectedCount: trustedExpected,
           });
 
-          if (fullSongs.length > 0) {
-            const tracks = fullSongs.map((s, idx) => normalizeKugouTrack(s, idx + 1));
+          if (cloudResult.songs.length > 0) {
+            const { tracks, skippedCount } = collectTracksSafely(cloudResult.songs, (s, idx) =>
+              normalizeKugouTrack(s, idx),
+            );
+            const retrievalSummary = resolvePartialRetrieval({
+              tracks,
+              expectedCount:
+                cloudResult.expectedCount > 0 ? cloudResult.expectedCount : tracks.length,
+              skippedCount,
+              paginationIncomplete: cloudResult.paginationIncomplete,
+              emptyPlaylistMessage: `Incomplete cloudlist: Kugou reported ${trustedExpected} songs, but 0 valid tracks could be retrieved.`,
+            });
             return normalizeKugouPlaylist({
               id: playlistId,
               listInfo: {
                 ...listInfo,
                 name: matched.name || listInfo.name,
                 pic: matched.coverUrl || listInfo.pic,
-                count: fullSongs.length >= trustedExpected ? fullSongs.length : (trustedExpected || fullSongs.length),
+                count: retrievalSummary.trackCount,
               },
               tracks,
               sourceUrl: target.originalUrl,
               isPartialPreview: false,
-              retrieval: { mode: 'full' },
+              retrieval: retrievalSummary.retrieval,
             });
           }
         }

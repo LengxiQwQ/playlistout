@@ -112,6 +112,34 @@ export function extractQQPlaylistId(rawInput: string): string {
     }
   }
 
+  // Detect incomplete playlist share links that carry host user UIN without playlist ID
+  const isPlaylistPage =
+    /\/(?:playlist|taoge|playsquare)/i.test(pathname) ||
+    /\/(?:playlist|taoge|playsquare)/i.test(parsedUrl.hash || '');
+  const rawFallbackUser =
+    parsedUrl.searchParams.get('hosteuin') ||
+    parsedUrl.searchParams.get('hostuin') ||
+    parsedUrl.searchParams.get('hostUin') ||
+    parsedUrl.searchParams.get('uin') ||
+    parsedUrl.searchParams.get('encrypt_uin');
+  const fallbackUserId = rawFallbackUser ? rawFallbackUser.trim().replace(/\*+$/, '') : '';
+  if (
+    isPlaylistPage &&
+    fallbackUserId &&
+    /^(?:\d{4,15}|o[a-zA-Z0-9_-]{10,32})$/.test(fallbackUserId)
+  ) {
+    throw new ProviderError(
+      'INVALID_INPUT',
+      '该 QQ 音乐分享链接缺少歌单 ID 参数，无法直接解析单个歌单，但检测到分享者账号信息，可尝试按该用户查找其公开歌单。',
+      400,
+      {
+        reason: 'missing_playlist_id',
+        platform: 'qqmusic',
+        fallbackUserId,
+      },
+    );
+  }
+
   throw new ProviderError(
     'INVALID_INPUT',
     'Could not extract a valid QQ Music playlist ID from the provided URL. Expected format: https://y.qq.com/n/ryqq/playlist/<id> or https://y.qq.com/n/ryqq_v2/playlist/<id>',

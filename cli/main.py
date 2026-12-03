@@ -86,6 +86,8 @@ def run_export_flow(playlist: NormalizedPlaylist, output_dir: str, default_forma
         print(f"  歌曲：{partial_msg}")
         if playlist.platform == "kugou":
             print("  💡 提示：酷狗普通歌单未登录受官方接口限制仅返回前 10 首；扫码登录后即可导出完整歌单（输入 login 登录；概念版集合歌单免登全量）。")
+        else:
+            print("  💡 提示：部分曲目因平台限制、地区不可用或分页波动未全部取得，已为你保留并导出全部已加载曲目。")
     else:
         print(f"  歌曲：{len(tracks)} 首")
     if playlist.formatted_duration:

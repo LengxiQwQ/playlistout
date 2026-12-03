@@ -45,6 +45,7 @@ import {
   classifyResolveRequestedPlatform,
   classifyAnalyticsPlatform,
   classifyProviderFailurePath,
+  extractResolveFailureReason,
 } from '../analytics/dimensions';
 import type {
   ResolveOutcome,
@@ -223,6 +224,7 @@ function recordResolveFailure(
   const errTelemetry = err instanceof ProviderError ? err.telemetry : undefined;
   const rawCode = err instanceof ProviderError ? err.code : 'INTERNAL_ERROR';
   const failureCode = classifyResolveFailureCode(rawCode);
+  const failureReason = extractResolveFailureReason(err);
   const failureClass = classifyResolveFailureClass(failureCode);
   const failureStage = classifyResolveFailureStage(errTelemetry?.stage || tracking.stage);
   const platform = classifyAnalyticsPlatform(errTelemetry?.platform || tracking.platform);
@@ -256,6 +258,7 @@ function recordResolveFailure(
           requestedType: tracking.requestedType,
           requestedPlatform: tracking.requestedPlatform,
           failureCode,
+          failureReason,
           failureClass,
           failureStage,
           providerFailurePath: providerFailurePath !== 'not_applicable' ? providerFailurePath : undefined,
@@ -267,11 +270,17 @@ function recordResolveFailure(
 
     // Auto-record diagnosable format/parsing failures into feedback registry for developer debugging & repair
     const requestCtx = createAnalyticsRequestContextV2(request);
+    const isMissingPlaylistId =
+      err instanceof ProviderError &&
+      typeof err.details === 'object' &&
+      err.details !== null &&
+      (err.details as Record<string, unknown>).reason === 'missing_playlist_id';
     if (
       !requestCtx.isAutomated &&
       isReportableAutoFeedback(rawInput || '', rawCode, {
         requestedType: tracking.requestedType,
         isUserProfileConflict: tracking.isUserProfileConflict,
+        isMissingPlaylistId,
       })
     ) {
       const trimmed = rawInput.trim();

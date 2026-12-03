@@ -233,11 +233,18 @@ class YouTubeMusicAdapter(BasePlatformAdapter):
                 ctoken = _first(continuations).get("nextContinuationData", {}).get("continuation")
 
             # Continuation 翻页处理
+            pagination_incomplete = False
             while ctoken and len(raw_items) < 3000:
                 next_url = f"https://music.youtube.com/youtubei/v1/browse?key={INNERTUBE_API_KEY}&continuation={ctoken}"
                 next_payload = {"context": DEFAULT_CONTEXT}
-                next_resp = net.post(next_url, json_data=next_payload, headers=DEFAULT_HEADERS)
-                next_data = json.loads(next_resp)
+                try:
+                    next_resp = net.post(next_url, json_data=next_payload, headers=DEFAULT_HEADERS)
+                    next_data = json.loads(next_resp)
+                except Exception:
+                    if raw_items:
+                        pagination_incomplete = True
+                        break
+                    raise
 
                 new_items = []
                 next_ctoken = None
@@ -398,6 +405,12 @@ class YouTubeMusicAdapter(BasePlatformAdapter):
             }
             youtube_playlist_meta = {k: v for k, v in youtube_playlist_meta.items() if v is not None}
 
+            if reported_total > 0 and not tracks:
+                raise ValueError("歌单未取得任何有效曲目")
+
+            nominal_total = max(len(tracks), reported_total) if reported_total > 0 else len(tracks)
+            is_partial = pagination_incomplete or (reported_total > 0 and len(tracks) < reported_total)
+
             return NormalizedPlaylist(
                 platform="ytmusic",
                 id=pid,
@@ -406,8 +419,9 @@ class YouTubeMusicAdapter(BasePlatformAdapter):
                 description=description,
                 cover_url=cover_url,
                 source_url=f"https://music.youtube.com/playlist?list={pid}",
-                track_count=max(len(tracks), reported_total),
+                track_count=nominal_total,
                 tracks=tracks,
+                is_partial=is_partial,
                 raw_extra={"youtube": youtube_playlist_meta},
             )
         finally:

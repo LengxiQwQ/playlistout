@@ -2,6 +2,16 @@ import { ProviderError } from '../../models/playlist';
 
 const SHORTLINK_HOST = '163cn.tv';
 const NETEASE_HOST_REGEX = /(?:music\.163\.com|y\.music\.163\.com|163cn\.tv)/i;
+const NETEASE_SHARE_PATH_REGEX = /\/share\//i;
+const NETEASE_NON_PLAYLIST_PATH_REGEX = /(?:\/song|\/album|\/artist|\/mv|\/dj|\/program|\/radio)(?:\/|\?|$)/i;
+
+function isNeteaseRedirectCandidate(parsed: URL): boolean {
+  const host = parsed.hostname.toLowerCase();
+  if (host === SHORTLINK_HOST || host.endsWith(`.${SHORTLINK_HOST}`)) {
+    return true;
+  }
+  return (host === 'music.163.com' || host === 'y.music.163.com') && NETEASE_SHARE_PATH_REGEX.test(parsed.pathname);
+}
 
 /**
  * Checks if the given input is a NetEase music input (URL, share text, or short link).
@@ -37,12 +47,12 @@ export async function resolveShortLinkIfNeeded(urlOrText: string): Promise<strin
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
       return candidateUrl;
     }
-    if (parsed.hostname !== SHORTLINK_HOST && !parsed.hostname.endsWith(`.${SHORTLINK_HOST}`)) {
+    if (!isNeteaseRedirectCandidate(parsed)) {
       return candidateUrl;
     }
 
     currentUrl = urlToParse;
-    const maxHops = 3;
+    const maxHops = 5;
     for (let hop = 0; hop < maxHops; hop++) {
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), 10000);
@@ -52,7 +62,7 @@ export async function resolveShortLinkIfNeeded(urlOrText: string): Promise<strin
           method: 'GET',
           headers: {
             'User-Agent':
-              'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+              'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36',
           },
           redirect: 'manual',
           signal: controller.signal,
@@ -91,8 +101,8 @@ export async function resolveShortLinkIfNeeded(urlOrText: string): Promise<strin
           }
 
           currentUrl = resolvedLocation;
-          // If redirected to music.163.com, y.music.163.com, or any 163.com host, we reached the destination
-          if (targetHost.endsWith('163.com')) {
+          // Keep following hops until leaving share/redirect wrappers onto the canonical target URL
+          if (targetHost.endsWith('163.com') && !NETEASE_SHARE_PATH_REGEX.test(targetParsed.pathname)) {
             return currentUrl;
           }
         } else {
@@ -135,11 +145,16 @@ export async function extractNeteasePlaylistId(input: string): Promise<string> {
     const urlToParse = /^https?:\/\//i.test(cleanUrl) ? cleanUrl : `https://${cleanUrl}`;
     const parsed = new URL(urlToParse);
 
-    // If resolved URL is explicitly a user profile, reject immediately rather than treating UID as playlist ID
-    if (parsed.pathname.includes('/user') || parsed.pathname.includes('/m/user') || parsed.pathname.includes('/home')) {
+    // If resolved URL is explicitly a user profile or non-playlist resource, reject cleanly
+    if (
+      parsed.pathname.includes('/user') ||
+      parsed.pathname.includes('/m/user') ||
+      parsed.pathname.includes('/home') ||
+      NETEASE_NON_PLAYLIST_PATH_REGEX.test(parsed.pathname)
+    ) {
       throw new ProviderError(
         'INVALID_INPUT',
-        `The provided NetEase URL is a user profile, not a playlist: "${input}".`,
+        `The provided NetEase URL is not a playlist: "${input}".`,
         400,
       );
     }
@@ -160,7 +175,10 @@ export async function extractNeteasePlaylistId(input: string): Promise<string> {
     // Fallback regex over string directly
   }
 
-  if (!/(?:\/user\/|\/m\/user|\/home)/i.test(resolved)) {
+  if (
+    !/(?:\/user\/|\/m\/user|\/home)/i.test(resolved) &&
+    !NETEASE_NON_PLAYLIST_PATH_REGEX.test(resolved)
+  ) {
     const directMatch = resolved.match(/(?:[?&]id=|\/playlist\/|\/playlist\?id=)(\d{4,18})/i);
     if (directMatch) {
       return directMatch[1];

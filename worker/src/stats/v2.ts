@@ -55,6 +55,7 @@ const BREAKDOWN_DIMENSIONS = [
   'requested_platform',
   'resolve_outcome',
   'failure_code',
+  'failure_reason',
   'failure_class',
   'failure_stage',
   'provider_failure_path',

@@ -272,4 +272,38 @@ describe('Migu Music Provider — Client Fetching & Pagination', () => {
 
     await expect(fetchMiguPlaylist('999999999')).rejects.toThrow(ProviderError);
   });
+
+  it('degrades gracefully to partial export when page 2 fails after page 1 loaded tracks', async () => {
+    const page1Songs: RawMiguSongItem[] = Array.from({ length: 50 }, (_, i) => ({
+      songId: `s_${i + 1}`,
+      songName: `歌曲_${i + 1}`,
+      singerList: [{ name: '歌手' }],
+    }));
+
+    globalThis.fetch = vi.fn().mockImplementation(async (url: string) => {
+      if (url.includes('/resource/playlist/v2.0')) {
+        return new Response(
+          JSON.stringify({ code: '000000', data: { title: '半截咪咕歌单', ownerName: '用户', musicNum: 80 } }),
+          { status: 200 },
+        );
+      }
+      if (url.includes('pageNo=1')) {
+        return new Response(
+          JSON.stringify({ code: '000000', data: { totalCount: 80, songList: page1Songs } }),
+          { status: 200 },
+        );
+      }
+      return new Response('Upstream Error', { status: 502 });
+    });
+
+    const playlist = await fetchMiguPlaylist('236858196');
+    expect(playlist.trackCount).toBe(80);
+    expect(playlist.tracks).toHaveLength(50);
+    expect(playlist.retrieval).toEqual({
+      mode: 'partial',
+      reason: 'pagination_incomplete',
+      expectedCount: 80,
+      retrievedCount: 50,
+    });
+  });
 });

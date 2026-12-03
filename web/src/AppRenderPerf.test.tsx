@@ -1,7 +1,8 @@
 import React from 'react';
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import '@testing-library/jest-dom/vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, cleanup, act } from '@testing-library/react';
+import * as client from './api/client';
 
 const perfState = vi.hoisted(() => ({
   statsJournalRenders: 0,
@@ -49,11 +50,27 @@ import { ResultPaper } from './components/playlist/ResultPaper';
 import { TrackTable } from './components/TrackTable';
 
 describe('App render stability on input typing (P2.6)', () => {
-  afterEach(() => {
-    vi.restoreAllMocks();
+  beforeEach(() => {
+    client._resetStatsCacheForTesting();
+    vi.spyOn(client, 'fetchStats').mockResolvedValue({
+      success: false,
+      error: { code: 'NETWORK_ERROR', message: 'mocked offline' },
+    });
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(JSON.stringify({ platforms: [] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    );
   });
 
-  it('wraps static/heavy section components with React.memo and skips re-rendering StatsJournal & PluginEcosystem on typing', () => {
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+    client._resetStatsCacheForTesting();
+  });
+
+  it('wraps static/heavy section components with React.memo and skips re-rendering StatsJournal & PluginEcosystem on typing', async () => {
     perfState.statsJournalRenders = 0;
     perfState.pluginEcosystemRenders = 0;
 
@@ -86,5 +103,8 @@ describe('App render stability on input typing (P2.6)', () => {
 
     expect(perfState.statsJournalRenders).toBe(initialStatsRenders);
     expect(perfState.pluginEcosystemRenders).toBe(initialPluginRenders);
+    await act(async () => {
+      await Promise.resolve();
+    });
   });
 });

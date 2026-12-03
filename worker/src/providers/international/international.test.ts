@@ -79,14 +79,16 @@ describe('International playlist boundaries', () => {
     const t = normalizeAppleTrack({type:'songs',id:'1',attributes:{name:'A',artistName:'B',isrc:'XX123',discNumber:2,releaseDate:'2020-01-01',artwork:{url:'https://is1-ssl.mzstatic.com/image/thumb/a/{w}x{h}{c}.{f}'}}},1);
     expect(t).toMatchObject({isrc:'XX123',discNumber:2,releaseDate:'2020-01-01',status:'unknown',coverUrl:'https://is1-ssl.mzstatic.com/image/thumb/a/600x600bb.jpg'});
     expect(formatAppleArtworkUrl('https://is1-ssl.mzstatic.com/image/thumb/p/{w}x{h}{c}.{f}')).toBe('https://is1-ssl.mzstatic.com/image/thumb/p/600x600bb.jpg');
-    expect(t.durationMs).toBeUndefined();
+    expect(t?.durationMs).toBeUndefined();
   });
-  it('rejects unknown totals and truncation but accepts an empty playlist', () => {
+  it('rejects unknown totals and zero-track truncation while allowing partial counts', () => {
     expect(requireTotal(0)).toBe(0);
     expect(() => requireTotal(undefined)).toThrow();
     expect(() => requireTotal(3001)).toThrow();
-    expect(() => complete(99,100)).toThrow();
-    expect(() => complete(0,0)).not.toThrow();
+    expect(complete(99, 100)).toBe(false);
+    expect(complete(100, 100)).toBe(true);
+    expect(complete(0, 0)).toBe(true);
+    expect(() => complete(0, 100)).toThrow();
   });
   it('blocks redirects before any untrusted network request', async () => {
     const fetch = vi.fn().mockResolvedValue(new Response(null,{status:302,headers:{location:'https://evil.test/'}}));
@@ -149,5 +151,63 @@ describe('International playlist boundaries', () => {
     expect(normalizeAnalyticsPlatformV2(platform)).toBe(platform);
     expect(classifyAnalyticsPlatform(platform)).toBe(platform);
     expect(classifyInputType(platform === 'spotify' ? 'https://open.spotify.com/playlist/example' : 'https://music.apple.com/cn/playlist/pl.example')).toBe('web_url');
+  });
+
+  it('degrades gracefully on Apple Music music-videos items and partial page failure (#82)', async () => {
+    vi.resetModules();
+    const jwt = 'eyJ' + 'a'.repeat(25) + '.' + btoa(JSON.stringify({ iss: 'AMPWebPlay', exp: Math.floor(Date.now() / 1000) + 200000 })).replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_') + '.' + 'a'.repeat(30);
+    const songItem = { type: 'songs', id: 's1', attributes: { name: 'Song 1', artistName: 'Artist 1' } };
+    const mvItem = { type: 'music-videos', id: 'mv1', attributes: { name: 'MV 1', artistName: 'Artist 2' } };
+
+    vi.stubGlobal('fetch', vi.fn(async (input: string) => {
+      if (input.endsWith('/us/404')) return new Response('<script src="/assets/index~fixture.js"></script>', { status: 404 });
+      if (input.endsWith('.js')) return new Response(jwt);
+      if (input.includes('/tracks')) return new Response(null, { status: 502 });
+      return Response.json({
+        data: [{
+          attributes: { name: 'JP Partial Playlist', trackCount: 3 },
+          relationships: { tracks: { data: [songItem, mvItem], next: '/v1/catalog/jp/playlists/pl.u-partial/tracks?offset=2' } },
+        }],
+      });
+    }));
+
+    const { fetchApplePlaylist } = await import('../applemusic/client');
+    const p = await fetchApplePlaylist('https://music.apple.com/jp/playlist/allalllallll/pl.u-partial');
+    expect(p.trackCount).toBe(3);
+    expect(p.tracks.map((t) => t.title)).toEqual(['Song 1', 'MV 1']);
+    expect(p.retrieval).toEqual({
+      mode: 'partial',
+      reason: 'pagination_incomplete',
+      expectedCount: 3,
+      retrievedCount: 2,
+    });
+  });
+
+  it('degrades gracefully when Spotify subsequent page fails after loading initial tracks', async () => {
+    vi.resetModules();
+    const item = { itemV2: { data: { __typename: 'Track', uri: 'spotify:track:sp1', name: 'First Page', artists: { items: [{ profile: { name: 'Artist' } }] } } } };
+
+    vi.stubGlobal('fetch', vi.fn(async (input: string) => {
+      const u = new URL(input);
+      if (u.hostname === 'open.spotify.com') {
+        return new Response('<script id="__NEXT_DATA__" type="application/json">' + JSON.stringify({ props: { pageProps: { state: { settings: { session: { accessToken: 'tok', isAnonymous: true, accessTokenExpirationTimestampMs: Date.now() + 300000 } } } } } }) + '</script>');
+      }
+      const offset = JSON.parse(u.searchParams.get('variables')!).offset;
+      if (offset === 0) {
+        return Response.json({ data: { playlistV2: { name: 'Spotify Partial', content: { totalCount: 2, items: [item] } } } });
+      }
+      return new Response(null, { status: 500 });
+    }));
+
+    const { fetchSpotifyPlaylist } = await import('../spotify/client');
+    const p = await fetchSpotifyPlaylist('https://open.spotify.com/playlist/1234567890123456789012');
+    expect(p.trackCount).toBe(2);
+    expect(p.tracks).toHaveLength(1);
+    expect(p.retrieval).toEqual({
+      mode: 'partial',
+      reason: 'pagination_incomplete',
+      expectedCount: 2,
+      retrievedCount: 1,
+    });
   });
 });

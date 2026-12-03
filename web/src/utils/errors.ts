@@ -5,6 +5,7 @@ interface ErrorDetailsLike {
   authRequired?: unknown;
   platform?: unknown;
   reason?: unknown;
+  fallbackUserId?: unknown;
 }
 
 function getErrorDetails(error: ApiError): ErrorDetailsLike | null {
@@ -48,6 +49,9 @@ export function resolveErrorMessage(error: ApiError, t: Translations): string {
       if (details?.reason === 'too_long') {
         return t.errors.inputTooLong;
       }
+      if (details?.reason === 'missing_playlist_id') {
+        return t.errors.missingPlaylistId;
+      }
       if (details?.reason === 'non_playlist_url' && error.message) {
         return error.message;
       }
@@ -66,8 +70,14 @@ export function resolveErrorMessage(error: ApiError, t: Translations): string {
     case 'UPSTREAM_TIMEOUT':
       return t.errors.upstreamTimeout;
     case 'UPSTREAM_ERROR':
+      if (details?.reason === 'upstream_risk_control') {
+        return t.errors.upstreamRiskControl;
+      }
       return t.errors.upstreamError;
     case 'RATE_LIMITED':
+      if (details?.reason === 'upstream_risk_control') {
+        return t.errors.upstreamRiskControl;
+      }
       return t.errors.rateLimited;
     case 'NETWORK_ERROR':
       return t.errors.networkError;
@@ -76,6 +86,9 @@ export function resolveErrorMessage(error: ApiError, t: Translations): string {
     case 'METHOD_NOT_ALLOWED':
       return t.errors.methodNotAllowed;
     case 'FORBIDDEN':
+      if (details?.reason === 'private_playlist') {
+        return t.errors.privatePlaylist;
+      }
       return t.errors.forbidden;
     default:
       return error.message || t.errors.genericError;

@@ -35,22 +35,36 @@ class SpotifyAdapter(BasePlatformAdapter):
                 raise ValueError('无法取得匿名访问令牌')
             headers = {'authorization': 'Bearer ' + session['accessToken']}
             tracks, offset, playlist = [], 0, None
+            initial_total, pagination_incomplete = 0, False
             from urllib.parse import urlencode
             while True:
                 query = urlencode({'operationName': 'fetchPlaylist', 'variables': json.dumps({'uri': f'spotify:playlist:{pid}', 'offset': offset, 'limit': 100, 'enableWatchFeedEntrypoint': False}), 'extensions': json.dumps({'persistedQuery': {'version': 1, 'sha256Hash': 'a65e12194ed5fc443a1cdebed5fabe33ca5b07b987185d63c72483867ad13cb4'}})})
-                data = json.loads(net.get('https://api-partner.spotify.com/pathfinder/v1/query?' + query, headers))
+                try:
+                    data = json.loads(net.get('https://api-partner.spotify.com/pathfinder/v1/query?' + query, headers))
+                except Exception:
+                    if tracks:
+                        pagination_incomplete = True
+                        break
+                    raise
                 p = data.get('data', {}).get('playlistV2') or {}
                 if data.get('errors') or not p.get('name'):
+                    if tracks:
+                        pagination_incomplete = True
+                        break
                     raise ValueError('Spotify 无法返回公开歌单')
                 total = _total(p.get('content', {}).get('totalCount'))
-                if playlist and playlist.track_count != total:
-                    raise ValueError('歌单在解析期间发生变化')
                 if not playlist:
+                    initial_total = total
                     images = p.get('images', {}).get('items', [])
                     playlist = NormalizedPlaylist(platform='spotify', id=pid, name=p['name'], creator=p.get('ownerV2', {}).get('data', {}).get('name', ''), description=p.get('description', ''), source_url=f'https://open.spotify.com/playlist/{pid}', track_count=total, cover_url=(images[0].get('sources') or [{}])[0].get('url', '') if images else '', tracks=tracks)
+                elif total != initial_total:
+                    pagination_incomplete = True
                 items = p['content'].get('items') or []
                 if not items and offset < total:
-                    raise ValueError('Spotify 分页提前结束')
+                    if not tracks and total > 0:
+                        raise ValueError('Spotify 分页提前结束')
+                    pagination_incomplete = True
+                    break
                 for item in items:
                     t = (item.get('itemV2') or {}).get('data') or {}
                     name = t.get('name')
@@ -112,10 +126,12 @@ class SpotifyAdapter(BasePlatformAdapter):
                 offset += len(items)
                 if offset >= total:
                     break
-            if not tracks and total > 0:
+            if not tracks and initial_total > 0:
                 raise ValueError('歌单未取得任何有效曲目')
             if playlist:
-                playlist.track_count = len(tracks)
+                nominal_total = max(initial_total, len(tracks)) if initial_total > 0 else len(tracks)
+                playlist.track_count = nominal_total
+                playlist.is_partial = pagination_incomplete or (initial_total > 0 and len(tracks) < initial_total)
             return playlist
         finally:
             net.session.close()

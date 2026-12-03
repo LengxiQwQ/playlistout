@@ -90,7 +90,8 @@ export const AppContent: React.FC = () => {
   const {
     inputUrl, setInputUrl, state, setState, playlist, userPlaylists,
     error, feedbackSubmitted, handleParse, handleReload,
-    handleReset, handleCancelParse, handleRetry, handleQuickSample, handleFeedback, handleSwitchChannel,
+    handleReset, handleCancelParse, handleRetry, handleQuickSample, handleLookupFallbackUser,
+    handleFeedback, handleSwitchChannel,
     handleViewAllUserPlaylists, handleDrilldownToSingle,
     handleSelectDisambiguationPlaylist, handleSelectDisambiguationUser,
   } = usePlaylistParser({
@@ -164,6 +165,7 @@ export const AppContent: React.FC = () => {
       isLoading={state === 'loading'}
       error={state === 'error' && !hasExistingResult ? error : null}
       onRetry={handleRetry}
+      onLookupUser={handleLookupFallbackUser}
       onFeedback={handleFeedback}
       feedbackSubmitted={feedbackSubmitted}
       onSelectSample={handleQuickSample}
@@ -183,6 +185,7 @@ export const AppContent: React.FC = () => {
           onViewAllUserPlaylists={handleViewAllUserPlaylists}
           inlineError={state === 'error' ? error : null}
           onRetry={handleRetry}
+          onLookupUser={handleLookupFallbackUser}
           onFeedback={handleFeedback}
           feedbackSubmitted={feedbackSubmitted}
         />
@@ -198,6 +201,7 @@ export const AppContent: React.FC = () => {
           onSelectSinglePlaylist={handleDrilldownToSingle}
           inlineError={state === 'error' ? error : null}
           onRetry={handleRetry}
+          onLookupUser={handleLookupFallbackUser}
           onFeedback={handleFeedback}
           feedbackSubmitted={feedbackSubmitted}
         />

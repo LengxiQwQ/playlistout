@@ -154,8 +154,11 @@ export function requireTotal(total: unknown): number {
   return total as number;
 }
 
-export function complete(loaded: number, total: number): void {
-  if (loaded !== total) throw new ProviderError('INCOMPLETE_PLAYLIST', '未取得完整歌单，请稍后重试。', 502);
+export function complete(loaded: number, total: number): boolean {
+  if (loaded === 0 && total > 0) {
+    throw new ProviderError('INCOMPLETE_PLAYLIST', '未取得完整歌单，请稍后重试。', 502);
+  }
+  return loaded === total;
 }
 
 export function playlistUrl(input: string, host: string): URL {

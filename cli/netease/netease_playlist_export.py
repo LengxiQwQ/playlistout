@@ -136,11 +136,11 @@ def print_exit_banner():
 HEADERS = {
     'User-Agent': (
         'Mozilla/5.0 (Windows NT 10.0; Win64; x64) '
-        'AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
+        'AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36'
     ),
     'Referer': 'https://music.163.com/',
     'Origin': 'https://music.163.com',
-    'Cookie': 'os=pc; appver=2.9.7',
+    'Cookie': 'os=pc',
 }
 
 def sanitize_filename(name):
@@ -154,25 +154,34 @@ def sanitize_filename(name):
 def resolve_shortlink(text):
     if not text:
         return text
-    m = re.search(r'https?://163cn\.tv/[a-zA-Z0-9]+', text)
+    from urllib.parse import urljoin, urlparse
+    m = re.search(r'https?://(?:163cn\.tv/[a-zA-Z0-9]+|(?:y\.)?music\.163\.com/share/[^\s\u4e00-\u9fa5\u3000-\u303f\uff00-\uffef"\'<>`()\[\]{}]+)', text, re.I)
     if not m:
-        m2 = re.search(r'(?:^|[^\w.-])(163cn\.tv/[a-zA-Z0-9]+)', text)
-        if m2:
-            url = f"https://{m2.group(1)}"
-        else:
-            url = None
+        m2 = re.search(r'(?:^|[^\w.-])(163cn\.tv/[a-zA-Z0-9]+|(?:y\.)?music\.163\.com/share/[^\s\u4e00-\u9fa5\u3000-\u303f\uff00-\uffef"\'<>`()\[\]{}]+)', text, re.I)
+        url = f"https://{m2.group(1)}" if m2 else None
     else:
         url = m.group(0)
 
     if url:
-        try:
-            resp = requests.get(url, headers=HEADERS, allow_redirects=False, timeout=8)
-            if resp.status_code in (301, 302, 303, 307, 308) and "Location" in resp.headers:
-                return resp.headers["Location"]
-            elif resp.status_code == 200:
-                return resp.url
-        except Exception:
-            pass
+        current_url = url
+        for _ in range(5):
+            try:
+                resp = requests.get(current_url, headers=HEADERS, allow_redirects=False, timeout=8)
+                if resp.status_code in (301, 302, 303, 307, 308) and "Location" in resp.headers:
+                    next_url = urljoin(current_url, resp.headers["Location"].strip())
+                    host = (urlparse(next_url).hostname or "").lower()
+                    if not (host == "163cn.tv" or host.endswith(".163cn.tv") or host == "163.com" or host.endswith(".163.com")):
+                        break
+                    current_url = next_url
+                    if host.endswith("163.com") and "/share/" not in urlparse(current_url).path.lower():
+                        return current_url
+                elif resp.status_code == 200:
+                    return resp.url or current_url
+                else:
+                    break
+            except Exception:
+                break
+        return current_url
     return text
 
 def extract_playlist_id(text):
@@ -183,8 +192,12 @@ def extract_playlist_id(text):
     if re.fullmatch(r'\d{4,18}', cleaned.strip()):
         return cleaned.strip()
     resolved = resolve_shortlink(cleaned)
-    # 严格排除用户主页链接，避免将用户 UID 误判为歌单 ID
-    if ('/user' in resolved or '/home' in resolved) and '/playlist' not in resolved:
+    # 严格排除用户主页与非歌单页面，避免将用户 UID 或单曲 ID 误判为歌单 ID
+    if (
+        '/user' in resolved
+        or '/home' in resolved
+        or re.search(r'/(?:song|album|artist|mv|dj|program|radio)(?:/|\?|$)', resolved, re.I)
+    ) and '/playlist' not in resolved:
         return None
     # Try query param id=... or restful path /playlist/<id>
     m = re.search(r'(?:[?&]id=|\/playlist\/)(\d{4,18})', resolved)
@@ -305,23 +318,18 @@ def get_playlist_data(playlist_id):
     pl = None
 
     # 1. Try v6 POST (avoids datacenter GET anti-bot and fetches full trackIds)
-    try:
-        resp = requests.post('https://music.163.com/api/v6/playlist/detail', headers=post_headers, data=post_data, timeout=15)
-        if resp.status_code == 200:
-            data = resp.json()
-            if data.get('code') == 200 and data.get('playlist'):
-                pl = data['playlist']
-    except Exception:
-        pass
-
-    # 2. Try v3 POST fallback
-    if not pl:
+    for detail_url in (
+        'https://music.163.com/api/v6/playlist/detail',
+        'https://interface.music.163.com/api/v6/playlist/detail',
+        'https://music.163.com/api/v3/playlist/detail',
+    ):
         try:
-            resp = requests.post('https://music.163.com/api/v3/playlist/detail', headers=post_headers, data=post_data, timeout=15)
+            resp = requests.post(detail_url, headers=post_headers, data=post_data, timeout=15)
             if resp.status_code == 200:
                 data = resp.json()
                 if data.get('code') == 200 and data.get('playlist'):
                     pl = data['playlist']
+                    break
         except Exception:
             pass
 

@@ -55,6 +55,27 @@ describe('QQ Music Input Validation & Parsing', () => {
     ).toBe('9044196528');
   });
 
+  it('throws structured missing_playlist_id with fallbackUserId when share link has hosteuin without id (#70)', () => {
+    const brokenShareUrl =
+      'https://i.y.qq.com/n2/m/share/details/playlist.html?ADTAG=qfshare&hosteuin=ownA7eE57wEF7z';
+    let caught: unknown;
+    try {
+      extractQQPlaylistId(brokenShareUrl);
+    } catch (err) {
+      caught = err;
+    }
+    expect(caught).toBeInstanceOf(ProviderError);
+    expect(caught).toMatchObject({
+      code: 'INVALID_INPUT',
+      statusCode: 400,
+      details: {
+        reason: 'missing_playlist_id',
+        platform: 'qqmusic',
+        fallbackUserId: 'ownA7eE57wEF7z',
+      },
+    });
+  });
+
   it('extracts ID from legacy HTML and playsquare paths', () => {
     expect(extractQQPlaylistId('https://y.qq.com/n/yqq/playlist/9044196528.html')).toBe('9044196528');
     expect(extractQQPlaylistId('https://y.qq.com/n/ryqq/playsquare/9044196528')).toBe('9044196528');

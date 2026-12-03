@@ -17,7 +17,7 @@ export function isQQProfile(input: string): boolean {
   return (
     /(?:y\.qq\.com|music\.qq\.com)/i.test(input) &&
     (/(?:portal\/profile|\/profile)/i.test(input) ||
-      (/(?:[?&]uin=|[?&]hostuin=)/i.test(input) && !isQQPlaylistCandidate))
+      (/(?:[?&]uin=|[?&]hostuin=|[?&]hosteuin=)/i.test(input) && !isQQPlaylistCandidate))
   );
 }
 

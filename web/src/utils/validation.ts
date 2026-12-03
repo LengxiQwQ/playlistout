@@ -14,7 +14,7 @@ export interface ValidationResult {
   cleanedInput?: string;
 }
 
-const QQ_UIN_PATTERN = /^(?:\d{4,15}|ow[a-zA-Z0-9_-]{10,32})$/;
+const QQ_UIN_PATTERN = /^(?:\d{4,15}|o[a-zA-Z0-9_-]{10,32})$/;
 
 /**
  * Cleanly extracts a playlist/profile URL or raw numeric ID from mixed share text.
@@ -96,9 +96,13 @@ export function extractUinFromProfileUrl(input: string): string | null {
         parsed.pathname.includes('/portal/profile');
 
       if (isProfilePath || !isPlaylist) {
-        const uin = parsed.searchParams.get('uin') || parsed.searchParams.get('hostuin');
-        if (uin && QQ_UIN_PATTERN.test(uin.trim())) {
-          return uin.trim();
+        const rawUin =
+          parsed.searchParams.get('uin') ||
+          parsed.searchParams.get('hostuin') ||
+          parsed.searchParams.get('hosteuin');
+        const uin = rawUin ? rawUin.trim().replace(/\*+$/, '') : '';
+        if (uin && QQ_UIN_PATTERN.test(uin)) {
+          return uin;
         }
       }
     }
@@ -171,11 +175,11 @@ export const VALIDATION_RULES: ValidationRule[] = [
     kind: 'short_link',
     match: (input) => /(?:(?:[a-zA-Z0-9-]+\.)*y\.qq\.com|music\.qq\.com)\/.*(?:fcgi-bin\/u|\b__=)/i.test(input),
   },
-  // 3. NetEase short link (163cn.tv)
+  // 3. NetEase short link / historical redirect wrapper (163cn.tv or music.163.com/share/...)
   {
     platform: 'netease',
     kind: 'short_link',
-    match: (input) => /163cn\.tv/i.test(input),
+    match: (input) => /163cn\.tv|(?:y\.)?music\.163\.com\/share\//i.test(input),
   },
   // 4. Kugou short link (t.kugou.com or t1.kugou.com)
   {
@@ -337,7 +341,7 @@ function detectNonPlaylistUrl(trimmed: string): ValidationResult | null {
 
   // Allow shortlinks and explicit playlist/profile indicators through
   if (
-    /(?:fcgi-bin\/u|\b__=|163cn\.tv|t\d?\.kugou\.com|\/s\/|c\.migu\.cn)/i.test(trimmed) ||
+    /(?:fcgi-bin\/u|\b__=|163cn\.tv|t\d?\.kugou\.com|\/s\/|c\.migu\.cn|\/share\/sina\/)/i.test(trimmed) ||
     /(?:playlist|songlist|taoge|playsquare|special\/single|global_specialid=|gcid_|src_cid=|listid=|\/profile|\/user|\/portal\/profile)/i.test(
       pathAndQuery,
     ) ||

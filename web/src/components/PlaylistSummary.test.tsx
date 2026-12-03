@@ -306,6 +306,58 @@ describe('PlaylistSummary Component — Migu Music Rendering', () => {
     expect(screen.getByText('咪咕音乐人')).toBeInTheDocument();
     expect(screen.getByText('咪咕音乐歌单')).toBeInTheDocument();
   });
+
+  it('renders PartialRetrievalBanner for partial retrieval across non-preview playlists and triggers reload', () => {
+    const handleReload = vi.fn();
+    const partialApplePlaylist: Playlist = {
+      platform: 'applemusic',
+      id: 'pl.u-yZyVEAmudVKvljB',
+      name: 'allalllallll',
+      trackCount: 184,
+      tracks: [{ index: 1, id: '1', title: 'Song 1', artist: 'Artist 1' }],
+      retrieval: {
+        mode: 'partial',
+        reason: 'pagination_incomplete',
+        expectedCount: 184,
+        retrievedCount: 183,
+      },
+    };
+
+    render(<PlaylistSummary playlist={partialApplePlaylist} onReset={vi.fn()} onReload={handleReload} />);
+
+    const partialBanner = screen.getByTestId('partial-retrieval-banner');
+    expect(partialBanner).toBeInTheDocument();
+    expect(partialBanner).toHaveTextContent('183 / 184');
+    expect(screen.queryByTestId('kugou-preview-banner')).not.toBeInTheDocument();
+
+    const reparseBtn = screen.getByRole('button', { name: '重新解析' });
+    fireEvent.click(reparseBtn);
+    expect(handleReload).toHaveBeenCalledTimes(1);
+  });
+
+  it('does NOT render PartialRetrievalBanner for kugou guest preview mode (uses KugouPreviewBanner only)', () => {
+    const kugouPreviewPlaylist: Playlist = {
+      platform: 'kugou',
+      id: 'gcid_preview',
+      name: '酷狗预览歌单',
+      trackCount: 100,
+      tracks: Array.from({ length: 10 }, (_, i) => ({
+        index: i + 1,
+        id: `h${i}`,
+        title: `Track ${i + 1}`,
+        artist: 'Artist',
+      })),
+      retrieval: {
+        mode: 'preview',
+        reason: 'platform_preview',
+      },
+    };
+
+    render(<PlaylistSummary playlist={kugouPreviewPlaylist} onReset={vi.fn()} />);
+
+    expect(screen.getByTestId('kugou-preview-banner')).toBeInTheDocument();
+    expect(screen.queryByTestId('partial-retrieval-banner')).not.toBeInTheDocument();
+  });
 });
 
 

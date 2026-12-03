@@ -487,7 +487,7 @@ describe('Kugou Provider Unit Tests', () => {
       expect(playlist.tracks[0].title).toBe('预览歌曲 1');
     });
 
-    it('fails closed with INCOMPLETE_PLAYLIST when expected count (100) does not match retrieved count (2)', async () => {
+    it('degrades gracefully to partial export when expected count (100) does not match retrieved count (2) and fails closed on 0 tracks', async () => {
       const mockHtml = `<html><script>window.$output = {"encode_gic":"gcid_target_b","info":{"listinfo":{"name":"歌单 B","count":100,"list_create_userid":"12345"},"songs":[{"name":"预览"}]}};</script></html>`;
 
       globalThis.fetch = vi.fn()
@@ -525,6 +525,30 @@ describe('Kugou Provider Unit Tests', () => {
         } as Response);
 
       const { fetchKugouPlaylist } = await import('./client');
+      const partial = await fetchKugouPlaylist(
+        { type: 'songlist', id: 'gcid_target_b', originalUrl: 'https://m.kugou.com/songlist/gcid_target_b/' },
+        { token: 'mock_tok', userid: '12345' },
+      );
+      expect(partial.tracks).toHaveLength(2);
+      expect(partial.trackCount).toBe(100);
+      expect(partial.retrieval).toEqual({
+        mode: 'partial',
+        reason: 'count_drift',
+        expectedCount: 100,
+        retrievedCount: 2,
+      });
+
+      globalThis.fetch = vi.fn()
+        .mockResolvedValueOnce({ ok: true, text: async () => mockHtml } as Response)
+        .mockResolvedValueOnce({
+          ok: true,
+          json: async () => ({ status: 1, data: { info: [{ listid: 222, name: '歌单 B', count: 100 }] } }),
+        } as Response)
+        .mockResolvedValueOnce({
+          ok: true,
+          json: async () => ({ status: 1, data: { count: 0, info: [] } }),
+        } as Response);
+
       await expect(
         fetchKugouPlaylist(
           { type: 'songlist', id: 'gcid_target_b', originalUrl: 'https://m.kugou.com/songlist/gcid_target_b/' },
@@ -590,7 +614,7 @@ describe('Kugou Provider Unit Tests', () => {
           json: async () => ({
             status: 1,
             data: {
-              info: [{ listid: 4, name: '戏愁的私密歌单', count: 34 }],
+              info: [{ listid: 4, name: '戏愁的私密歌单', count: 2 }],
             },
           }),
         } as Response)
@@ -654,7 +678,7 @@ describe('Kugou Provider Unit Tests', () => {
       expect(playlist.tracks[0].title).toBe('预览歌曲1');
     });
 
-    it('fails closed with INCOMPLETE_PLAYLIST when special/info fails and song API total is truncated', async () => {
+    it('degrades gracefully to partial export when special/info fails and song API pagination fails on page 3', async () => {
       globalThis.fetch = vi.fn()
         // 1. special/info fails with 500
         .mockResolvedValueOnce({
@@ -689,20 +713,31 @@ describe('Kugou Provider Unit Tests', () => {
             },
           }),
         } as Response)
-        // 4. special/song page 3: upstream network error (fails before reaching 900)
+        // 4. special/song page 3: persistent upstream error across retry
+        .mockResolvedValueOnce({
+          ok: false,
+          status: 502,
+        } as Response)
         .mockResolvedValueOnce({
           ok: false,
           status: 502,
         } as Response);
 
       const { fetchKugouPlaylist } = await import('./client');
-      await expect(
-        fetchKugouPlaylist({
-          type: 'special',
-          id: '546903',
-          originalUrl: 'https://www.kugou.com/yy/special/single/546903.html',
-        }),
-      ).rejects.toThrowError(/Incomplete playlist: Kugou special playlist reported 900 songs, but only 600 could be retrieved/i);
+      const playlist = await fetchKugouPlaylist({
+        type: 'special',
+        id: '546903',
+        originalUrl: 'https://www.kugou.com/yy/special/single/546903.html',
+      });
+
+      expect(playlist.trackCount).toBe(900);
+      expect(playlist.tracks).toHaveLength(600);
+      expect(playlist.retrieval).toEqual({
+        mode: 'partial',
+        reason: 'pagination_incomplete',
+        expectedCount: 900,
+        retrievedCount: 600,
+      });
     });
 
     it('does NOT match user cloudlist when H5 creator userid belongs to someone else (owner mismatch)', async () => {
@@ -1150,7 +1185,7 @@ describe('Kugou Provider Unit Tests', () => {
       expect(playlist.tracks[416].title).toBe('喜欢的歌曲417');
     });
 
-    it('succeeds in full mode when natural pagination finishes with minor copyright/catalog drift (415 songs vs 417 expected)', async () => {
+    it('marks partial count_drift when natural pagination finishes with minor copyright/catalog drift (415 songs vs 417 expected)', async () => {
       const mockHtml = `<html><script>window.$output = {"encode_gic":"gcid_3zr52qfrz2z063","info":{"listinfo":{"name":"是冷汐呀喜欢的音乐","count":417,"list_create_userid":"1425711902"},"songs":[{"name":"预览歌曲"}]}};</script></html>`;
       const songs415 = Array.from({ length: 415 }, (_, i) => ({
         name: `歌曲_${i + 1}`,
@@ -1206,7 +1241,13 @@ describe('Kugou Provider Unit Tests', () => {
         { token: 'valid_token', userid: '1425711902' },
       );
 
-      expect(playlist.retrieval?.mode).toBe('full');
+      expect(playlist.retrieval).toEqual({
+        mode: 'partial',
+        reason: 'count_drift',
+        expectedCount: 417,
+        retrievedCount: 415,
+      });
+      expect(playlist.trackCount).toBe(417);
       expect(playlist.tracks).toHaveLength(415);
       expect(playlist.tracks[0].title).toBe('歌曲_1');
       expect(playlist.tracks[414].title).toBe('歌曲_415');

@@ -586,4 +586,47 @@ describe('PlaylistOut Insights R7 — Resolve Failure Telemetry (Deterministic T
     await Promise.all(ctx6._promises);
     expect(captured.some((c) => c.sql.includes('parse_feedback'))).toBe(false);
   });
+
+  it('records separate bounded failure_reason dimensions for upstream risk control vs private playlists', async () => {
+    const mockDb = createTelemetryMockD1();
+    const today = getUtcDateString();
+
+    const ctx1 = createMockCtx();
+    const riskErr = new ProviderError(
+      'UPSTREAM_ERROR',
+      'NetEase anti-bot challenge',
+      502,
+      { reason: 'upstream_risk_control', upstreamCode: 401 },
+    );
+    riskErr.telemetry = { platform: 'netease', stage: 'provider_fetch' };
+    vi.spyOn(neteaseProvider, 'parse').mockRejectedValueOnce(riskErr);
+
+    await worker.fetch(
+      new Request('https://playlistout-api.lengxiqwq.com/api/v1/resolve?q=https://music.163.com/playlist?id=2462402644'),
+      { DB: mockDb },
+      ctx1,
+    );
+    await Promise.all(ctx1._promises);
+    expect(mockDb._v2BreakdownMap.get(`${today}::netease::failure_code::upstream_error`)).toBe(1);
+    expect(mockDb._v2BreakdownMap.get(`${today}::netease::failure_reason::upstream_risk_control`)).toBe(1);
+
+    const ctx2 = createMockCtx();
+    const privateErr = new ProviderError(
+      'FORBIDDEN',
+      'Private playlist',
+      403,
+      { reason: 'private_playlist', upstreamCode: 401 },
+    );
+    privateErr.telemetry = { platform: 'netease', stage: 'provider_fetch' };
+    vi.spyOn(neteaseProvider, 'parse').mockRejectedValueOnce(privateErr);
+
+    await worker.fetch(
+      new Request('https://playlistout-api.lengxiqwq.com/api/v1/resolve?q=https://music.163.com/playlist?id=18476287173'),
+      { DB: mockDb },
+      ctx2,
+    );
+    await Promise.all(ctx2._promises);
+    expect(mockDb._v2BreakdownMap.get(`${today}::netease::failure_code::forbidden`)).toBe(1);
+    expect(mockDb._v2BreakdownMap.get(`${today}::netease::failure_reason::private_playlist`)).toBe(1);
+  });
 });

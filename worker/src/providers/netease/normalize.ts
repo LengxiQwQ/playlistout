@@ -1,4 +1,4 @@
-import type { Playlist, Track, TrackAvailability } from '../../models/playlist';
+import type { Playlist, PlaylistRetrievalInfo, Track, TrackAvailability } from '../../models/playlist';
 import { ProviderError } from '../../models/playlist';
 
 export interface RawNeteaseArtist {
@@ -271,6 +271,7 @@ export function normalizeNeteaseTrack(
 export function normalizeNeteasePlaylist(
   detail: RawNeteasePlaylistDetail,
   tracks: Track[],
+  retrieval?: PlaylistRetrievalInfo,
 ): Playlist {
   if (!detail || typeof detail !== 'object') {
     throw new ProviderError('PARSE_ERROR', 'Empty or invalid NetEase playlist data.', 502);
@@ -306,5 +307,6 @@ export function normalizeNeteasePlaylist(
     tags: Array.isArray(detail.tags) ? detail.tags.filter((t): t is string => typeof t === 'string' && t.trim().length > 0) : undefined,
     playCount: typeof detail.playCount === 'number' ? detail.playCount : undefined,
     sourceUrl: `https://music.163.com/#/playlist?id=${id}`,
+    ...(retrieval ? { retrieval } : {}),
   };
 }

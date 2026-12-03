@@ -48,7 +48,7 @@ export const PluginEcosystem: React.FC = React.memo(() => {
         if (!response.ok) return;
 
         const payload: unknown = await response.json();
-        if (isPluginEcosystemManifest(payload)) {
+        if (!controller.signal.aborted && isPluginEcosystemManifest(payload)) {
           setAvailable(payload.platforms);
         }
       } catch (error) {

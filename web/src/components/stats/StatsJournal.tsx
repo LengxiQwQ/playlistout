@@ -62,10 +62,12 @@ export const StatsJournal: React.FC<StatsJournalProps> = React.memo(({ today }) 
   const [stats, setStats] = useState<StatsResponse | null>(null);
   const [statsSettled, setStatsSettled] = useState(false);
   const [activeTrendIdx, setActiveTrendIdx] = useState<number | null>(null);
+  const mountedRef = useRef(true);
 
   const refreshStats = useCallback((force = false) => {
     fetchStats(force ? { force: true } : undefined)
       .then((res) => {
+        if (!mountedRef.current || typeof window === 'undefined') return;
         if (res.success) {
           setStats(res.data);
           window.dispatchEvent(
@@ -77,17 +79,20 @@ export const StatsJournal: React.FC<StatsJournalProps> = React.memo(({ today }) 
         setStatsSettled(true);
       })
       .catch(() => {
+        if (!mountedRef.current || typeof window === 'undefined') return;
         // Non-blocking best-effort: silently handle network/API failures
         setStatsSettled(true);
       });
   }, []);
 
   useEffect(() => {
+    mountedRef.current = true;
     // Initial fetch (shared via in-flight promise deduplication with TimelineLayout)
     refreshStats(false);
 
     // Bump displayed counters locally after recorded events; no refetch
     const handleIncrement = (event: Event) => {
+      if (!mountedRef.current) return;
       const detail = (event as CustomEvent<StatsIncrementDetail>).detail;
       if (!detail) return;
       setStats((prev) => applyStatsIncrement(prev, detail));
@@ -102,6 +107,7 @@ export const StatsJournal: React.FC<StatsJournalProps> = React.memo(({ today }) 
     }, 5 * 60 * 1000);
 
     return () => {
+      mountedRef.current = false;
       window.removeEventListener('playlistout:stats-increment', handleIncrement);
       clearInterval(interval);
     };

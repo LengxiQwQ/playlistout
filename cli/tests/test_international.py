@@ -128,11 +128,146 @@ def test_spotify_parses_local_and_episode_tracks_and_skips_invalid(monkeypatch):
     with patch.object(_Requests, 'get', autospec=True, side_effect=read):
         playlist = adapter.fetch_playlist('https://open.spotify.com/playlist/1234567890123456789012')
 
-    assert playlist.track_count == 3
+    assert playlist.track_count == 4
+    assert playlist.is_partial is True
     assert len(playlist.tracks) == 3
     # Default preserves native order: Track1 (index 1), Local2 (index 2), Ep3 (index 3)
     track, local, ep = playlist.tracks
     assert track.title == 'Track1' and track.artist == 'Artist1' and track.cover_url == 'https://c1' and track.index == 1
     assert local.title == 'Local2' and local.artist == 'Artist2' and local.cover_url == '' and local.index == 2
     assert ep.title == 'Ep3' and ep.artist == 'PodShow' and ep.cover_url == 'https://c3' and ep.index == 3
+
+
+def test_applemusic_supports_music_videos_and_partial_page_failure(monkeypatch):
+    import base64
+    monkeypatch.setenv('PLAYLISTOUT_NO_TELEMETRY', '1')
+    adapter = AppleMusicAdapter()
+
+    def read(net, target, headers=None, allow404=False):
+        if target.endswith('/us/404'):
+            return '<script src="/assets/index~fixture.js"></script>'
+        if target.endswith('.js'):
+            payload = base64.urlsafe_b64encode(json.dumps({'iss': 'AMPWebPlay'}).encode()).decode().rstrip('=')
+            return 'eyJ' + 'a' * 25 + '.' + payload + '.' + 'a' * 30
+        if '/tracks?' in target:
+            raise ValueError('上游访问失败（HTTP 502）')
+        return json.dumps({
+            'data': [{
+                'attributes': {'name': 'allalllallll', 'trackCount': 3},
+                'relationships': {
+                    'tracks': {
+                        'data': [
+                            {'type': 'songs', 'id': 's1', 'attributes': {'name': 'Song 1', 'artistName': 'Artist 1'}},
+                            {'type': 'music-videos', 'id': 'mv1', 'attributes': {'name': 'MV 1', 'artistName': 'Artist 2'}},
+                        ],
+                        'next': '/v1/catalog/jp/playlists/pl.u-partial/tracks?offset=2',
+                    }
+                },
+            }]
+        })
+
+    with patch.object(_Requests, 'get', autospec=True, side_effect=read):
+        playlist = adapter.fetch_playlist('https://music.apple.com/jp/playlist/allalllallll/pl.u-partial')
+
+    assert playlist.track_count == 3
+    assert playlist.is_partial is True
+    assert [t.title for t in playlist.tracks] == ['Song 1', 'MV 1']
+
+
+def test_spotify_degrades_gracefully_on_page2_failure(monkeypatch):
+    from urllib.parse import parse_qs, urlparse
+    monkeypatch.setenv('PLAYLISTOUT_NO_TELEMETRY', '1')
+    adapter = SpotifyAdapter()
+    item = {'itemV2': {'data': {'__typename': 'Track', 'uri': 'spotify:track:s1', 'name': 'Song 1', 'artists': {'items': [{'profile': {'name': 'Artist 1'}}]}}}}
+
+    def read(net, target, headers=None, allow404=False):
+        if '/embed/track/' in target:
+            session = {'isAnonymous': True, 'accessToken': 'fixture-only'}
+            return '<script id="__NEXT_DATA__" type="application/json">' + json.dumps({'props': {'pageProps': {'state': {'settings': {'session': session}}}}}) + '</script>'
+        if 'spotify.com/pathfinder/' in target:
+            offset = json.loads(parse_qs(urlparse(target).query)['variables'][0])['offset']
+            if offset == 0:
+                return json.dumps({'data': {'playlistV2': {'name': 'Spotify Partial', 'content': {'totalCount': 2, 'items': [item]}}}})
+            raise ValueError('上游访问失败（HTTP 502）')
+        raise ValueError('Unexpected URL: ' + target)
+
+    with patch.object(_Requests, 'get', autospec=True, side_effect=read):
+        playlist = adapter.fetch_playlist('https://open.spotify.com/playlist/1234567890123456789012')
+
+    assert playlist.track_count == 2
+    assert playlist.is_partial is True
+    assert playlist.is_partial_export is True
+    assert len(playlist.tracks) == 1
+    assert playlist.tracks[0].title == 'Song 1'
+
+    # Explicit is_partial must also set is_partial_export when loaded == track_count
+    drifted = NormalizedPlaylist(
+        platform='spotify',
+        id='p',
+        name='Drift',
+        track_count=1,
+        is_partial=True,
+        tracks=playlist.tracks,
+    )
+    assert drifted.is_partial_export is True
+
+
+def test_ytmusic_degrades_gracefully_on_continuation_failure(monkeypatch):
+    from cli.platforms.ytmusic import YouTubeMusicAdapter
+
+    monkeypatch.setenv('PLAYLISTOUT_NO_TELEMETRY', '1')
+    adapter = YouTubeMusicAdapter()
+    first_payload = {
+        'header': {
+            'musicResponsiveHeaderRenderer': {
+                'title': {'runs': [{'text': 'Partial YT CLI'}]},
+                'secondSubtitle': {'runs': [{'text': '2 songs'}]},
+            }
+        },
+        'contents': {
+            'twoColumnBrowseResultsRenderer': {
+                'secondaryContents': {
+                    'sectionListRenderer': {
+                        'contents': [{
+                            'musicPlaylistShelfRenderer': {
+                                'contents': [
+                                    {
+                                        'musicResponsiveListItemRenderer': {
+                                            'flexColumns': [
+                                                {'musicResponsiveListItemFlexColumnRenderer': {'text': {'runs': [{'text': 'Track 1', 'navigationEndpoint': {'watchEndpoint': {'videoId': 'v1'}}}]}}},
+                                                {'musicResponsiveListItemFlexColumnRenderer': {'text': {'runs': [{'text': 'Artist 1'}]}}},
+                                            ]
+                                        }
+                                    },
+                                    {
+                                        'continuationItemRenderer': {
+                                            'continuationEndpoint': {'continuationCommand': {'token': 'NEXT_TOK'}}
+                                        }
+                                    },
+                                ]
+                            }
+                        }]
+                    }
+                }
+            }
+        },
+    }
+
+    calls = 0
+
+    def post(net, target, json_data=None, data=None, headers=None, allow404=False):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            return json.dumps(first_payload)
+        raise ValueError('上游访问失败（HTTP 502）')
+
+    with patch.object(_Requests, 'post', autospec=True, side_effect=post):
+        playlist = adapter.fetch_playlist('https://music.youtube.com/playlist?list=PL123456789012345678')
+
+    assert playlist.track_count == 2
+    assert playlist.is_partial is True
+    assert playlist.is_partial_export is True
+    assert len(playlist.tracks) == 1
+    assert playlist.tracks[0].title == 'Track 1'
 

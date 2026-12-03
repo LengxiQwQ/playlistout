@@ -1,5 +1,6 @@
 import type { Playlist, Track } from '../../models/playlist';
 import { ProviderError } from '../../models/playlist';
+import { collectTracksSafely, resolvePartialRetrieval } from '../partial';
 
 export interface RawQQSinger {
   id?: number;
@@ -350,7 +351,11 @@ export function extractTotalExpected(container: { total_song_num?: number; songn
 /**
  * Normalizes c.y.qq.com response into a PlaylistOut Playlist.
  */
-export function normalizeCYQQResponse(payload: RawCYQQResponse, expectedId: string): Playlist {
+export function normalizeCYQQResponse(
+  payload: RawCYQQResponse,
+  expectedId: string,
+  options?: { paginationIncomplete?: boolean; expectedTotalOverride?: number },
+): Playlist {
   if (!payload || typeof payload !== 'object') {
     throw new ProviderError('PARSE_ERROR', 'Upstream returned invalid or empty response object.', 502);
   }
@@ -382,17 +387,16 @@ export function normalizeCYQQResponse(payload: RawCYQQResponse, expectedId: stri
   const normalizedCoverUrl = coverUrl.length > 0 ? coverUrl : undefined;
 
   const rawSonglist = Array.isArray(cd.songlist) ? cd.songlist : [];
-  const tracks: Track[] = rawSonglist.map((song, idx) => normalizeQQTrack(song, idx + 1));
+  const { tracks, skippedCount } = collectTracksSafely(rawSonglist, normalizeQQTrack);
 
-  const totalExpected = extractTotalExpected(cd);
-  if (totalExpected !== undefined && tracks.length !== totalExpected) {
-    throw new ProviderError(
-      'INCOMPLETE_PLAYLIST',
-      `Incomplete playlist: QQ Music reported ${totalExpected} songs, but only ${tracks.length} are present.`,
-      502,
-      { expectedCount: totalExpected, actualCount: tracks.length },
-    );
-  }
+  const totalExpected = options?.expectedTotalOverride ?? extractTotalExpected(cd);
+  const { trackCount, retrieval } = resolvePartialRetrieval({
+    tracks,
+    expectedCount: totalExpected,
+    skippedCount,
+    paginationIncomplete: options?.paginationIncomplete,
+    emptyPlaylistMessage: `Incomplete playlist: QQ Music reported ${totalExpected} songs, but only 0 could be retrieved.`,
+  });
 
   const createTime = typeof cd.ctime === 'number' && cd.ctime > 0 ? cd.ctime : undefined;
   const updateTime = typeof cd.mtime === 'number' && cd.mtime > 0 ? cd.mtime : undefined;
@@ -414,8 +418,9 @@ export function normalizeCYQQResponse(payload: RawCYQQResponse, expectedId: stri
     name,
     creator,
     coverUrl: normalizedCoverUrl,
-    trackCount: tracks.length,
+    trackCount,
     tracks,
+    retrieval,
     createTime,
     updateTime,
     description,
@@ -428,7 +433,11 @@ export function normalizeCYQQResponse(payload: RawCYQQResponse, expectedId: stri
 /**
  * Normalizes u.y.qq.com musicu response into a PlaylistOut Playlist.
  */
-export function normalizeMusicUResponse(payload: RawMusicUResponse, expectedId: string): Playlist {
+export function normalizeMusicUResponse(
+  payload: RawMusicUResponse,
+  expectedId: string,
+  options?: { paginationIncomplete?: boolean; expectedTotalOverride?: number },
+): Playlist {
   if (!payload || typeof payload !== 'object') {
     throw new ProviderError('PARSE_ERROR', 'Upstream returned invalid or empty response object.', 502);
   }
@@ -455,17 +464,16 @@ export function normalizeMusicUResponse(payload: RawMusicUResponse, expectedId: 
   const normalizedCoverUrl = coverUrl.length > 0 ? coverUrl : undefined;
 
   const rawSonglist = Array.isArray(data.songlist) ? data.songlist : [];
-  const tracks: Track[] = rawSonglist.map((song, idx) => normalizeQQTrack(song, idx + 1));
+  const { tracks, skippedCount } = collectTracksSafely(rawSonglist, normalizeQQTrack);
 
-  const totalExpected = extractTotalExpected(dirinfo);
-  if (totalExpected !== undefined && tracks.length !== totalExpected) {
-    throw new ProviderError(
-      'INCOMPLETE_PLAYLIST',
-      `Incomplete playlist: QQ Music reported ${totalExpected} songs, but only ${tracks.length} are present.`,
-      502,
-      { expectedCount: totalExpected, actualCount: tracks.length },
-    );
-  }
+  const totalExpected = options?.expectedTotalOverride ?? extractTotalExpected(dirinfo);
+  const { trackCount, retrieval } = resolvePartialRetrieval({
+    tracks,
+    expectedCount: totalExpected,
+    skippedCount,
+    paginationIncomplete: options?.paginationIncomplete,
+    emptyPlaylistMessage: `Incomplete playlist: QQ Music reported ${totalExpected} songs, but only 0 could be retrieved.`,
+  });
 
   const createTime = typeof dirinfo.ctime === 'number' && dirinfo.ctime > 0 ? dirinfo.ctime : undefined;
   const updateTime = typeof dirinfo.mtime === 'number' && dirinfo.mtime > 0 ? dirinfo.mtime : undefined;
@@ -489,8 +497,9 @@ export function normalizeMusicUResponse(payload: RawMusicUResponse, expectedId: 
     name,
     creator,
     coverUrl: normalizedCoverUrl,
-    trackCount: tracks.length,
+    trackCount,
     tracks,
+    retrieval,
     createTime,
     updateTime,
     description,

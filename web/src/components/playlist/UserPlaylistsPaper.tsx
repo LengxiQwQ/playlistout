@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import type { ApiError, UserPlaylistsData, UserPlaylistSummary } from '../../api/types';
+import type { PlatformId } from '../../constants/platforms';
 import { recordBatchExportPlaylists } from '../../api/client';
 import { useTranslation } from '../../i18n';
 import { Paper } from '../ui/Paper';
@@ -32,6 +33,7 @@ export interface UserPlaylistsPaperProps {
   onSelectSinglePlaylist: (playlistIdOrUrl: string, platform?: 'qqmusic' | 'netease' | 'kugou') => void;
   inlineError?: ApiError | null;
   onRetry?: () => void;
+  onLookupUser?: (userId: string, platform: PlatformId) => void;
   onFeedback?: () => void;
   feedbackSubmitted?: boolean;
 }
@@ -42,6 +44,7 @@ export const UserPlaylistsPaper: React.FC<UserPlaylistsPaperProps> = ({
   onSelectSinglePlaylist,
   inlineError,
   onRetry,
+  onLookupUser,
   onFeedback,
   feedbackSubmitted = false,
 }) => {
@@ -306,6 +309,7 @@ export const UserPlaylistsPaper: React.FC<UserPlaylistsPaperProps> = ({
                 onRetry={onRetry}
                 retryCount={retryCount}
                 onRetryCountIncrement={() => setRetryCount((prev) => prev + 1)}
+                onLookupUser={onLookupUser}
                 onFeedback={onFeedback}
                 feedbackSubmitted={feedbackSubmitted}
               />

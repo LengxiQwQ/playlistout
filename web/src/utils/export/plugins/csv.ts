@@ -39,7 +39,8 @@ export interface CsvExportOptions {
  * Formula injection protected.
  */
 export function generateCSV(playlist: Playlist, options?: CsvExportOptions): string {
-  const isPartial = playlist.tracks.length < playlist.trackCount;
+  const isPartial =
+    playlist.tracks.length < playlist.trackCount || playlist.retrieval?.mode === 'partial';
   const createdStr = formatTimestamp(playlist.createTime) || '未知';
   const exportedStr = formatDateTime();
   const durationStr = formatTotalDuration(playlist.tracks);

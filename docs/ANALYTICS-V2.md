@@ -68,7 +68,7 @@ resolve_request = playlist_success + user_success + resolve_failure
 - `analytics_v2_daily_core`: daily product counters by date/channel/client/platform/metric.
 - `analytics_v2_hourly_core`: same dimensions plus UTC hour.
 - `analytics_v2_geo`: approved product counters by coarse country/region. No city is stored in V2.
-- `analytics_v2_breakdown`: bounded operational dimensions such as failure code, latency bucket, provider path, export format, plugin version.
+- `analytics_v2_breakdown`: bounded operational dimensions such as failure code, bounded `failure_reason` sub-dimension (`upstream_risk_control` / `private_playlist` / `missing_playlist_id`, maintainer-only and excluded from public stats), latency bucket, provider path, export format, plugin version.
 - `analytics_v2_client_env`: coarse client environment only.
 - `daily_active_hashes`: ephemeral cross-client DAU dedup hashes (`date`, `scope`, truncated
   hash) with 7-day retention; same privacy model as `daily_visitor_hashes`.

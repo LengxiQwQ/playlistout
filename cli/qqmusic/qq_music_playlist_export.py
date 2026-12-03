@@ -197,7 +197,7 @@ def extract_playlist_id(text):
     # 严格排除用户主页特征，避免将用户 UIN 误识别为歌单 ID
     is_playlist_path = any(p in resolved for p in ('/playlist', '/taoge', '/playsquare'))
     is_playlist_query = any(k in resolved for k in ('disstid', 'dissid', 'tid', 'playlist_id', 'diss_id', 'playlistid'))
-    if ('/profile' in resolved or 'hostuin=' in resolved or 'uin=' in resolved) and not (is_playlist_path or is_playlist_query):
+    if ('/profile' in resolved or 'hostuin=' in resolved or 'hosteuin=' in resolved or 'uin=' in resolved) and not (is_playlist_path or is_playlist_query):
         return None
 
     # 1. 优先从 URL 路径匹配: /playlist/<id>, /taoge/<id>, /playsquare/<id>
@@ -220,18 +220,19 @@ def extract_user_uin(text):
     if not text:
         return None
     from cli.core.detector import extract_clean_url_or_input
-    cleaned = extract_clean_url_or_input(text).strip()
-    if re.fullmatch(r'\d{5,15}|ow[a-zA-Z0-9_-]{10,32}', cleaned):
+    raw_cleaned = extract_clean_url_or_input(text).strip()
+    cleaned = raw_cleaned.rstrip('*')
+    if re.fullmatch(r'\d{5,15}|o[a-zA-Z0-9_-]{10,32}', cleaned):
         return cleaned
-    resolved = resolve_shortlink(cleaned)
+    resolved = resolve_shortlink(raw_cleaned)
     if '/playlist' in resolved or '/taoge' in resolved or '/playsquare' in resolved:
         return None
-    m = re.search(r'[?&#](?:uin|hostuin|encrypt_uin)=(\d{5,15}|ow[a-zA-Z0-9_-]{10,32})', resolved)
+    m = re.search(r'[?&#](?:uin|hostuin|hosteuin|encrypt_uin)=(\d{5,15}|o[a-zA-Z0-9_-]{10,32}(?:\*+)?)', resolved)
     if m:
-        return m.group(1)
-    m_path = re.search(r'/profile/(\d{5,15}|ow[a-zA-Z0-9_-]{10,32})', resolved)
+        return m.group(1).rstrip('*')
+    m_path = re.search(r'/profile/(\d{5,15}|o[a-zA-Z0-9_-]{10,32}(?:\*+)?)', resolved)
     if m_path:
-        return m_path.group(1)
+        return m_path.group(1).rstrip('*')
     return None
 
 

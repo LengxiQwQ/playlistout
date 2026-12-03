@@ -491,10 +491,18 @@ export function usePlaylistParser(options: UsePlaylistParserOptions) {
               code: 'PLAYLIST_NOT_FOUND',
               message: `在 QQ 音乐 与 网易云音乐 中均未找到 ID 为 “${targetUrl}” 的歌单或用户公开主页，请检查输入是否正确。`,
             });
+            const pickedDetails =
+              pickedFailure.details && typeof pickedFailure.details === 'object'
+                ? (pickedFailure.details as Record<string, unknown>)
+                : undefined;
             void recordResolveEvent({
               platform: 'unknown',
               outcome: 'failure',
               failureCode: pickedFailure.code.toLowerCase(),
+              failureReason:
+                typeof pickedDetails?.reason === 'string'
+                  ? pickedDetails.reason
+                  : undefined,
               latencyMs: Date.now() - probeStartTime,
             });
             setError(pickedFailure);
@@ -630,6 +638,14 @@ export function usePlaylistParser(options: UsePlaylistParserOptions) {
     [handleParse],
   );
 
+  const handleLookupFallbackUser = useCallback(
+    (userId: string, platform: SupportedPlatform) => {
+      setInputUrl(userId);
+      void handleParse(userId, platform, 'user', false);
+    },
+    [handleParse],
+  );
+
   const handleFeedback = useCallback(async () => {
     const currentError = errorRef.current;
     if (!currentError || feedbackSubmittedRef.current) return;
@@ -643,7 +659,8 @@ export function usePlaylistParser(options: UsePlaylistParserOptions) {
       reason === 'empty' ||
       reason === 'too_long' ||
       reason === 'invalid_text' ||
-      reason === 'non_playlist_url'
+      reason === 'non_playlist_url' ||
+      reason === 'missing_playlist_id'
     ) {
       return;
     }
@@ -805,6 +822,7 @@ export function usePlaylistParser(options: UsePlaylistParserOptions) {
     handleCancelParse,
     handleRetry,
     handleQuickSample,
+    handleLookupFallbackUser,
     handleFeedback,
     handleSwitchChannel,
     handleViewAllUserPlaylists,

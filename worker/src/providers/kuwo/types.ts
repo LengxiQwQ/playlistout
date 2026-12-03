@@ -49,6 +49,34 @@ export interface RawKuwoPlaylistResponse {
   code: number;
   curTime?: number;
   msg?: string;
+  success?: boolean;
+  message?: string;
   data?: RawKuwoPlaylistData;
+  [key: string]: unknown;
+}
+
+export interface RawKuwoNplSong {
+  id?: string | number;
+  name?: string;
+  artist?: string;
+  album?: string;
+  duration?: string | number;
+  albumpic?: string;
+  pic?: string;
+  online?: string | number;
+  payInfo?: RawKuwoPayInfo;
+  [key: string]: unknown;
+}
+
+export interface RawKuwoNplPlaylistResponse {
+  result?: string;
+  id?: string | number;
+  title?: string;
+  uname?: string;
+  total?: string | number;
+  pic?: string;
+  info?: string;
+  playnum?: string | number;
+  musiclist?: RawKuwoNplSong[];
   [key: string]: unknown;
 }

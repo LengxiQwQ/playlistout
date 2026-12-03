@@ -185,10 +185,10 @@ Every provider must:
 1. recognize and validate only inputs it intentionally supports
 2. extract or validate provider identifiers
 3. fetch only allowlisted upstream endpoints
-4. use bounded pagination and explicit completeness checks
+4. use bounded pagination and explicit completeness / partial-retrieval disclosure
 5. normalize source fields into the shared PlaylistOut model
 6. preserve original track order and legitimate duplicates
-7. fail clearly and safely when source data cannot be trusted
+7. fail clearly and safely when source data cannot be trusted or yields zero valid tracks
 8. include deterministic regression tests and real-source validation for production-facing changes
 
 Provider-specific source shapes must not leak into generic frontend components or public API consumers.
@@ -250,7 +250,7 @@ The application must not persist:
 - account credentials
 - user profiles
 
-Analytics may store only bounded, privacy-preserving aggregate or short-lived helper data needed for documented product/operational questions. Approved dimensions include date/hour buckets, product channel/client category, platform, coarse geography, bounded failure/latency categories, export/copy format, and coarse client environment.
+Analytics may store only bounded, privacy-preserving aggregate or short-lived helper data needed for documented product/operational questions. Approved dimensions include date/hour buckets, product channel/client category, platform, coarse geography, bounded failure/latency categories (including bounded `failure_reason` sub-classification: `upstream_risk_control`, `private_playlist`, `missing_playlist_id`, maintainer-only), export/copy format, and coarse client environment.
 
 Playlist contents are transient processing data and must not become a server-side dataset. Raw IP addresses, full referrer URLs, complete User-Agent strings, raw queries, playlist/song identifiers as user history, and persistent user/device identifiers are prohibited.
 
@@ -286,7 +286,7 @@ Provider code must use an explicit allowlist of expected upstream domains and in
 - use timeouts where supported
 - use bounded pagination
 - cap response size / track count reasonably
-- fail closed when upstream responses are malformed or unexpectedly incomplete
+- fail closed when upstream responses are malformed, stall in pagination loops, or yield zero valid tracks for non-empty playlists; surface partial results transparently via `retrieval` when valid tracks are retrieved despite upstream omissions or mid-pagination truncation
 
 ### Abuse control
 
@@ -400,16 +400,26 @@ Mock tests are useful but cannot replace real-source acceptance tests for produc
 
 ## 13. Failure Behavior
 
-PlaylistOut must prefer a clear error over silently producing incomplete exports.
+PlaylistOut must never **silently** drop tracks or pretend a truncated response is complete.
 
-Examples of acceptable failures:
+**Partial-retrieval boundary (deliberate revision, 2026-12-03).** When an upstream platform omits region-locked/delisted/non-song items, drifts in nominal `trackCount`, or fails mid-pagination *after* valid tracks have already been retrieved (`tracks.length > 0`), PlaylistOut prefers **transparent degraded export** over hard-failing the entire playlist:
+
+- Providers must skip unparseable/omitted items rather than aborting the whole playlist, preserve the nominal `trackCount` when known, and tag `retrieval: { mode: 'partial', reason, expectedCount, retrievedCount, skippedCount }`.
+- Web UI, CLI, and export artifacts must surface the partial state (`retrieval` / `isPartial`) to the user instead of claiming full completeness.
+- Catastrophic or untrustworthy failures **still fail closed** with `INCOMPLETE_PLAYLIST` or an upstream error:
+  - `tracks.length === 0` when the playlist reports `trackCount > 0`
+  - initial metadata / first-page retrieval failure
+  - stalled or replayed pagination loops (`seen` / offset replay)
+  - malformed or unparseable upstream payloads
+
+Examples of acceptable hard failures:
 
 - unsupported URL
 - playlist not public or unavailable
 - source platform response changed
 - upstream request timed out
-- pagination could not complete
-- returned track count is inconsistent and cannot be reconciled
+- initial page or pagination loop stalled with zero trustworthy progress
+- playlist reported non-zero tracks yet zero valid tracks could be parsed
 
 The UI should explain failures in normal user language without exposing internal secrets or stack traces.
 

@@ -1,6 +1,7 @@
 // Protocol reference: AliAkhtari78/SpotifyScraper, MIT, 9cbf05aa4963bac3684bb941270dcb62fc851ab7.
 import { ProviderError, type Playlist, type Track } from '../../models/playlist';
 import { RequestBudget, json, requireTotal, setRequestCost } from '../international/http';
+import { resolvePartialRetrieval } from '../partial';
 import { spotifyId } from './input';
 import { normalizeSpotifyTrack } from './normalize';
 
@@ -38,40 +39,73 @@ export async function fetchSpotifyPlaylist(input: string): Promise<Playlist> {
     const tracks: Track[] = [];
     let offset = 0;
     let total = 0;
+    let expectedTotal = 0;
+    let skippedCount = 0;
+    let paginationIncomplete = false;
     for (;;) {
       const url = new URL('https://api-partner.spotify.com/pathfinder/v1/query');
       url.searchParams.set('operationName', 'fetchPlaylist');
       url.searchParams.set('variables', JSON.stringify({ uri: `spotify:playlist:${id}`, offset, limit: 100, enableWatchFeedEntrypoint: false }));
       url.searchParams.set('extensions', JSON.stringify({ persistedQuery: { version: 1, sha256Hash: HASH } }));
-      const raw = json(await budget.authorized(url.toString(), { authorization: `Bearer ${session!.token}` }, () => token(true)));
+      let raw: any;
+      try {
+        raw = json(await budget.authorized(url.toString(), { authorization: `Bearer ${session!.token}` }, () => token(true)));
+      } catch (pageErr) {
+        if (pageErr instanceof ProviderError && pageErr.code === 'RATE_LIMITED') {
+          blockedUntil = Date.now() + ((pageErr.details as any)?.retryAfterSeconds || 60) * 1000;
+        }
+        if (tracks.length > 0) {
+          paginationIncomplete = true;
+          break;
+        }
+        throw pageErr;
+      }
       const p = raw?.data?.playlistV2;
-      if (raw.errors?.length || !p?.content || !p.name) throw new ProviderError('UPSTREAM_ERROR', 'Spotify 无法返回此公开歌单。', 502);
+      if (raw.errors?.length || !p?.content || !p.name) {
+        if (tracks.length > 0) {
+          paginationIncomplete = true;
+          break;
+        }
+        throw new ProviderError('UPSTREAM_ERROR', 'Spotify 无法返回此公开歌单。', 502);
+      }
       total = requireTotal(p.content.totalCount);
-      if (result && result.trackCount !== total) throw new ProviderError('INCOMPLETE_PLAYLIST', '歌单在解析期间发生变化，请重试。', 502);
+      expectedTotal = Math.max(expectedTotal, total);
       result ||= {
         platform: 'spotify', id, name: p.name, description: p.description,
         creator: p.ownerV2?.data?.name ?? p.ownerV2?.data?.displayName,
         coverUrl: p.images?.items?.[0]?.sources?.[0]?.url,
-        sourceUrl: `https://open.spotify.com/playlist/${id}`, trackCount: total, tracks,
+        sourceUrl: `https://open.spotify.com/playlist/${id}`, trackCount: expectedTotal, tracks,
         retrieval: { mode: 'full' },
       };
       const items = p.content.items;
-      if (!Array.isArray(items) || (items.length === 0 && offset < total)) throw new ProviderError('INCOMPLETE_PLAYLIST', 'Spotify 分页提前结束。', 502);
+      if (!Array.isArray(items) || (items.length === 0 && offset < total)) {
+        if (tracks.length > 0) {
+          paginationIncomplete = true;
+          break;
+        }
+        throw new ProviderError('INCOMPLETE_PLAYLIST', 'Spotify 分页提前结束。', 502);
+      }
       for (const item of items) {
         const track = normalizeSpotifyTrack(item, tracks.length + 1);
         if (track) tracks.push(track);
+        else skippedCount++;
       }
       offset += items.length;
       if (offset >= total) break;
     }
-    if (tracks.length === 0 && total > 0) {
-      throw new ProviderError('PARSE_ERROR', '歌单中没有可解析的有效曲目。', 422);
-    }
+    const { trackCount, retrieval } = resolvePartialRetrieval({
+      tracks,
+      expectedCount: expectedTotal,
+      skippedCount,
+      paginationIncomplete,
+      emptyPlaylistMessage: '歌单中没有可解析的有效曲目。',
+    });
     if (result) {
-      result.trackCount = tracks.length;
+      result.trackCount = trackCount;
+      result.retrieval = retrieval;
     }
-    setRequestCost(result, budget.count);
-    return result;
+    setRequestCost(result!, budget.count);
+    return result!;
   } catch (error) {
     if (error instanceof ProviderError && error.code === 'RATE_LIMITED') {
       blockedUntil = Date.now() + ((error.details as any)?.retryAfterSeconds || 60) * 1000;

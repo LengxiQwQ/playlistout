@@ -420,4 +420,48 @@ describe('StatsJournal Component (Phase 7)', () => {
       }
     });
   });
+
+  it('ignores late fetchStats resolution or rejection after unmount without throwing', async () => {
+    let resolveDeferred!: (value: any) => void;
+    const pendingPromise = new Promise<any>((resolve) => {
+      resolveDeferred = resolve;
+    });
+    vi.spyOn(client, 'fetchStats').mockReturnValueOnce(pendingPromise);
+    const dispatchSpy = vi.spyOn(window, 'dispatchEvent');
+
+    const { unmount } = render(
+      <LanguageProvider defaultLanguage="zh-CN">
+        <StatsJournal />
+      </LanguageProvider>,
+    );
+
+    unmount();
+
+    resolveDeferred({
+      success: true,
+      data: {
+        launchedAt: '2026-09-12',
+        totalVisitors: 1,
+        visitorsToday: 1,
+        totalPageViews: 1,
+        pageViewsToday: 1,
+        totalPlaylistsParsed: 1,
+        playlistsParsedToday: 1,
+        totalTracksProcessed: 1,
+        tracksProcessedToday: 1,
+        totalExports: 1,
+        exportsToday: 1,
+        exportFormatsBreakdown: {},
+        byPlatform: {},
+        recentDays: [],
+        generatedAt: '2026-09-13T00:00:00.000Z',
+      },
+    });
+    await pendingPromise;
+    await Promise.resolve();
+
+    expect(dispatchSpy).not.toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'playlistout:stats-launched-at' }),
+    );
+  });
 });

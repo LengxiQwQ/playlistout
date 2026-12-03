@@ -1,4 +1,4 @@
-import type { Playlist, Track, TrackAvailability } from '../../models/playlist';
+import type { Playlist, PlaylistRetrievalInfo, Track, TrackAvailability } from '../../models/playlist';
 import type { RawMiguSongItem, RawMiguPlaylistMeta } from './types';
 
 const OSS_IMAGE_HOST = 'https://d.musicapp.migu.cn';
@@ -129,12 +129,13 @@ export function normalizeMiguPlaylist(
   meta: RawMiguPlaylistMeta | undefined,
   tracks: Track[],
   playlistId: string,
+  options?: { trackCount?: number; retrieval?: PlaylistRetrievalInfo },
 ): Playlist {
   const name = meta?.title?.trim() || `咪咕歌单_${playlistId}`;
   const creator = meta?.ownerName?.trim() || '咪咕音乐用户';
   const rawCover = meta?.originalImgUrl || meta?.imgItem?.img;
   const coverUrl = resolveMiguImageUrl(rawCover);
-  const trackCount = typeof meta?.musicNum === 'number' ? meta.musicNum : tracks.length;
+  const trackCount = options?.trackCount ?? (typeof meta?.musicNum === 'number' ? meta.musicNum : tracks.length);
 
   return {
     platform: 'migu',
@@ -144,5 +145,6 @@ export function normalizeMiguPlaylist(
     coverUrl,
     trackCount,
     tracks,
+    ...(options?.retrieval ? { retrieval: options.retrieval } : {}),
   };
 }

@@ -11,6 +11,7 @@ import {
   classifyResolveRequestedPlatform,
   classifyAnalyticsPlatform,
   classifyProviderFailurePath,
+  classifyResolveFailureReason,
 } from './dimensions';
 
 describe('Analytics Dimension Classifiers', () => {
@@ -203,6 +204,14 @@ describe('Analytics Dimension Classifiers', () => {
       expect(classifyProviderFailurePath('not_applicable')).toBe('not_applicable');
       expect(classifyProviderFailurePath(undefined)).toBe('not_applicable');
       expect(classifyProviderFailurePath('invalid')).toBe('unknown');
+    });
+
+    it('bounds resolve failure reasons strictly to allowlisted tokens', () => {
+      expect(classifyResolveFailureReason('upstream_risk_control')).toBe('upstream_risk_control');
+      expect(classifyResolveFailureReason('PRIVATE_PLAYLIST')).toBe('private_playlist');
+      expect(classifyResolveFailureReason('missing_playlist_id')).toBe('missing_playlist_id');
+      expect(classifyResolveFailureReason('unlisted_arbitrary_reason')).toBeUndefined();
+      expect(classifyResolveFailureReason(undefined)).toBeUndefined();
     });
   });
 });

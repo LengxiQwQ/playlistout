@@ -455,6 +455,7 @@ export async function recordResolveEvent(options: {
   trackCount?: number;
   latencyMs?: number;
   failureCode?: string;
+  failureReason?: string;
 }): Promise<void> {
   const payload = JSON.stringify({
     type: 'resolve',
@@ -467,6 +468,7 @@ export async function recordResolveEvent(options: {
       ? { latencyMs: Math.round(options.latencyMs) }
       : {}),
     ...(options.failureCode ? { failureCode: options.failureCode.toLowerCase() } : {}),
+    ...(options.failureReason ? { failureReason: options.failureReason.toLowerCase() } : {}),
   });
   const url = `${API_BASE_URL || REMOTE_API_BASE_URL}/api/event`;
 

@@ -345,7 +345,7 @@ describe('NetEase Song Status & Normalization', () => {
       }
     });
 
-    it('throws INCOMPLETE_PLAYLIST when only truncated inline tracks are present (Level 1 fallback)', async () => {
+    it('degrades gracefully to partial export when only truncated inline tracks are present (Level 1 fallback)', async () => {
       const originalFetch = globalThis.fetch;
       try {
         globalThis.fetch = vi.fn().mockResolvedValueOnce({
@@ -366,9 +366,33 @@ describe('NetEase Song Status & Normalization', () => {
         } as Response);
 
         const { fetchNeteasePlaylist } = await import('./client');
-        await expect(fetchNeteasePlaylist('88888')).rejects.toThrowError(
-          /Incomplete playlist: NetEase metadata reported 500 tracks, but only 10 inline tracks were provided/
-        );
+        const playlist = await fetchNeteasePlaylist('88888');
+        expect(playlist.trackCount).toBe(500);
+        expect(playlist.tracks).toHaveLength(10);
+        expect(playlist.retrieval).toEqual({
+          mode: 'partial',
+          reason: 'pagination_incomplete',
+          expectedCount: 500,
+          retrievedCount: 10,
+        });
+
+        globalThis.fetch = vi.fn().mockResolvedValueOnce({
+          ok: true,
+          json: async () => ({
+            code: 200,
+            playlist: {
+              id: 88889,
+              name: '零内联歌曲歌单',
+              trackCount: 500,
+              tracks: [],
+            },
+          }),
+        } as Response);
+
+        await expect(fetchNeteasePlaylist('88889')).rejects.toMatchObject({
+          code: 'INCOMPLETE_PLAYLIST',
+          statusCode: 502,
+        });
       } finally {
         globalThis.fetch = originalFetch;
       }
@@ -526,8 +550,225 @@ describe('NetEase Song Status & Normalization', () => {
         await expect(fetchNeteasePlaylist('2462402644')).rejects.toMatchObject({
           code: 'UPSTREAM_ERROR',
           statusCode: 502,
+          details: { reason: 'upstream_risk_control', upstreamCode: 403 },
+        });
+
+        // Verify risk-control detail is preserved even if later fallbacks fail with HTTP 500
+        globalThis.fetch = vi.fn()
+          .mockResolvedValueOnce({
+            ok: true,
+            status: 200,
+            json: async () => ({ code: 401, message: 'Cheating' }),
+          } as Response)
+          .mockResolvedValue({ ok: false, status: 500 } as Response);
+
+        await expect(fetchNeteasePlaylist('2462402644')).rejects.toMatchObject({
+          code: 'UPSTREAM_ERROR',
+          statusCode: 502,
+          details: { reason: 'upstream_risk_control', upstreamCode: 401 },
         });
       } finally {
+        globalThis.fetch = originalFetch;
+      }
+    });
+
+    it('separates bare 401 anti-bot challenge from private playlist and recovers via interface.music.163.com fallback', async () => {
+      const originalFetch = globalThis.fetch;
+      try {
+        const fetchMock = vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
+          const headers = (init?.headers || {}) as Record<string, string>;
+          expect(headers['X-Real-IP']).toBeUndefined();
+          expect(headers['X-Forwarded-For']).toBeUndefined();
+
+          if (url.startsWith('https://music.163.com/api/v6/playlist/detail')) {
+            return {
+              ok: true,
+              status: 200,
+              json: async () => ({ code: 401, message: 'Cheating / Need Login' }),
+            } as Response;
+          }
+          if (url.startsWith('https://interface.music.163.com/api/v6/playlist/detail')) {
+            return {
+              ok: true,
+              status: 200,
+              json: async () => ({
+                code: 200,
+                playlist: {
+                  id: 2462402644,
+                  name: '风控回退成功歌单',
+                  trackCount: 1,
+                  trackIds: [{ id: 101 }],
+                  tracks: [{ id: 101, name: 'Recovered Song', ar: [{ name: 'Artist' }] }],
+                },
+                privileges: [{ id: 101, fee: 0, st: 0, pl: 320000 }],
+              }),
+            } as Response;
+          }
+          return { ok: false, status: 500 } as Response;
+        });
+
+        globalThis.fetch = fetchMock;
+        const { fetchNeteasePlaylist } = await import('./client');
+        const playlist = await fetchNeteasePlaylist('2462402644');
+        expect(playlist.name).toBe('风控回退成功歌单');
+        expect(playlist.tracks).toHaveLength(1);
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+      } finally {
+        globalThis.fetch = originalFetch;
+      }
+    });
+
+    it('resolves Weibo direct share links (/share/sina/direct/) and rejects non-playlist redirect targets', async () => {
+      const originalFetch = globalThis.fetch;
+      try {
+        globalThis.fetch = vi.fn()
+          .mockResolvedValueOnce({
+            status: 302,
+            headers: new Headers({ location: 'https://music.163.com/share/sina/direct/13/13729122905' }),
+          } as unknown as Response)
+          .mockResolvedValueOnce({
+            status: 302,
+            headers: new Headers({ location: 'http://music.163.com/playlist?id=13729122905' }),
+          } as unknown as Response);
+
+        const { extractNeteasePlaylistId } = await import('./input');
+        const { neteaseProvider } = await import('./provider');
+
+        const weiboUrl = 'http://music.163.com/share/sina/direct/13/13729122905?uid=4149965231';
+        expect(neteaseProvider.isShortLink?.(weiboUrl)).toBe(true);
+        await expect(extractNeteasePlaylistId(weiboUrl)).resolves.toBe('13729122905');
+
+        globalThis.fetch = vi.fn().mockResolvedValueOnce({
+          status: 302,
+          headers: new Headers({ location: 'https://music.163.com/song?id=123456' }),
+        } as unknown as Response);
+
+        await expect(extractNeteasePlaylistId('http://music.163.com/share/sina/direct/13/123456')).rejects.toMatchObject({
+          code: 'INVALID_INPUT',
+        });
+      } finally {
+        globalThis.fetch = originalFetch;
+      }
+    });
+
+    it('recovers via weapi encrypted endpoint + anonymous MUSIC_A session when plain API hits risk control', async () => {
+      const originalFetch = globalThis.fetch;
+      try {
+        const { resetNeteaseAnonymousSessionForTest } = await import('./weapi');
+        resetNeteaseAnonymousSessionForTest();
+
+        let sawWeapiWithAnonCookie = false;
+        let sawCsrfQuery = false;
+
+        globalThis.fetch = vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
+          const headers = (init?.headers || {}) as Record<string, string>;
+          if (url.includes('/weapi/register/anonimous')) {
+            const resp = new Response(JSON.stringify({ code: 200, userId: 123456 }), { status: 200 });
+            (resp.headers as unknown as { getSetCookie?: () => string[] }).getSetCookie = () => [
+              'MUSIC_A=anon_music_a_token; Path=/',
+              'NMTID=anon_nmtid_token; Path=/',
+              '__csrf=anon_csrf_token; Path=/',
+            ];
+            return resp;
+          }
+          if (url.includes('/api/v6/playlist/detail')) {
+            return new Response(JSON.stringify({ code: -460, message: 'Cheating' }), { status: 200 });
+          }
+          if (url.includes('/weapi/v6/playlist/detail')) {
+            sawCsrfQuery = url.includes('csrf_token=anon_csrf_token');
+            const cookie = headers.Cookie || headers.cookie || '';
+            const body = String(init?.body || '');
+            sawWeapiWithAnonCookie =
+              cookie.includes('MUSIC_A=anon_music_a_token') &&
+              cookie.includes('NMTID=anon_nmtid_token') &&
+              body.includes('params=') &&
+              body.includes('encSecKey=');
+            return new Response(
+              JSON.stringify({
+                code: 200,
+                playlist: {
+                  id: 2462402644,
+                  name: '匿名会话 weapi 恢复歌单',
+                  trackCount: 1,
+                  trackIds: [{ id: 202 }],
+                  tracks: [{ id: 202, name: 'Weapi Track', ar: [{ name: 'Artist W' }] }],
+                },
+                privileges: [{ id: 202, fee: 0, st: 0, pl: 320000 }],
+              }),
+              { status: 200 },
+            );
+          }
+          return new Response('err', { status: 500 });
+        });
+
+        const { fetchNeteasePlaylist } = await import('./client');
+        const playlist = await fetchNeteasePlaylist('2462402644');
+        expect(playlist.name).toBe('匿名会话 weapi 恢复歌单');
+        expect(playlist.tracks).toHaveLength(1);
+        expect((playlist as any).__providerPath).toBe('fallback');
+        expect(sawWeapiWithAnonCookie).toBe(true);
+        expect(sawCsrfQuery).toBe(true);
+      } finally {
+        const { resetNeteaseAnonymousSessionForTest } = await import('./weapi');
+        resetNeteaseAnonymousSessionForTest();
+        globalThis.fetch = originalFetch;
+      }
+    });
+
+    it('separates user playlist risk control vs private errors and falls back to weapi user endpoint', async () => {
+      const originalFetch = globalThis.fetch;
+      try {
+        const { resetNeteaseAnonymousSessionForTest } = await import('./weapi');
+        resetNeteaseAnonymousSessionForTest();
+
+        globalThis.fetch = vi.fn().mockImplementation(async (url: string) => {
+          if (url.includes('/api/v1/user/detail/')) {
+            return new Response(JSON.stringify({ code: 200, profile: { nickname: '测试用户' } }), { status: 200 });
+          }
+          if (url.includes('/weapi/register/anonimous')) {
+            const resp = new Response(JSON.stringify({ code: 200 }), { status: 200 });
+            (resp.headers as unknown as { getSetCookie?: () => string[] }).getSetCookie = () => [
+              'MUSIC_A=u_music_a; Path=/',
+              '__csrf=u_csrf; Path=/',
+            ];
+            return resp;
+          }
+          if (url.includes('/api/user/playlist/')) {
+            return new Response(JSON.stringify({ code: 401, message: 'Cheating' }), { status: 200 });
+          }
+          if (url.includes('/weapi/user/playlist')) {
+            return new Response(
+              JSON.stringify({
+                code: 200,
+                more: false,
+                playlist: [{ id: 777, name: 'recovered_user_list', trackCount: 5, userId: 12345 }],
+              }),
+              { status: 200 },
+            );
+          }
+          return new Response('err', { status: 500 });
+        });
+
+        const { fetchNeteaseUserPlaylists } = await import('./user');
+        const userResult = await fetchNeteaseUserPlaylists('12345');
+        expect(userResult.playlists).toHaveLength(1);
+        expect(userResult.playlists[0].name).toBe('recovered_user_list');
+
+        // Verify pure risk-control failure emits upstream_risk_control reason instead of generic error
+        resetNeteaseAnonymousSessionForTest();
+        globalThis.fetch = vi.fn().mockImplementation(async (url: string) => {
+          if (url.includes('/api/v1/user/detail/')) {
+            return new Response('err', { status: 500 });
+          }
+          return new Response(JSON.stringify({ code: -460, message: 'Cheating' }), { status: 200 });
+        });
+        await expect(fetchNeteaseUserPlaylists('12345')).rejects.toMatchObject({
+          code: 'UPSTREAM_ERROR',
+          details: { reason: 'upstream_risk_control', upstreamCode: -460 },
+        });
+      } finally {
+        const { resetNeteaseAnonymousSessionForTest } = await import('./weapi');
+        resetNeteaseAnonymousSessionForTest();
         globalThis.fetch = originalFetch;
       }
     });

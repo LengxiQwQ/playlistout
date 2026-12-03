@@ -63,29 +63,52 @@ class AppleMusicAdapter(BasePlatformAdapter):
                 raise ValueError('歌单未公开或在此地区不可用')
             p = data['data'][0]; a = p['attributes']; total = _total(a.get('trackCount'))
             block = p.get('relationships', {}).get('tracks'); tracks = []; seen = set()
+            pagination_incomplete = False
             while True:
                 if not isinstance(block, dict) or not isinstance(block.get('data'), list):
+                    if tracks:
+                        pagination_incomplete = True
+                        break
                     raise ValueError('缺少歌曲分页数据')
                 for t in block['data']:
+                    if t.get('type') not in ('songs', 'music-videos'):
+                        continue
+                    tid = t.get('id')
                     v = t.get('attributes') or {}
-                    if t.get('type') != 'songs':
-                        raise ValueError('歌单包含无法解析的条目')
+                    title = v.get('name')
+                    artist = v.get('artistName')
+                    if not tid or not title or not artist:
+                        continue
                     art = _format_artwork_url(v.get('artwork', {}).get('url', ''), 600)
-                    tracks.append(_track(len(tracks)+1, v.get('name'), v.get('artistName'), id=t['id'], album=v.get('albumName', ''), duration_ms=v.get('durationInMillis'), isrc=v.get('isrc'), release_date=v.get('releaseDate'), track_number=v.get('trackNumber'), disc_number=v.get('discNumber'), source_url=v.get('url'), cover_url=art))
+                    tracks.append(_track(len(tracks)+1, title, artist, id=tid, album=v.get('albumName', ''), duration_ms=v.get('durationInMillis'), isrc=v.get('isrc'), release_date=v.get('releaseDate'), track_number=v.get('trackNumber'), disc_number=v.get('discNumber'), source_url=v.get('url'), cover_url=art))
                 next_link = block.get('next')
                 if not next_link:
                     break
                 u = urlparse(urljoin(root, next_link))
-                if not block['data'] or len(tracks) >= total or next_link in seen or u.hostname != 'amp-api.music.apple.com' or u.path != f'/v1/catalog/{country}/playlists/{pid}/tracks':
+                if next_link in seen or u.hostname != 'amp-api.music.apple.com' or u.path != f'/v1/catalog/{country}/playlists/{pid}/tracks':
                     raise ValueError('Apple Music 分页异常')
+                if not block['data']:
+                    if total > 0 and len(tracks) < total:
+                        pagination_incomplete = True
+                    break
+                if len(tracks) >= total:
+                    break
                 seen.add(next_link)
                 params = dict(parse_qsl(u.query, keep_blank_values=True))
                 params['limit'] = '100'
                 next_url = urlunparse(u._replace(query=urlencode(params)))
-                block = json.loads(net.get(next_url, headers))
-            if len(tracks) != total:
+                try:
+                    block = json.loads(net.get(next_url, headers))
+                except Exception:
+                    if tracks:
+                        pagination_incomplete = True
+                        break
+                    raise
+            if total > 0 and not tracks:
                 raise ValueError('未取得完整歌单')
+            is_partial = pagination_incomplete or (total > 0 and len(tracks) < total)
+            nominal_total = max(total, len(tracks)) if total > 0 else len(tracks)
             notes = a.get('description') or {}
-            return NormalizedPlaylist(platform='applemusic', id=pid, name=a['name'], creator=a.get('curatorName', ''), description=notes.get('standard', '') if isinstance(notes, dict) else notes, source_url=f'https://music.apple.com/{country}/playlist/{pid}', cover_url=_format_artwork_url(a.get('artwork', {}).get('url', ''), 600), track_count=total, tracks=tracks)
+            return NormalizedPlaylist(platform='applemusic', id=pid, name=a['name'], creator=a.get('curatorName', ''), description=notes.get('standard', '') if isinstance(notes, dict) else notes, source_url=f'https://music.apple.com/{country}/playlist/{pid}', cover_url=_format_artwork_url(a.get('artwork', {}).get('url', ''), 600), track_count=nominal_total, tracks=tracks, is_partial=is_partial)
         finally:
             net.session.close()

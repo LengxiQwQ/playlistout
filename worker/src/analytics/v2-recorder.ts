@@ -1,4 +1,9 @@
-import { classifyLatency, classifyResolveFailureClass, classifyResolveFailureCode } from './dimensions';
+import {
+  classifyLatency,
+  classifyResolveFailureClass,
+  classifyResolveFailureCode,
+  classifyResolveFailureReason,
+} from './dimensions';
 import { getClientIp } from '../security/rate-limit';
 import {
   createAnalyticsRequestContextV2,
@@ -19,6 +24,7 @@ export interface ResolveV2Input {
   requestedType?: string;
   requestedPlatform?: string;
   failureCode?: string;
+  failureReason?: string;
   failureClass?: string;
   failureStage?: string;
   providerFailurePath?: string;
@@ -308,12 +314,18 @@ export function buildResolveStatementsV2(
   const endpoint = breakdownUpsert(db, ctx, platform, 'endpoint', input.endpoint || 'resolve');
   if (endpoint) statements.push(endpoint);
 
+  const safeFailureReason =
+    input.outcome === 'failure' && input.failureReason
+      ? classifyResolveFailureReason(input.failureReason)
+      : undefined;
+
   const dims: Array<[string, unknown]> = [
     ['input_type', input.inputType],
     ['requested_type', input.requestedType],
     ['requested_platform', input.requestedPlatform],
     ['resolve_outcome', input.outcome],
     ['failure_code', input.failureCode],
+    ['failure_reason', safeFailureReason],
     ['failure_class', input.failureClass],
     ['failure_stage', input.failureStage],
     ['provider_failure_path', input.providerFailurePath],
@@ -451,12 +463,17 @@ export async function recordBatchEventsV2(
         const normalizedFailureClass = normalizedFailureCode
           ? classifyResolveFailureClass(normalizedFailureCode)
           : undefined;
+        const normalizedFailureReason =
+          ev.outcome === 'failure' && ev.failureReason
+            ? classifyResolveFailureReason(ev.failureReason)
+            : undefined;
         allStatements.push(...buildResolveStatementsV2(db, ctx, {
           platform: ev.platform,
           outcome: ev.outcome,
           trackCount: ev.trackCount,
           latencyMs: ev.latencyMs,
           failureCode: normalizedFailureCode,
+          failureReason: normalizedFailureReason,
           failureClass: normalizedFailureClass,
           endpoint: 'resolve',
         }));

@@ -197,6 +197,7 @@ async function fetchFromCYQQ(playlistId: string): Promise<Playlist> {
   }
 
   // If there are more songs than returned in the first page, paginate with song_begin
+  let paginationIncomplete = false;
   if (totalExpected !== undefined && totalExpected > allSongs.length) {
     let pageCount = 1;
     while (allSongs.length < totalExpected && pageCount < MAX_PAGES) {
@@ -216,12 +217,19 @@ async function fetchFromCYQQ(playlistId: string): Promise<Playlist> {
         song_num: String(songNum),
       });
 
-      const pageResp = await fetchWithTimeout(`${baseUrl}?${pageParams.toString()}`, {
-        method: 'GET',
-        headers,
-      });
+      let pageResp: Response;
+      try {
+        pageResp = await fetchWithTimeout(`${baseUrl}?${pageParams.toString()}`, {
+          method: 'GET',
+          headers,
+        });
+      } catch {
+        paginationIncomplete = true;
+        break;
+      }
 
       if (!pageResp.ok) {
+        paginationIncomplete = true;
         break;
       }
 
@@ -231,12 +239,14 @@ async function fetchFromCYQQ(playlistId: string): Promise<Playlist> {
         const pageMatch = pageText.match(/^[^(]*\((.*)\)\s*;?\s*$/s);
         pageJson = JSON.parse(pageMatch ? pageMatch[1] : pageText);
       } catch {
+        paginationIncomplete = true;
         break;
       }
 
       const pageCd = pageJson.cdlist?.[0];
       const pageSongs = pageCd?.songlist;
       if (!Array.isArray(pageSongs) || pageSongs.length === 0) {
+        paginationIncomplete = true;
         break;
       }
 
@@ -244,20 +254,14 @@ async function fetchFromCYQQ(playlistId: string): Promise<Playlist> {
       allSongs.push(...pageSongs);
     }
 
-    // Strict completeness verification (docs/PROJECT-CONSTITUTION.md & P1 Prompt Section 7)
-    if (allSongs.length !== totalExpected) {
-      throw new ProviderError(
-        'INCOMPLETE_PLAYLIST',
-        `Incomplete playlist: QQ Music reported ${totalExpected} songs, but only ${allSongs.length} could be retrieved.`,
-        502,
-        { expectedCount: totalExpected, actualCount: allSongs.length },
-      );
+    if (allSongs.length < totalExpected) {
+      paginationIncomplete = true;
     }
   }
 
   // Assign combined songs back to cd before normalization
   cd.songlist = allSongs;
-  return normalizeCYQQResponse(rawJson, playlistId);
+  return normalizeCYQQResponse(rawJson, playlistId, { paginationIncomplete });
 }
 
 /**
@@ -334,6 +338,7 @@ async function fetchFromMusicU(playlistId: string): Promise<Playlist> {
   }
 
   // If there are more songs than returned in the first page, paginate with song_begin
+  let paginationIncomplete = false;
   if (totalExpected !== undefined && totalExpected > allSongs.length) {
     let pageCount = 1;
     while (allSongs.length < totalExpected && pageCount < MAX_PAGES) {
@@ -355,13 +360,20 @@ async function fetchFromMusicU(playlistId: string): Promise<Playlist> {
         },
       };
 
-      const pageResp = await fetchWithTimeout(url, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify(pagePayload),
-      });
+      let pageResp: Response;
+      try {
+        pageResp = await fetchWithTimeout(url, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify(pagePayload),
+        });
+      } catch {
+        paginationIncomplete = true;
+        break;
+      }
 
       if (!pageResp.ok) {
+        paginationIncomplete = true;
         break;
       }
 
@@ -369,11 +381,13 @@ async function fetchFromMusicU(playlistId: string): Promise<Playlist> {
       try {
         pageJson = await pageResp.json();
       } catch {
+        paginationIncomplete = true;
         break;
       }
 
       const pageSongs = pageJson.playlist?.data?.songlist;
       if (!Array.isArray(pageSongs) || pageSongs.length === 0) {
+        paginationIncomplete = true;
         break;
       }
 
@@ -381,20 +395,14 @@ async function fetchFromMusicU(playlistId: string): Promise<Playlist> {
       allSongs.push(...pageSongs);
     }
 
-    // Strict completeness verification (docs/PROJECT-CONSTITUTION.md & P1 Prompt Section 7)
-    if (allSongs.length !== totalExpected) {
-      throw new ProviderError(
-        'INCOMPLETE_PLAYLIST',
-        `Incomplete playlist: QQ Music fallback reported ${totalExpected} songs, but only ${allSongs.length} could be retrieved.`,
-        502,
-        { expectedCount: totalExpected, actualCount: allSongs.length },
-      );
+    if (allSongs.length < totalExpected) {
+      paginationIncomplete = true;
     }
   }
 
   // Assign combined songs back to data before normalization
   data.songlist = allSongs;
-  return normalizeMusicUResponse(rawJson, playlistId);
+  return normalizeMusicUResponse(rawJson, playlistId, { paginationIncomplete });
 }
 
 export interface QQPlaylistResult {

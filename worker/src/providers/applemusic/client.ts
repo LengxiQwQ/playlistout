@@ -1,6 +1,7 @@
 // Protocol reference: omkarcloud/apple-music-scraper, MIT, f7606f84e63b4d07249c8531eb2b68fe20ca23c3.
 import { ProviderError, type Playlist, type Track } from '../../models/playlist';
-import { RequestBudget, json, requireTotal, complete, setRequestCost } from '../international/http';
+import { RequestBudget, json, requireTotal, setRequestCost } from '../international/http';
+import { resolvePartialRetrieval } from '../partial';
 import { appleInput } from './input';
 import { formatAppleArtworkUrl, normalizeAppleTrack } from './normalize';
 import { appleTokenPayload, createAppleTokenExtractor } from './token';
@@ -36,27 +37,69 @@ export async function fetchApplePlaylist(input: string): Promise<Playlist> {
     if (!p?.attributes?.name) throw new ProviderError('PLAYLIST_NOT_FOUND', '歌单未公开或在此地区不可用。', 404);
     const total = requireTotal(p.attributes.trackCount);
     const tracks: Track[] = [];
+    let skippedCount = 0;
+    let paginationIncomplete = false;
     let block = p.relationships?.tracks;
     const seen = new Set<string>();
     for (;;) {
-      if (!Array.isArray(block?.data)) throw new ProviderError('INCOMPLETE_PLAYLIST', '缺少歌单歌曲数据。', 502);
-      for (const t of block.data) tracks.push(normalizeAppleTrack(t, tracks.length + 1));
+      if (!Array.isArray(block?.data)) {
+        if (tracks.length > 0) {
+          paginationIncomplete = true;
+          break;
+        }
+        throw new ProviderError('INCOMPLETE_PLAYLIST', '缺少歌单歌曲数据。', 502);
+      }
+      for (const t of block.data) {
+        const normalized = normalizeAppleTrack(t, tracks.length + 1);
+        if (normalized) tracks.push(normalized);
+        else skippedCount++;
+      }
       if (!block.next) break;
-      if (!block.data.length || tracks.length >= total || seen.has(block.next)) throw new ProviderError('INCOMPLETE_PLAYLIST', 'Apple Music 分页异常。', 502);
+      if (seen.has(block.next)) throw new ProviderError('INCOMPLETE_PLAYLIST', 'Apple Music 分页异常。', 502);
+      if (!block.data.length) {
+        if (tracks.length > 0) {
+          paginationIncomplete = true;
+          break;
+        }
+        throw new ProviderError('INCOMPLETE_PLAYLIST', 'Apple Music 分页异常。', 502);
+      }
       seen.add(block.next);
       const next = new URL(block.next, 'https://amp-api.music.apple.com');
-      if (next.origin !== 'https://amp-api.music.apple.com' || next.pathname !== `/v1/catalog/${ref.country}/playlists/${ref.id}/tracks`) throw new ProviderError('PARSE_ERROR', 'Apple Music 分页地址异常。', 502);
+      if (next.origin !== 'https://amp-api.music.apple.com' || next.pathname !== `/v1/catalog/${ref.country}/playlists/${ref.id}/tracks`) {
+        if (tracks.length > 0) {
+          paginationIncomplete = true;
+          break;
+        }
+        throw new ProviderError('PARSE_ERROR', 'Apple Music 分页地址异常。', 502);
+      }
       next.searchParams.set('limit', '100');
-      block = json(await budget.authorized(next.toString(), headers, () => token(true)));
+      try {
+        block = json(await budget.authorized(next.toString(), headers, () => token(true)));
+      } catch (pageErr) {
+        if (pageErr instanceof ProviderError && pageErr.code === 'RATE_LIMITED') {
+          blockedUntil = Date.now() + ((pageErr.details as any)?.retryAfterSeconds || 60) * 1000;
+        }
+        if (tracks.length > 0) {
+          paginationIncomplete = true;
+          break;
+        }
+        throw pageErr;
+      }
     }
-    complete(tracks.length, total);
+    const { trackCount, retrieval } = resolvePartialRetrieval({
+      tracks,
+      expectedCount: total,
+      skippedCount,
+      paginationIncomplete,
+      emptyPlaylistMessage: '未取得任何有效的 Apple Music 曲目，请稍后重试。',
+    });
     const result: Playlist = {
       platform: 'applemusic', id: ref.id, name: p.attributes.name, creator: p.attributes.curatorName,
       description: p.attributes.description?.standard ?? p.attributes.description?.short,
       sourceUrl: `https://music.apple.com/${ref.country}/playlist/${ref.id}`,
       updateTime: p.attributes.lastModifiedDate ? Date.parse(p.attributes.lastModifiedDate) : undefined,
       coverUrl: formatAppleArtworkUrl(p.attributes.artwork?.url, 600),
-      trackCount: total, tracks, retrieval: { mode: 'full' },
+      trackCount, tracks, retrieval,
     };
     setRequestCost(result, budget.count);
     return result;

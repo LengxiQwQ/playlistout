@@ -1,5 +1,6 @@
-import type { Playlist, Track } from '../../models/playlist';
+import type { Playlist, PlaylistRetrievalInfo, Track } from '../../models/playlist';
 import { ProviderError } from '../../models/playlist';
+import { collectTracksSafely, resolvePartialRetrieval } from '../partial';
 import {
   type RawNeteasePlaylistDetailResponse,
   type RawNeteasePrivilege,
@@ -9,16 +10,46 @@ import {
   normalizeNeteaseTrack,
 } from './normalize';
 
+import {
+  type NeteaseAnonymousSession,
+  encryptWeapiPayload,
+  getNeteaseAnonymousSession,
+  invalidateNeteaseAnonymousSession,
+} from './weapi';
+
 const UPSTREAM_USER_AGENT =
-  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36';
 
 const FETCH_TIMEOUT_MS = 15000;
 const BATCH_SIZE = 500;
+const PRIVATE_PLAYLIST_REGEX = /隐私|私密|仅自己可见/i;
+const ANTI_BOT_CODES = new Set([-460, -462, 401, 403, 429]);
+
+function isRiskControlError(err: unknown): boolean {
+  return (
+    err instanceof ProviderError &&
+    typeof err.details === 'object' &&
+    err.details !== null &&
+    (err.details as Record<string, unknown>).reason === 'upstream_risk_control'
+  );
+}
+
+function buildCookieHeader(session: NeteaseAnonymousSession | null): string {
+  return session?.cookieHeader || 'os=pc';
+}
+
+function appendCsrfQuery(baseUrl: string, csrfToken: string | undefined): string {
+  if (!csrfToken) return baseUrl;
+  const sep = baseUrl.includes('?') ? '&' : '?';
+  return `${baseUrl}${sep}csrf_token=${encodeURIComponent(csrfToken)}`;
+}
 
 export const ALLOWED_NETEASE_HOSTS: ReadonlySet<string> = new Set([
   'music.163.com',
   '163cn.tv',
   'y.music.163.com',
+  'interface.music.163.com',
+  'interface3.music.163.com',
 ]);
 
 async function fetchWithTimeout(url: string, init: RequestInit, timeoutMs: number = FETCH_TIMEOUT_MS): Promise<Response> {
@@ -87,44 +118,113 @@ export async function fetchSongDetails(
     const cParam = JSON.stringify(chunk.map((id) => ({ id: Number(id) })));
     const postBody = new URLSearchParams({ c: cParam }).toString();
 
-    const response = await fetchWithTimeout(
-      'https://music.163.com/api/v3/song/detail',
-      {
-        method: 'POST',
-        headers: {
-          'User-Agent': UPSTREAM_USER_AGENT,
-          Referer: 'https://music.163.com/',
-          Origin: 'https://music.163.com',
-          'Content-Type': 'application/x-www-form-urlencoded',
-          'X-Real-IP': '118.88.88.88',
-          'X-Forwarded-For': '118.88.88.88',
-          Cookie: 'os=pc; appver=2.9.7',
-        },
-        body: postBody,
-      },
-    );
+    const detailEndpoints: Array<{ url: string; mode: 'plain' | 'weapi' }> = [
+      { url: 'https://music.163.com/api/v3/song/detail', mode: 'plain' },
+      { url: 'https://interface.music.163.com/api/v3/song/detail', mode: 'plain' },
+      { url: 'https://music.163.com/weapi/v3/song/detail', mode: 'weapi' },
+      { url: 'https://interface.music.163.com/weapi/v3/song/detail', mode: 'weapi' },
+    ];
+    let lastChunkErr: unknown;
+    let sessionRefreshedForChunk = false;
 
-    if (!response.ok) {
-      throw new ProviderError('UPSTREAM_ERROR', `NetEase song detail API returned HTTP ${response.status}`, 502);
+    for (const endpoint of detailEndpoints) {
+      const attemptOnce = async (forceRefresh: boolean): Promise<{ songs: RawNeteaseSong[]; privileges: RawNeteasePrivilege[] } | null> => {
+        const session =
+          endpoint.mode === 'weapi'
+            ? await getNeteaseAnonymousSession({ userAgent: UPSTREAM_USER_AGENT, forceRefresh })
+            : null;
+        const targetUrl =
+          endpoint.mode === 'weapi'
+            ? appendCsrfQuery(endpoint.url, session?.csrfToken)
+            : endpoint.url;
+        const requestBody =
+          endpoint.mode === 'weapi'
+            ? await encryptWeapiPayload({
+                c: cParam,
+                csrf_token: session?.csrfToken || '',
+              })
+            : postBody;
+
+        const response = await fetchWithTimeout(targetUrl, {
+          method: 'POST',
+          headers: {
+            'User-Agent': UPSTREAM_USER_AGENT,
+            Referer: 'https://music.163.com/',
+            Origin: 'https://music.163.com',
+            Accept: 'application/json, text/plain, */*',
+            'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8',
+            'Content-Type': 'application/x-www-form-urlencoded',
+            Cookie: buildCookieHeader(session),
+          },
+          body: requestBody,
+        });
+
+        if (!response.ok) {
+          const isRiskStatus = response.status === 401 || response.status === 403 || response.status === 429;
+          lastChunkErr = new ProviderError(
+            response.status === 429 ? 'RATE_LIMITED' : 'UPSTREAM_ERROR',
+            `NetEase song detail API returned HTTP ${response.status}`,
+            response.status === 429 ? 429 : 502,
+            isRiskStatus ? { reason: 'upstream_risk_control', upstreamCode: response.status } : undefined,
+          );
+          if (endpoint.mode === 'weapi' && isRiskStatus) {
+            invalidateNeteaseAnonymousSession();
+          }
+          return null;
+        }
+
+        let data: RawNeteaseSongDetailResponse & { code?: number; msg?: string; message?: string };
+        try {
+          data = await response.json();
+        } catch {
+          lastChunkErr = new ProviderError(
+            'PARSE_ERROR',
+            'Failed to parse NetEase song detail response as JSON.',
+            502,
+          );
+          return null;
+        }
+        if (typeof data.code === 'number' && data.code !== 200) {
+          const isRiskCode = ANTI_BOT_CODES.has(data.code);
+          lastChunkErr = new ProviderError(
+            'UPSTREAM_ERROR',
+            `NetEase song detail API returned code ${data.code}`,
+            502,
+            isRiskCode ? { reason: 'upstream_risk_control', upstreamCode: data.code } : undefined,
+          );
+          if (endpoint.mode === 'weapi' && isRiskCode) {
+            invalidateNeteaseAnonymousSession();
+          }
+          return null;
+        }
+        return {
+          songs: Array.isArray(data.songs) ? data.songs : [],
+          privileges: Array.isArray(data.privileges) ? data.privileges : [],
+        };
+      };
+
+      try {
+        let chunkData = await attemptOnce(false);
+        if (
+          !chunkData &&
+          endpoint.mode === 'weapi' &&
+          !sessionRefreshedForChunk &&
+          isRiskControlError(lastChunkErr)
+        ) {
+          sessionRefreshedForChunk = true;
+          chunkData = await attemptOnce(true);
+        }
+        if (chunkData) {
+          return chunkData;
+        }
+      } catch (err) {
+        lastChunkErr = err;
+      }
     }
 
-    let data: RawNeteaseSongDetailResponse & { code?: number; msg?: string; message?: string };
-    try {
-      data = await response.json();
-    } catch {
-      throw new ProviderError('PARSE_ERROR', 'Failed to parse NetEase song detail response as JSON.', 502);
-    }
-    if (typeof data.code === 'number' && data.code !== 200) {
-      throw new ProviderError(
-        'UPSTREAM_ERROR',
-        `NetEase song detail API returned code ${data.code}`,
-        502,
-      );
-    }
-    return {
-      songs: Array.isArray(data.songs) ? data.songs : [],
-      privileges: Array.isArray(data.privileges) ? data.privileges : [],
-    };
+    throw lastChunkErr instanceof Error
+      ? lastChunkErr
+      : new ProviderError('UPSTREAM_ERROR', 'NetEase song detail API failed.', 502);
   });
 
   const allSongs: RawNeteaseSong[] = [];
@@ -149,13 +249,14 @@ export async function fetchNeteasePlaylist(playlistId: string): Promise<Playlist
   const commonHeaders = {
     'User-Agent': UPSTREAM_USER_AGENT,
     Referer: 'https://music.163.com/',
-    'X-Real-IP': '118.88.88.88',
-    'X-Forwarded-For': '118.88.88.88',
-    Cookie: 'os=pc; appver=2.9.7',
+    Accept: 'application/json, text/plain, */*',
+    'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8',
+    Cookie: 'os=pc',
   };
 
   const postHeaders = {
     ...commonHeaders,
+    Origin: 'https://music.163.com',
     'Content-Type': 'application/x-www-form-urlencoded',
   };
 
@@ -163,6 +264,13 @@ export async function fetchNeteasePlaylist(playlistId: string): Promise<Playlist
 
   let rawJson: RawNeteasePlaylistDetailResponse | undefined;
   let lastUpstreamError: unknown;
+
+  const pickPreferredError = (prev: unknown, next: unknown): unknown => {
+    if (isRiskControlError(prev) && !isRiskControlError(next)) {
+      return prev;
+    }
+    return next;
+  };
 
   const inspectDetailResponse = async (
     response: Response,
@@ -172,11 +280,36 @@ export async function fetchNeteasePlaylist(playlistId: string): Promise<Playlist
       if (response.status === 404) {
         return { code: 404 };
       }
-      lastUpstreamError = new ProviderError(
-        'UPSTREAM_ERROR',
-        `NetEase upstream service error (HTTP ${response.status})`,
-        502,
-      );
+      if (response.status === 429) {
+        lastUpstreamError = pickPreferredError(
+          lastUpstreamError,
+          new ProviderError(
+            'RATE_LIMITED',
+            'NetEase upstream rate limited (HTTP 429)',
+            429,
+            { reason: 'upstream_risk_control', upstreamCode: 429, retryAfterSeconds: 30 },
+          ),
+        );
+      } else if (response.status === 403 || response.status === 401) {
+        lastUpstreamError = pickPreferredError(
+          lastUpstreamError,
+          new ProviderError(
+            'UPSTREAM_ERROR',
+            `NetEase upstream risk control or rejected request (HTTP ${response.status})`,
+            502,
+            { reason: 'upstream_risk_control', upstreamCode: response.status },
+          ),
+        );
+      } else {
+        lastUpstreamError = pickPreferredError(
+          lastUpstreamError,
+          new ProviderError(
+            'UPSTREAM_ERROR',
+            `NetEase upstream service error (HTTP ${response.status})`,
+            502,
+          ),
+        );
+      }
       return null;
     }
 
@@ -184,10 +317,13 @@ export async function fetchNeteasePlaylist(playlistId: string): Promise<Playlist
     try {
       payload = (await response.json()) as Record<string, any>;
     } catch {
-      lastUpstreamError = new ProviderError(
-        'PARSE_ERROR',
-        'Failed to parse NetEase playlist detail response as JSON.',
-        502,
+      lastUpstreamError = pickPreferredError(
+        lastUpstreamError,
+        new ProviderError(
+          'PARSE_ERROR',
+          'Failed to parse NetEase playlist detail response as JSON.',
+          502,
+        ),
       );
       return null;
     }
@@ -203,16 +339,13 @@ export async function fetchNeteasePlaylist(playlistId: string): Promise<Playlist
         : (payload as RawNeteasePlaylistDetailResponse);
     }
 
-    if (
-      payload &&
-      (payload.code === 401 ||
-        String(payload.msg || '').includes('隐私') ||
-        String(payload.message || '').includes('隐私'))
-    ) {
+    const payloadMsg = String(payload?.msg || payload?.message || '').trim();
+    if (payload && PRIVATE_PLAYLIST_REGEX.test(payloadMsg)) {
       throw new ProviderError(
         'FORBIDDEN',
         '该歌单已被创建者设置为隐私。若是您的歌单，请在网易云 App 中将歌单设为公开后再试。',
         403,
+        { reason: 'private_playlist', upstreamCode: payload.code },
       );
     }
 
@@ -221,78 +354,109 @@ export async function fetchNeteasePlaylist(playlistId: string): Promise<Playlist
     }
 
     if (payload && typeof payload.code === 'number' && payload.code !== 200) {
-      lastUpstreamError = new ProviderError(
-        'UPSTREAM_ERROR',
-        `NetEase upstream anti-bot or error (code ${payload.code})`,
-        502,
+      const codeNum = payload.code;
+      const isRiskControl = ANTI_BOT_CODES.has(codeNum);
+      lastUpstreamError = pickPreferredError(
+        lastUpstreamError,
+        new ProviderError(
+          'UPSTREAM_ERROR',
+          `NetEase upstream anti-bot or error (code ${codeNum})`,
+          502,
+          isRiskControl ? { reason: 'upstream_risk_control', upstreamCode: codeNum } : undefined,
+        ),
       );
     } else if (payload && !playlistBody) {
-      lastUpstreamError = new ProviderError(
-        'UPSTREAM_ERROR',
-        'NetEase upstream returned empty playlist payload.',
-        502,
+      lastUpstreamError = pickPreferredError(
+        lastUpstreamError,
+        new ProviderError(
+          'UPSTREAM_ERROR',
+          'NetEase upstream returned empty playlist payload.',
+          502,
+        ),
       );
     }
     return null;
   };
 
-  // 1. Primary: Try v6 API via POST (avoids datacenter GET -462 anti-bot blocks and provides up to 1000 inline tracks)
-  try {
-    const v6Response = await fetchWithTimeout('https://music.163.com/api/v6/playlist/detail', {
-      method: 'POST',
-      headers: postHeaders,
-      body: postBody,
-    });
-    const parsed = await inspectDetailResponse(v6Response);
-    if (parsed) rawJson = parsed;
-  } catch (err) {
-    if (err instanceof ProviderError && err.code === 'FORBIDDEN') throw err;
-    lastUpstreamError = err;
-    // Fall through to v3
-  }
+  let usedFallbackAttempt = false;
+  let sessionRefreshed = false;
 
-  // 2. Fallback: Try v3 API via POST (highly reliable for special/favorite playlists e.g. "我喜欢的音乐")
-  if (!rawJson || !rawJson.playlist) {
-    try {
-      const v3Response = await fetchWithTimeout('https://music.163.com/api/v3/playlist/detail', {
-        method: 'POST',
-        headers: postHeaders,
-        body: postBody,
+  const detailAttempts: Array<{
+    url: string;
+    method: 'POST' | 'GET';
+    mode: 'plain' | 'weapi';
+    isLegacy?: boolean;
+  }> = [
+    { url: 'https://music.163.com/api/v6/playlist/detail', method: 'POST', mode: 'plain' },
+    { url: 'https://interface.music.163.com/api/v6/playlist/detail', method: 'POST', mode: 'plain' },
+    { url: 'https://music.163.com/weapi/v6/playlist/detail', method: 'POST', mode: 'weapi' },
+    { url: 'https://interface.music.163.com/weapi/v6/playlist/detail', method: 'POST', mode: 'weapi' },
+    { url: 'https://music.163.com/api/v3/playlist/detail', method: 'POST', mode: 'plain' },
+    { url: 'https://interface3.music.163.com/api/v6/playlist/detail', method: 'POST', mode: 'plain' },
+    { url: `https://music.163.com/api/playlist/detail?id=${encodeURIComponent(cleanId)}`, method: 'GET', mode: 'plain', isLegacy: true },
+    { url: `https://music.163.com/api/v6/playlist/detail?id=${encodeURIComponent(cleanId)}`, method: 'GET', mode: 'plain' },
+  ];
+
+  const executeDetailAttempt = async (
+    attempt: { url: string; method: 'POST' | 'GET'; mode: 'plain' | 'weapi'; isLegacy?: boolean },
+    forceRefreshSession: boolean,
+  ): Promise<{ parsed: RawNeteasePlaylistDetailResponse | null; hitRiskControl: boolean }> => {
+    const prevErr = lastUpstreamError;
+    if (attempt.mode === 'weapi') {
+      const session = await getNeteaseAnonymousSession({
+        userAgent: UPSTREAM_USER_AGENT,
+        forceRefresh: forceRefreshSession,
       });
-      const parsed = await inspectDetailResponse(v3Response);
-      if (parsed) rawJson = parsed;
-    } catch (err) {
-      if (err instanceof ProviderError && err.code === 'FORBIDDEN') throw err;
-      lastUpstreamError = err;
-      // Fall through to legacy
+      const encryptedBody = await encryptWeapiPayload({
+        id: cleanId,
+        n: 100000,
+        s: 8,
+        csrf_token: session?.csrfToken || '',
+      });
+      const response = await fetchWithTimeout(appendCsrfQuery(attempt.url, session?.csrfToken), {
+        method: 'POST',
+        headers: {
+          ...postHeaders,
+          Cookie: buildCookieHeader(session),
+        },
+        body: encryptedBody,
+      });
+      const parsed = await inspectDetailResponse(response, Boolean(attempt.isLegacy));
+      const hitRiskControl = !parsed && isRiskControlError(lastUpstreamError) && lastUpstreamError !== prevErr;
+      if (hitRiskControl) {
+        invalidateNeteaseAnonymousSession();
+      }
+      return { parsed, hitRiskControl };
     }
-  }
 
-  // 3. Fallback: Try legacy GET /api/playlist/detail
-  if (!rawJson || !rawJson.playlist) {
+    const response = await fetchWithTimeout(
+      attempt.url,
+      attempt.method === 'POST'
+        ? { method: 'POST', headers: postHeaders, body: postBody }
+        : { method: 'GET', headers: commonHeaders },
+    );
+    const parsed = await inspectDetailResponse(response, Boolean(attempt.isLegacy));
+    return { parsed, hitRiskControl: false };
+  };
+
+  for (let i = 0; i < detailAttempts.length; i++) {
+    const attempt = detailAttempts[i];
     try {
-      const legacyUrl = `https://music.163.com/api/playlist/detail?id=${encodeURIComponent(cleanId)}`;
-      const legacyResponse = await fetchWithTimeout(legacyUrl, { method: 'GET', headers: commonHeaders });
-      const parsed = await inspectDetailResponse(legacyResponse, true);
-      if (parsed) rawJson = parsed;
+      let { parsed, hitRiskControl } = await executeDetailAttempt(attempt, false);
+      if (!parsed && attempt.mode === 'weapi' && hitRiskControl && !sessionRefreshed) {
+        sessionRefreshed = true;
+        ({ parsed } = await executeDetailAttempt(attempt, true));
+      }
+      if (parsed) {
+        rawJson = parsed;
+        if (rawJson.playlist || rawJson.code === 404) {
+          usedFallbackAttempt = i > 0;
+          break;
+        }
+      }
     } catch (err) {
       if (err instanceof ProviderError && err.code === 'FORBIDDEN') throw err;
-      lastUpstreamError = err;
-      // Fall through to v6 GET
-    }
-  }
-
-  // 4. Fallback: Try v6 GET
-  if (!rawJson || !rawJson.playlist) {
-    try {
-      const v6GetUrl = `https://music.163.com/api/v6/playlist/detail?id=${encodeURIComponent(cleanId)}`;
-      const v6GetResponse = await fetchWithTimeout(v6GetUrl, { method: 'GET', headers: commonHeaders });
-      const parsed = await inspectDetailResponse(v6GetResponse);
-      if (parsed) rawJson = parsed;
-    } catch (err) {
-      if (err instanceof ProviderError && err.code === 'FORBIDDEN') throw err;
-      lastUpstreamError = err;
-      // Fall through
+      lastUpstreamError = pickPreferredError(lastUpstreamError, err);
     }
   }
 
@@ -330,21 +494,24 @@ export async function fetchNeteasePlaylist(playlistId: string): Promise<Playlist
   // In NetEase, playlist.trackCount is a denormalized cached field that frequently lags behind deletions
   // or regional purges (e.g., trackCount: 3120 while trackIds has 3113 valid songs).
   // When trackIds is present, it serves as the authoritative source of existing tracks in the playlist.
-  if (expectedTotal > 0) {
-    if (trackIdList.length === 0) {
-      const inlineCount = Array.isArray(playlistDetail.tracks) ? playlistDetail.tracks.length : 0;
-      if (inlineCount === 0 || inlineCount < expectedTotal) {
-        throw new ProviderError(
-          'INCOMPLETE_PLAYLIST',
-          `Incomplete playlist: NetEase metadata reported ${expectedTotal} tracks, but only ${inlineCount} inline tracks were provided.`,
-          502,
-          { expectedCount: expectedTotal, actualCount: inlineCount },
-        );
-      }
+  let level1PartialExpected = 0;
+  if (expectedTotal > 0 && trackIdList.length === 0) {
+    const inlineCount = Array.isArray(playlistDetail.tracks) ? playlistDetail.tracks.length : 0;
+    if (inlineCount === 0) {
+      throw new ProviderError(
+        'INCOMPLETE_PLAYLIST',
+        `Incomplete playlist: NetEase metadata reported ${expectedTotal} tracks, but only 0 inline tracks were provided.`,
+        502,
+        { expectedCount: expectedTotal, actualCount: 0 },
+      );
+    }
+    if (inlineCount < expectedTotal) {
+      level1PartialExpected = expectedTotal;
     }
   }
 
   let tracks: Track[] = [];
+  let retrievalInfo: PlaylistRetrievalInfo | undefined;
 
   if (trackIdList.length > 0) {
     // Map by song ID for fast lookup
@@ -369,24 +536,51 @@ export async function fetchNeteasePlaylist(playlistId: string): Promise<Playlist
     }
 
     // 2. Only batch fetch song details for IDs not present in inline tracks (e.g. when tracks > 1000 or truncated to 10)
+    let hadSongDetailChunkFailure = false;
+    let lastChunkError: unknown = null;
     const unpopulatedIds = trackIdList.filter((id) => !songMap.has(String(id)));
     if (unpopulatedIds.length > 0) {
-      const { songs, privileges } = await fetchSongDetails(unpopulatedIds);
-      for (const s of songs) {
-        if (s.id !== undefined && s.id !== null) {
-          songMap.set(String(s.id), s);
+      try {
+        const { songs, privileges } = await fetchSongDetails(unpopulatedIds);
+        for (const s of songs) {
+          if (s.id !== undefined && s.id !== null) {
+            songMap.set(String(s.id), s);
+          }
         }
-      }
-      for (const p of privileges) {
-        if (p.id !== undefined && p.id !== null) {
-          privMap.set(String(p.id), p);
+        for (const p of privileges) {
+          if (p.id !== undefined && p.id !== null) {
+            privMap.set(String(p.id), p);
+          }
+        }
+      } catch (err) {
+        hadSongDetailChunkFailure = true;
+        lastChunkError = err;
+        // Degrade to per-100 chunk recovery so isolated chunk failures do not drop available tracks
+        const smallChunkSize = 100;
+        for (let i = 0; i < unpopulatedIds.length; i += smallChunkSize) {
+          const smallChunk = unpopulatedIds.slice(i, i + smallChunkSize);
+          try {
+            const partialRes = await fetchSongDetails(smallChunk, smallChunkSize);
+            for (const s of partialRes.songs) {
+              if (s.id !== undefined && s.id !== null) {
+                songMap.set(String(s.id), s);
+              }
+            }
+            for (const p of partialRes.privileges) {
+              if (p.id !== undefined && p.id !== null) {
+                privMap.set(String(p.id), p);
+              }
+            }
+          } catch (chunkErr) {
+            lastChunkError = chunkErr;
+          }
         }
       }
     }
 
     // Completeness verification: Check for missing song IDs
     const missingIds = trackIdList.filter((id) => !songMap.has(String(id)));
-    if (missingIds.length > 0) {
+    if (missingIds.length > 0 && !hadSongDetailChunkFailure) {
       // Retry missing IDs in smaller chunks (100 per batch)
       try {
         const retryRes = await fetchSongDetails(missingIds, 100);
@@ -401,7 +595,7 @@ export async function fetchNeteasePlaylist(playlistId: string): Promise<Playlist
           }
         }
       } catch {
-        // Retry failed; will be caught by completeness check below
+        // Retry failed; continue to fallbacks below
       }
     }
 
@@ -479,8 +673,8 @@ export async function fetchNeteasePlaylist(playlistId: string): Promise<Playlist
       }
     }
 
-    if (stillMissingIds.length > 0) {
-      // 尽力导出原则：无论缺失多少首下架/无版权歌曲，都为其生成保留位置的占位歌曲，绝不熔断阻断导出！
+    if (stillMissingIds.length > 0 && !hadSongDetailChunkFailure) {
+      // Synthesize unavailable track placeholders when upstream legitimately omits individual tracks
       for (const missingId of stillMissingIds) {
         const idStr = String(missingId);
         songMap.set(idStr, {
@@ -501,23 +695,61 @@ export async function fetchNeteasePlaylist(playlistId: string): Promise<Playlist
       }
     }
 
-    // Keep exact order from trackIds (no fabricated placeholders)
-    tracks = trackIdList.map((id, index) => {
+    const orderedIds = hadSongDetailChunkFailure
+      ? trackIdList.filter((id) => songMap.has(String(id)))
+      : trackIdList;
+
+    if (hadSongDetailChunkFailure && orderedIds.length === 0) {
+      if (lastChunkError instanceof ProviderError) {
+        throw lastChunkError;
+      }
+      throw new ProviderError('UPSTREAM_ERROR', 'Failed to retrieve tracks from NetEase song detail API.', 502);
+    }
+
+    const { tracks: normalizedTracks, skippedCount } = collectTracksSafely(orderedIds, (id, idx) => {
       const idStr = String(id);
       const rawSong = songMap.get(idStr)!;
       const priv = privMap.get(idStr);
-      return normalizeNeteaseTrack(rawSong, index + 1, priv);
+      return normalizeNeteaseTrack(rawSong, idx, priv);
     });
+
+    const summary = resolvePartialRetrieval({
+      tracks: normalizedTracks,
+      expectedCount: hadSongDetailChunkFailure ? trackIdList.length : normalizedTracks.length,
+      skippedCount,
+      paginationIncomplete: hadSongDetailChunkFailure && orderedIds.length < trackIdList.length,
+    });
+    tracks = normalizedTracks;
+    playlistDetail.trackCount = summary.trackCount;
+    retrievalInfo = summary.retrieval;
   } else if (Array.isArray(playlistDetail.tracks) && playlistDetail.tracks.length > 0) {
     // Fallback to inline tracks if trackIds array wasn't provided
-    tracks = playlistDetail.tracks.map((song, index) => {
-      const priv = rawJson.privileges?.[index];
-      return normalizeNeteaseTrack(song, index + 1, priv);
+    const { tracks: normalizedTracks, skippedCount } = collectTracksSafely(
+      playlistDetail.tracks,
+      (song, idx) => {
+        const idStr = song?.id !== undefined && song?.id !== null ? String(song.id) : undefined;
+        const priv =
+          (idStr && rawJson?.privileges?.find((p) => p && String(p.id) === idStr)) ||
+          rawJson?.privileges?.[idx - 1];
+        return normalizeNeteaseTrack(song, idx, priv);
+      },
+    );
+    const summary = resolvePartialRetrieval({
+      tracks: normalizedTracks,
+      expectedCount: level1PartialExpected > 0 ? level1PartialExpected : normalizedTracks.length,
+      skippedCount,
+      paginationIncomplete: level1PartialExpected > 0,
     });
+    tracks = normalizedTracks;
+    playlistDetail.trackCount = summary.trackCount;
+    retrievalInfo = summary.retrieval;
   }
 
-  // Level 3: Output count synchronization (always export all retrieved tracks without failing closed)
-  playlistDetail.trackCount = tracks.length;
-
-  return normalizeNeteasePlaylist(playlistDetail, tracks);
+  const result = normalizeNeteasePlaylist(playlistDetail, tracks, retrievalInfo);
+  Object.defineProperty(result, '__providerPath', {
+    value: usedFallbackAttempt ? 'fallback' : 'primary',
+    enumerable: false,
+    writable: true,
+  });
+  return result;
 }

@@ -28,10 +28,18 @@ export function generateMarkdown(playlist: Playlist): string {
   if (playlist.creator) {
     lines.push(`> **作者**: ${cleanSingleLine(playlist.creator)}  `);
   }
+  const isPartial =
+    playlist.tracks.length < playlist.trackCount || playlist.retrieval?.mode === 'partial';
   lines.push(`> **平台**: ${playlist.platform}  `);
   lines.push(`> **创建时间**: ${createdStr}  `);
   lines.push(`> **导出时间**: ${exportedStr}  `);
-  lines.push(`> **歌曲总数**: ${playlist.trackCount} 首${durationStr ? ` (${durationStr})` : ''}  `);
+  if (isPartial) {
+    lines.push(
+      `> **已解析歌曲**: ${playlist.tracks.length} / ${playlist.trackCount} 首${durationStr ? ` (已解析时长: ${durationStr})` : ''}  `,
+    );
+  } else {
+    lines.push(`> **歌曲总数**: ${playlist.trackCount} 首${durationStr ? ` (${durationStr})` : ''}  `);
+  }
   if (sourceUrl) {
     lines.push(`> **歌单链接**: [点击跳转](${sourceUrl})  `);
   }

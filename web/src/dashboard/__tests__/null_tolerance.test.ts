@@ -40,6 +40,9 @@ describe('Dashboard Null & Undefined Tolerance (Regression Tests)', () => {
       expect(formatHumanLabel('qqmusic')).toBe('QQ 音乐');
       expect(formatHumanLabel('official_web')).toBe('Playlist Out Web');
       expect(formatHumanLabel('musicfree')).toBe('MusicFree 插件');
+      expect(formatHumanLabel('upstream_risk_control')).toBe('上游风控拦截');
+      expect(formatHumanLabel('private_playlist')).toBe('私密歌单限制');
+      expect(formatHumanLabel('missing_playlist_id')).toBe('残缺链接缺少歌单 ID');
     });
   });
 

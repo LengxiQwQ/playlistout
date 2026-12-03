@@ -131,7 +131,9 @@ export const MigrationPanel: React.FC<MigrationPanelProps> = ({ playlist }) => {
 
   const loadedCount = playlist?.tracks.length ?? 0;
   const totalCount = playlist?.trackCount ?? 0;
-  const isPartial = Boolean(playlist && loadedCount < totalCount);
+  const isPartial = Boolean(
+    playlist && (loadedCount < totalCount || playlist.retrieval?.mode === 'partial'),
+  );
   const isOverLimit = loadedCount > SOUNDIIZ_MAX_TRACKS;
   const oneClickUnavailable = !playlist || loadedCount === 0 || isOverLimit;
 

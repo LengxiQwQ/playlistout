@@ -25,6 +25,7 @@ export interface SearchNoteProps {
   isLoading: boolean;
   error: ApiError | null;
   onRetry: () => void;
+  onLookupUser?: (userId: string, platform: PlatformId) => void;
   onFeedback?: () => void;
   feedbackSubmitted?: boolean;
   onSelectSample: (
@@ -79,6 +80,7 @@ export const SearchNote: React.FC<SearchNoteProps> = ({
   isLoading,
   error,
   onRetry,
+  onLookupUser,
   onFeedback,
   feedbackSubmitted = false,
   onSelectSample,
@@ -312,6 +314,7 @@ export const SearchNote: React.FC<SearchNoteProps> = ({
             onRetry={onRetry}
             retryCount={retryCount}
             onRetryCountIncrement={() => setRetryCount((prev) => prev + 1)}
+            onLookupUser={onLookupUser}
             onOpenKugouAuth={() => {
               setHasOpenedKugouModal(true);
               setIsKugouModalOpen(true);

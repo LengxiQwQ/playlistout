@@ -104,6 +104,7 @@ export function isReportableAutoFeedback(
   options?: {
     requestedType?: string;
     isUserProfileConflict?: boolean;
+    isMissingPlaylistId?: boolean;
   },
 ): boolean {
   const diagnosable = new Set(['INVALID_INPUT', 'UNSUPPORTED_URL', 'PARSE_ERROR', 'INCOMPLETE_PLAYLIST']);
@@ -121,7 +122,7 @@ export function isReportableAutoFeedback(
   }
 
   if (rawCode === 'INVALID_INPUT') {
-    if (options?.isUserProfileConflict) return false;
+    if (options?.isUserProfileConflict || options?.isMissingPlaylistId) return false;
     if (isKnownNonPlaylistMusicUrl(trimmed)) return false;
   }
 
