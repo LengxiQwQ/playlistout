@@ -37,7 +37,16 @@ async function requestJson(path: string, maxRetries = 2): Promise<{ response: Re
         throw new Error(`Production API ${path} failed with HTTP ${response.status}: ${detail}`);
       }
 
-      await new Promise((resolve) => setTimeout(resolve, 2000 * (attempt + 1)));
+      const retryAfterSec = Number(
+        response.headers.get('retry-after') || body?.error?.details?.retryAfterSeconds || 0,
+      );
+      const waitMs =
+        response.status === 429 && Number.isFinite(retryAfterSec) && retryAfterSec > 0
+          ? Math.min(retryAfterSec + 1, 65) * 1000
+          : response.status === 429
+            ? 61000
+            : 2000 * (attempt + 1);
+      await new Promise((resolve) => setTimeout(resolve, waitMs));
     } catch (error) {
       lastError = error instanceof Error ? error : new Error(String(error));
       if (attempt === maxRetries) throw lastError;
@@ -72,13 +81,14 @@ function assertPlaylistEnvelope(body: any, platform: string) {
     expect(track.index).toBe(index + 1);
     expect(typeof track.title).toBe('string');
     expect(track.title.length).toBeGreaterThan(0);
-    expect(Array.isArray(track.artists)).toBe(true);
+    expect(typeof track.artist).toBe('string');
+    expect(track.artist.length).toBeGreaterThan(0);
   });
 
   return playlist;
 }
 
-describe('Production Public API live smoke', { timeout: 90000 }, () => {
+describe('Production Public API live smoke', { timeout: 180000 }, () => {
   it('serves the current API version with public CORS', async () => {
     const { response, body } = await requestJson('/api/v1/health');
     expect(response.status).toBe(200);

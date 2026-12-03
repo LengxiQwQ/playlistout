@@ -7,7 +7,7 @@ import {
   extractQQPlaylistIdAsync,
 } from './input';
 import { fetchQQPlaylist } from './client';
-import { fetchQQUserPlaylists, extractQQNumberAsync } from './user';
+import { fetchQQUserPlaylists, extractQQNumber, extractQQNumberAsync } from './user';
 
 export function isQQProfile(input: string): boolean {
   const isQQPlaylistCandidate =
@@ -68,8 +68,7 @@ export const qqMusicProvider: DualQQMusicProvider = {
   },
 
   extractUserId(input: string): string | null {
-    const match = input.match(/[?&](?:uin|hostuin|encrypt_uin)=([a-zA-Z0-9_-]+)/i);
-    return match ? match[1] : null;
+    return extractQQNumber(input);
   },
 
   async parse(inputOrId: string): Promise<Playlist> {

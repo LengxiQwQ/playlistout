@@ -899,5 +899,23 @@ describe('PlaylistOut Public API v1', () => {
       expect(rawResponse).not.toContain('internal-db.example');
       expect(rawResponse).not.toContain('/internal/app.ts');
     });
+
+    it('resolves bare encrypted QQ UIN (e.g. fallbackUserId from #70) via /api/v1/resolve type=user', async () => {
+      const spy = vi.spyOn(qqUser, 'fetchQQUserPlaylists').mockResolvedValueOnce(
+        mockUserData('qqmusic', 'ownA7eE57wEF7z', '分享者昵称'),
+      );
+
+      const request = new Request(
+        'https://playlistout-api.lengxiqwq.com/api/v1/resolve?type=user&platform=qqmusic&q=ownA7eE57wEF7z',
+      );
+      const response = await worker.fetch(request, {}, createMockCtx());
+      expect(response.status).toBe(200);
+      const body: any = await response.json();
+      expect(body.success).toBe(true);
+      expect(body.data.kind).toBe('user_playlists');
+      expect(body.data.platform).toBe('qqmusic');
+      expect(body.data.result.userId).toBe('ownA7eE57wEF7z');
+      expect(spy).toHaveBeenCalledWith('ownA7eE57wEF7z');
+    });
   });
 });

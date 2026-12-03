@@ -405,6 +405,11 @@ async function resolveServiceCore(
   const cleanInput = extractCleanUrlOrInput(q);
   const trimmed = cleanInput.trim();
   const isNumeric = /^\d{4,20}$/.test(trimmed);
+  const cleanedEncryptedUin = trimmed.replace(/\*+$/, '');
+  const isQQEncryptedUin =
+    /^o[a-zA-Z0-9_-]{10,32}$/.test(cleanedEncryptedUin) &&
+    (normalizedPlatform === 'qqmusic' || (normalizedPlatform === 'auto' && normalizedType === 'user')) &&
+    normalizedType !== 'playlist';
 
   // Check capability: reject if requested platform does not support user profiles
   if (normalizedPlatform !== 'auto' && normalizedType === 'user') {
@@ -417,6 +422,17 @@ async function resolveServiceCore(
         400,
       );
     }
+  }
+
+  if (isQQEncryptedUin) {
+    tracking.stage = 'user_resolution';
+    tracking.platform = 'qqmusic';
+    const { userData, platform: actualPlatform } = await fetchUserPlaylistsService({
+      rawInput: cleanedEncryptedUin,
+      platformParam: 'qqmusic',
+      auth,
+    });
+    return { kind: 'user_playlists', platform: actualPlatform, result: userData };
   }
 
   // ── Non-numeric input routing ──
