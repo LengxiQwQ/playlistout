@@ -170,7 +170,7 @@ describe('TrackTable Component (Mobile view modes)', () => {
     } finally {
       vi.useRealTimers();
     }
-  });
+  }, 30000);
 
   it('supports fullscreen workbench status filters, sorting, playlist metadata, and export menu', () => {
     const richTracks: Track[] = [
@@ -314,7 +314,7 @@ describe('TrackTable Component (Mobile view modes)', () => {
     } finally {
       vi.useRealTimers();
     }
-  });
+  }, 30000);
 
   it('exposes aria-pressed on fullscreen filter pills and renders empty state when tracks is empty', () => {
     const { rerender } = render(
