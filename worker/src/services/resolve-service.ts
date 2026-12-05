@@ -275,12 +275,15 @@ function recordResolveFailure(
       typeof err.details === 'object' &&
       err.details !== null &&
       (err.details as Record<string, unknown>).reason === 'missing_playlist_id';
+    const errMessage = err instanceof Error ? err.message : String(err || '');
     if (
       !requestCtx.isAutomated &&
       isReportableAutoFeedback(rawInput || '', rawCode, {
         requestedType: tracking.requestedType,
         isUserProfileConflict: tracking.isUserProfileConflict,
         isMissingPlaylistId,
+        failureClass,
+        errorMessage: errMessage,
       })
     ) {
       const trimmed = rawInput.trim();

@@ -20,6 +20,7 @@ import {
   listFeedback,
   updateFeedbackStatus,
   FEEDBACK_ELIGIBLE_CODES,
+  FEEDBACK_SILENT_SKIP_CODES,
   FEEDBACK_STATUSES,
   type FeedbackStatus,
 } from '../services/feedback-service';
@@ -167,6 +168,16 @@ export async function handleFeedback(
     return jsonResponse(
       { success: false, error: { code: 'INVALID_INPUT', message: 'Field "errorCode" is required and must be a string.' } },
       400,
+      feedbackHeaders,
+    );
+  }
+
+  // Risk-control, upstream, rate-limit, and auth errors are not playlist bugs:
+  // accept silently without polluting the parse_feedback queue.
+  if (FEEDBACK_SILENT_SKIP_CODES.includes(obj.errorCode)) {
+    return jsonResponse(
+      { success: true, alreadyReported: false, reportCount: 0 },
+      200,
       feedbackHeaders,
     );
   }

@@ -117,6 +117,9 @@ export function isKnownNonPlaylistMusicUrl(rawInput: string): boolean {
   return false;
 }
 
+const RISK_CONTROL_OR_UPSTREAM_PATTERN =
+  /(?:risk[_ -]?control|rate[_ -]?limit|too many requests|captcha|verify|waf|blocked|anti[-_]?bot|风控|限流|频繁|验证码|拦截)/i;
+
 /**
  * Determines whether a failed resolve request should be auto-recorded into parse_feedback.
  */
@@ -127,8 +130,22 @@ export function isReportableAutoFeedback(
     requestedType?: string;
     isUserProfileConflict?: boolean;
     isMissingPlaylistId?: boolean;
+    failureClass?: string;
+    errorMessage?: string;
   },
 ): boolean {
+  if (
+    options?.failureClass === 'rate_limit' ||
+    options?.failureClass === 'upstream' ||
+    options?.failureClass === 'auth'
+  ) {
+    return false;
+  }
+
+  if (options?.errorMessage && RISK_CONTROL_OR_UPSTREAM_PATTERN.test(options.errorMessage)) {
+    return false;
+  }
+
   const diagnosable = new Set(['INVALID_INPUT', 'UNSUPPORTED_URL', 'PARSE_ERROR', 'INCOMPLETE_PLAYLIST']);
   if (!diagnosable.has(rawCode)) return false;
 

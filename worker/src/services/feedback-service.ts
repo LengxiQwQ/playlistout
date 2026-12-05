@@ -13,20 +13,28 @@
 import type { ApiErrorCode } from '../models/playlist';
 import { SUPPORTED_PLATFORMS } from '../analytics/types';
 
-/** Error codes that are eligible for user feedback (excludes rate-limit / auth / method errors). */
+/** Error codes that are eligible for user feedback (excludes rate-limit / risk-control / upstream / auth / method errors). */
 export const FEEDBACK_ELIGIBLE_CODES: readonly ApiErrorCode[] = [
   'INVALID_INPUT',
   'UNSUPPORTED_URL',
   'UNSUPPORTED_PLATFORM',
   'PLAYLIST_NOT_FOUND',
   'USER_NOT_FOUND',
-  'UPSTREAM_ERROR',
-  'UPSTREAM_TIMEOUT',
   'INCOMPLETE_PLAYLIST',
   'PARSE_ERROR',
   'INTERNAL_ERROR',
   'AMBIGUOUS_INPUT',
 ] as const;
+
+/** Risk-control, upstream, rate-limit, and auth error codes that must never pollute parse_feedback. */
+export const FEEDBACK_SILENT_SKIP_CODES: readonly string[] = [
+  'UPSTREAM_ERROR',
+  'UPSTREAM_TIMEOUT',
+  'RATE_LIMITED',
+  'FORBIDDEN',
+  'AUTH_REQUIRED',
+  'AUTH_INVALID',
+];
 
 export type FeedbackStatus = 'pending' | 'resolved' | 'ignored';
 export const FEEDBACK_STATUSES: readonly FeedbackStatus[] = ['pending', 'resolved', 'ignored'] as const;
@@ -83,8 +91,8 @@ export async function submitFeedback(
   platform?: string | null,
   requestOrGeo?: Request | { country?: string; region?: string; city?: string },
 ): Promise<SubmitFeedbackResult> {
-  if (!db) {
-    return { alreadyReported: false, reportCount: 1 };
+  if (!db || FEEDBACK_SILENT_SKIP_CODES.includes(errorCode)) {
+    return { alreadyReported: false, reportCount: 0 };
   }
 
   const cleanUrl = url.trim().slice(0, MAX_FEEDBACK_URL_LENGTH);
