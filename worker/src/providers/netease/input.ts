@@ -1,4 +1,5 @@
 import { ProviderError } from '../../models/playlist';
+import { resolveShortLink } from '../shortlink';
 
 const SHORTLINK_HOST = '163cn.tv';
 const NETEASE_HOST_REGEX = /(?:music\.163\.com|y\.music\.163\.com|163cn\.tv)/i;
@@ -40,84 +41,29 @@ export function extractUrlFromText(text: string): string {
  */
 export async function resolveShortLinkIfNeeded(urlOrText: string): Promise<string> {
   const candidateUrl = extractUrlFromText(urlOrText);
+  let parsed: URL;
   try {
-    let currentUrl = candidateUrl;
-    const urlToParse = /^https?:\/\//i.test(currentUrl) ? currentUrl : `https://${currentUrl}`;
-    const parsed = new URL(urlToParse);
-    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-      return candidateUrl;
-    }
-    if (!isNeteaseRedirectCandidate(parsed)) {
-      return candidateUrl;
-    }
-
-    currentUrl = urlToParse;
-    const maxHops = 5;
-    for (let hop = 0; hop < maxHops; hop++) {
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 10000);
-
-      try {
-        const resp = await fetch(currentUrl, {
-          method: 'GET',
-          headers: {
-            'User-Agent':
-              'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36',
-          },
-          redirect: 'manual',
-          signal: controller.signal,
-        });
-
-        if (resp.status >= 300 && resp.status < 400) {
-          const location = resp.headers.get('location');
-          if (!location) break;
-
-          const resolvedLocation = new URL(location, currentUrl).toString();
-          const targetParsed = new URL(resolvedLocation);
-
-          if (targetParsed.protocol !== 'http:' && targetParsed.protocol !== 'https:') {
-            throw new ProviderError(
-              'FORBIDDEN',
-              `Short link redirect to non-HTTP protocol ${targetParsed.protocol} is strictly prohibited.`,
-              403,
-            );
-          }
-
-          const targetHost = targetParsed.hostname.toLowerCase();
-
-          // Strict outbound host verification
-          const isHostAllowed =
-            targetHost === '163cn.tv' ||
-            targetHost.endsWith('.163cn.tv') ||
-            targetHost === '163.com' ||
-            targetHost.endsWith('.163.com');
-
-          if (!isHostAllowed) {
-            throw new ProviderError(
-              'FORBIDDEN',
-              `Short link redirect to unauthorized host ${targetHost} is strictly prohibited.`,
-              403,
-            );
-          }
-
-          currentUrl = resolvedLocation;
-          // Keep following hops until leaving share/redirect wrappers onto the canonical target URL
-          if (targetHost.endsWith('163.com') && !NETEASE_SHARE_PATH_REGEX.test(targetParsed.pathname)) {
-            return currentUrl;
-          }
-        } else {
-          break;
-        }
-      } finally {
-        clearTimeout(timeoutId);
-      }
-    }
-    return currentUrl;
-  } catch (err) {
-    if (err instanceof ProviderError) throw err;
-    // If network or timeout occurs, return original candidate
+    const urlToParse = /^https?:\/\//i.test(candidateUrl) ? candidateUrl : `https://${candidateUrl}`;
+    parsed = new URL(urlToParse);
+  } catch {
     return candidateUrl;
   }
+
+  if ((parsed.protocol !== 'http:' && parsed.protocol !== 'https:') || !isNeteaseRedirectCandidate(parsed)) {
+    return candidateUrl;
+  }
+
+  return resolveShortLink(candidateUrl, {
+    providerName: 'NetEase',
+    maxHops: 5,
+    isAllowedHost: (host) =>
+      host === '163cn.tv' || host.endsWith('.163cn.tv') || host === '163.com' || host.endsWith('.163.com'),
+    shouldStopAtTarget: (targetParsed) =>
+      targetParsed.hostname.toLowerCase().endsWith('163.com') &&
+      !NETEASE_SHARE_PATH_REGEX.test(targetParsed.pathname),
+    unauthorizedHostMessage: (host) =>
+      `Short link redirect to unauthorized host ${host} is strictly prohibited.`,
+  });
 }
 
 /**

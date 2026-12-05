@@ -1,9 +1,12 @@
 import { ProviderError } from '../../models/playlist';
+import { resolveShortLink } from '../shortlink';
 
-const QISHUI_HOST_REGEX = /(?:qishui\.douyin\.com|music\.douyin\.com|(?:[a-zA-Z0-9-]+\.)*qishui\.com)/i;
+const QISHUI_HOST_REGEX = /(?:qishui\.douyin\.com|music\.douyin\.com|v\.douyin\.com|(?:[a-zA-Z0-9-]+\.)*qishui\.com)/i;
 const ALLOWED_REDIRECT_HOSTS = new Set([
   'qishui.douyin.com',
   'music.douyin.com',
+  'v.douyin.com',
+  'iesdouyin.com',
   'qishui.com',
   'douyin.com',
   'snssdk.com',
@@ -16,6 +19,7 @@ function isQishuiShortlinkHost(hostname: string): boolean {
     host.endsWith('.qishui.douyin.com') ||
     host === 'music.douyin.com' ||
     host.endsWith('.music.douyin.com') ||
+    host === 'v.douyin.com' ||
     host === 'qishui.com' ||
     host.endsWith('.qishui.com')
   );
@@ -51,87 +55,34 @@ export function extractUrlFromText(text: string): string {
  */
 export async function resolveShortLinkIfNeeded(urlOrText: string): Promise<string> {
   const candidateUrl = extractUrlFromText(urlOrText);
+  let parsed: URL;
   try {
-    let currentUrl = candidateUrl;
-    const urlToParse = /^https?:\/\//i.test(currentUrl) ? currentUrl : `https://${currentUrl}`;
-    const parsed = new URL(urlToParse);
-    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-      return candidateUrl;
-    }
-    if (!isQishuiShortlinkHost(parsed.hostname)) {
-      return candidateUrl;
-    }
-    // Only resolve if it matches the /s/ shortlink pattern
-    if (!parsed.pathname.includes('/s/')) {
-      return candidateUrl;
-    }
-
-    currentUrl = urlToParse;
-    const maxHops = 3;
-    for (let hop = 0; hop < maxHops; hop++) {
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 10000);
-
-      try {
-        const resp = await fetch(currentUrl, {
-          method: 'GET',
-          headers: {
-            'User-Agent':
-              'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-          },
-          redirect: 'manual',
-          signal: controller.signal,
-        });
-
-        if (resp.status >= 300 && resp.status < 400) {
-          const location = resp.headers.get('location');
-          if (!location) break;
-
-          const resolvedLocation = new URL(location, currentUrl).toString();
-          const targetParsed = new URL(resolvedLocation);
-
-          if (targetParsed.protocol !== 'http:' && targetParsed.protocol !== 'https:') {
-            throw new ProviderError(
-              'FORBIDDEN',
-              `Short link redirect to non-HTTP protocol ${targetParsed.protocol} is strictly prohibited.`,
-              403,
-            );
-          }
-
-          const targetHost = targetParsed.hostname.toLowerCase();
-          const isAllowed =
-            ALLOWED_REDIRECT_HOSTS.has(targetHost) ||
-            Array.from(ALLOWED_REDIRECT_HOSTS).some((h) => targetHost.endsWith(`.${h}`));
-
-          if (!isAllowed) {
-            throw new ProviderError(
-              'FORBIDDEN',
-              `Short link redirected to unauthorized domain: ${targetHost}`,
-              403,
-            );
-          }
-
-          currentUrl = resolvedLocation;
-          // If we reached a target with playlist_id, playlistId, or id, we can return early
-          if (
-            targetParsed.searchParams.has('playlist_id') ||
-            targetParsed.searchParams.has('playlistId') ||
-            targetParsed.searchParams.has('id')
-          ) {
-            return currentUrl;
-          }
-        } else {
-          break;
-        }
-      } finally {
-        clearTimeout(timeoutId);
-      }
-    }
-    return currentUrl;
-  } catch (err) {
-    if (err instanceof ProviderError) throw err;
+    const urlToParse = /^https?:\/\//i.test(candidateUrl) ? candidateUrl : `https://${candidateUrl}`;
+    parsed = new URL(urlToParse);
+  } catch {
     return candidateUrl;
   }
+
+  if ((parsed.protocol !== 'http:' && parsed.protocol !== 'https:') || !isQishuiShortlinkHost(parsed.hostname)) {
+    return candidateUrl;
+  }
+  const host = parsed.hostname.toLowerCase();
+  // Resolve /s/ shortlinks on qishui/music domains, or any v.douyin.com shortlink
+  if (host !== 'v.douyin.com' && !parsed.pathname.includes('/s/')) {
+    return candidateUrl;
+  }
+
+  return resolveShortLink(candidateUrl, {
+    providerName: 'Qishui',
+    maxHops: 3,
+    isAllowedHost: (targetHost) =>
+      ALLOWED_REDIRECT_HOSTS.has(targetHost) ||
+      Array.from(ALLOWED_REDIRECT_HOSTS).some((h) => targetHost.endsWith(`.${h}`)),
+    shouldStopAtTarget: (targetParsed) =>
+      targetParsed.searchParams.has('playlist_id') ||
+      targetParsed.searchParams.has('playlistId') ||
+      targetParsed.searchParams.has('id'),
+  });
 }
 
 /**

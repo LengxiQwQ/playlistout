@@ -1,4 +1,37 @@
 import { ProviderError } from '../../models/playlist';
+import { resolveShortLink } from '../shortlink';
+
+const KUWO_SHORTLINK_HOST = 't.kuwo.cn';
+
+/**
+ * Checks if the input is a Kuwo short link (e.g. https://t.kuwo.cn/xxxxx).
+ */
+export function isKuwoShortLink(input: string): boolean {
+  if (!input || typeof input !== 'string') return false;
+  return /(?:https?:\/\/)?t\.kuwo\.cn\/[a-zA-Z0-9_-]+/i.test(input.trim());
+}
+
+/**
+ * Resolves Kuwo short links (t.kuwo.cn/...) safely via manual redirect loop.
+ */
+export async function resolveKuwoShortLinkIfNeeded(urlOrText: string): Promise<string> {
+  const match = urlOrText.trim().match(/https?:\/\/t\.kuwo\.cn\/[^\s\u4e00-\u9fa5\u3000-\u303f\uff00-\uffef"'<>`()\[\]{}]+/i)
+    || urlOrText.trim().match(/\bt\.kuwo\.cn\/[^\s\u4e00-\u9fa5\u3000-\u303f\uff00-\uffef"'<>`()\[\]{}]+/i);
+  if (!match) {
+    return urlOrText;
+  }
+
+  return resolveShortLink(match[0], {
+    providerName: 'Kuwo Music',
+    maxHops: 3,
+    isAllowedHost: (host) => host === KUWO_SHORTLINK_HOST || host === 'kuwo.cn' || host.endsWith('.kuwo.cn'),
+    shouldStopAtTarget: (targetParsed) =>
+      /(?:playlist_detail\/|\d{4,20})/i.test(targetParsed.pathname) ||
+      targetParsed.searchParams.has('pid') ||
+      targetParsed.searchParams.has('playlistId') ||
+      targetParsed.searchParams.has('id'),
+  });
+}
 
 /**
  * Checks if the input matches any known Kuwo Music playlist URL pattern or domain.
@@ -54,4 +87,15 @@ export function extractKuwoPlaylistId(input: string): string {
     'Could not extract a valid Kuwo playlist ID from the provided input.',
     400,
   );
+}
+
+/**
+ * Asynchronously extracts Kuwo Playlist ID, resolving t.kuwo.cn short links if present.
+ */
+export async function extractKuwoPlaylistIdAsync(input: string): Promise<string> {
+  if (!input) {
+    throw new ProviderError('INVALID_INPUT', 'Playlist input cannot be empty.', 400);
+  }
+  const resolved = await resolveKuwoShortLinkIfNeeded(input);
+  return extractKuwoPlaylistId(resolved);
 }

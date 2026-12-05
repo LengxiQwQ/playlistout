@@ -69,8 +69,30 @@ export function isKnownNonPlaylistMusicUrl(rawInput: string): boolean {
       return true;
     }
 
+    // Kugou single-track share, empty /songlist/ root, or special.html channel page
+    if (host.endsWith('kugou.com')) {
+      if (
+        /\/share\/song\.html$/i.test(parsed.pathname) ||
+        parsed.searchParams.get('action') === 'single' ||
+        (/^\/songlist\/?$/i.test(parsed.pathname) && !parsed.search) ||
+        /\/yy\/html\/special\.html$/i.test(parsed.pathname)
+      ) {
+        return true;
+      }
+    }
+
+    // QQ Music listen-together single song or album share pages
+    if (host.endsWith('qq.com')) {
+      if (
+        /\/listen_together\//i.test(parsed.pathname) ||
+        /\/details\/album\.html$/i.test(parsed.pathname)
+      ) {
+        return true;
+      }
+    }
+
     if (
-      /(?:fcgi-bin\/u|\b__=|163cn\.tv|t\d?\.kugou\.com|\/s\/|c\.migu\.cn)/i.test(candidate) ||
+      /(?:fcgi-bin\/u|\b__=|163cn\.tv|t\d?\.kugou\.com|t\.kuwo\.cn|v\.douyin\.com|\/s\/|c\.migu\.cn)/i.test(candidate) ||
       /(?:playlist|songlist|taoge|playsquare|special\/single|global_specialid=|gcid_|src_cid=|listid=|\/profile|\/user|\/portal\/profile)/i.test(
         pathAndQuery,
       ) ||

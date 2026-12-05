@@ -30,4 +30,16 @@ describe('input-noise telemetry & auto-feedback guards', () => {
     ).toBe(true);
     expect(isKnownNonPlaylistMusicUrl('https://music.163.com/song?id=123456')).toBe(true);
   });
+
+  it('filters Kugou single-song/channel URLs and QQ listen-together/album URLs from auto-feedback', () => {
+    expect(isReportableAutoFeedback('https://m.kugou.com/share/song.html?chain=16GrT29G8V2', 'INVALID_INPUT')).toBe(false);
+    expect(isReportableAutoFeedback('https://m.kugou.com/share/?action=single&hash=abc', 'INVALID_INPUT')).toBe(false);
+    expect(isReportableAutoFeedback('https://www.kugou.com/songlist/', 'INVALID_INPUT')).toBe(false);
+    expect(isReportableAutoFeedback('https://www.kugou.com/yy/html/special.html?id=78803491', 'INVALID_INPUT')).toBe(false);
+    expect(isReportableAutoFeedback('https://i.y.qq.com/n2/m/share/listen_together/index.html?songid=123', 'INVALID_INPUT')).toBe(false);
+    expect(isReportableAutoFeedback('https://i.y.qq.com/n2/m/share/details/album.html?albumId=63442', 'INVALID_INPUT')).toBe(false);
+    // Short links remain reportable if they fail unexpectedly
+    expect(isKnownNonPlaylistMusicUrl('https://t.kuwo.cn/abcde')).toBe(false);
+    expect(isKnownNonPlaylistMusicUrl('https://v.douyin.com/abcde/')).toBe(false);
+  });
 });

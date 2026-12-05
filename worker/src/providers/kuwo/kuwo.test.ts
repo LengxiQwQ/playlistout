@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { kuwoProvider } from './index';
-import { matchesKuwoInput, extractKuwoPlaylistId } from './input';
+import { matchesKuwoInput, extractKuwoPlaylistId, extractKuwoPlaylistIdAsync, isKuwoShortLink } from './input';
 import { normalizeKuwoTrack, normalizeKuwoPlaylist } from './normalize';
 import { fetchKuwoPlaylist } from './client';
 import { ProviderError } from '../../models/playlist';
@@ -33,6 +33,23 @@ describe('Kuwo Music Provider — Input Matching & ID Extraction', () => {
   it('provider extractId returns string or null gracefully', () => {
     expect(kuwoProvider.extractId('https://www.kuwo.cn/playlist_detail/2311665489')).toBe('2311665489');
     expect(kuwoProvider.extractId('invalid-url-without-id')).toBeNull();
+  });
+
+  it('recognizes and resolves t.kuwo.cn short links', async () => {
+    expect(isKuwoShortLink('https://t.kuwo.cn/abc123')).toBe(true);
+    expect(kuwoProvider.isShortLink?.('https://t.kuwo.cn/abc123')).toBe(true);
+
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = vi.fn().mockResolvedValueOnce({
+      status: 302,
+      headers: new Headers({ location: 'https://www.kuwo.cn/playlist_detail/2311665489' }),
+    });
+    try {
+      const id = await extractKuwoPlaylistIdAsync('https://t.kuwo.cn/abc123');
+      expect(id).toBe('2311665489');
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
   });
 });
 

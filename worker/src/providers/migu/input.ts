@@ -1,4 +1,5 @@
 import { ProviderError } from '../../models/playlist';
+import { resolveShortLink } from '../shortlink';
 
 const MIGU_HOST_REGEX = /(?:(?:[a-zA-Z0-9-]+\.)*migu\.cn)/i;
 const ALLOWED_REDIRECT_HOSTS = new Set([
@@ -47,83 +48,30 @@ export function extractUrlFromText(text: string): string {
  */
 export async function resolveShortLinkIfNeeded(urlOrText: string): Promise<string> {
   const candidateUrl = extractUrlFromText(urlOrText);
+  let parsed: URL;
   try {
-    let currentUrl = candidateUrl;
-    const urlToParse = /^https?:\/\//i.test(currentUrl) ? currentUrl : `https://${currentUrl}`;
-    const parsed = new URL(urlToParse);
-    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-      return candidateUrl;
-    }
-    if (!isMiguShortlinkHost(parsed.hostname)) {
-      return candidateUrl;
-    }
-
-    currentUrl = urlToParse;
-    const maxHops = 3;
-    for (let hop = 0; hop < maxHops; hop++) {
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 10000);
-
-      try {
-        const resp = await fetch(currentUrl, {
-          method: 'GET',
-          headers: {
-            'User-Agent':
-              'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-          },
-          redirect: 'manual',
-          signal: controller.signal,
-        });
-
-        if (resp.status >= 300 && resp.status < 400) {
-          const location = resp.headers.get('location');
-          if (!location) break;
-
-          const resolvedLocation = new URL(location, currentUrl).toString();
-          const targetParsed = new URL(resolvedLocation);
-
-          if (targetParsed.protocol !== 'http:' && targetParsed.protocol !== 'https:') {
-            throw new ProviderError(
-              'FORBIDDEN',
-              `Short link redirect to non-HTTP protocol ${targetParsed.protocol} is strictly prohibited.`,
-              403,
-            );
-          }
-
-          const targetHost = targetParsed.hostname.toLowerCase();
-          const isAllowed =
-            ALLOWED_REDIRECT_HOSTS.has(targetHost) ||
-            Array.from(ALLOWED_REDIRECT_HOSTS).some((h) => targetHost.endsWith(`.${h}`));
-
-          if (!isAllowed) {
-            throw new ProviderError(
-              'FORBIDDEN',
-              `Short link redirected to unauthorized domain: ${targetHost}`,
-              403,
-            );
-          }
-
-          currentUrl = resolvedLocation;
-          if (
-            targetParsed.searchParams.has('id') ||
-            targetParsed.searchParams.has('playlistId') ||
-            targetParsed.searchParams.has('playlist_id') ||
-            targetParsed.searchParams.has('musicListId')
-          ) {
-            return currentUrl;
-          }
-        } else {
-          break;
-        }
-      } finally {
-        clearTimeout(timeoutId);
-      }
-    }
-    return currentUrl;
-  } catch (err) {
-    if (err instanceof ProviderError) throw err;
+    const urlToParse = /^https?:\/\//i.test(candidateUrl) ? candidateUrl : `https://${candidateUrl}`;
+    parsed = new URL(urlToParse);
+  } catch {
     return candidateUrl;
   }
+
+  if ((parsed.protocol !== 'http:' && parsed.protocol !== 'https:') || !isMiguShortlinkHost(parsed.hostname)) {
+    return candidateUrl;
+  }
+
+  return resolveShortLink(candidateUrl, {
+    providerName: 'Migu Music',
+    maxHops: 3,
+    isAllowedHost: (targetHost) =>
+      ALLOWED_REDIRECT_HOSTS.has(targetHost) ||
+      Array.from(ALLOWED_REDIRECT_HOSTS).some((h) => targetHost.endsWith(`.${h}`)),
+    shouldStopAtTarget: (targetParsed) =>
+      targetParsed.searchParams.has('id') ||
+      targetParsed.searchParams.has('playlistId') ||
+      targetParsed.searchParams.has('playlist_id') ||
+      targetParsed.searchParams.has('musicListId'),
+  });
 }
 
 /**

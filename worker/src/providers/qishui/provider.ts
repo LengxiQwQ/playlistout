@@ -28,7 +28,7 @@ export const qishuiProvider: DualQishuiProvider = {
   },
 
   isShortLink(input: string): boolean {
-    return /(?:qishui\.douyin\.com|(?:[a-zA-Z0-9-]+\.)*qishui\.com)\/s\//i.test(input);
+    return /(?:qishui\.douyin\.com|(?:[a-zA-Z0-9-]+\.)*qishui\.com)\/s\//i.test(input) || /v\.douyin\.com/i.test(input);
   },
 
   extractId(input: string): string | null {

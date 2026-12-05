@@ -1,6 +1,6 @@
 import type { MusicProvider, Provider } from '../types';
 import type { Playlist } from '../../models/playlist';
-import { extractKuwoPlaylistId, matchesKuwoInput } from './input';
+import { extractKuwoPlaylistId, extractKuwoPlaylistIdAsync, isKuwoShortLink, matchesKuwoInput } from './input';
 import { fetchKuwoPlaylist } from './client';
 
 export type DualKuwoProvider = MusicProvider & Provider;
@@ -17,8 +17,12 @@ export const kuwoProvider: DualKuwoProvider = {
       playlist: true,
       userProfile: false,
       numericId: true,
-      shortLink: false,
+      shortLink: true,
     },
+  },
+
+  isShortLink(input: string): boolean {
+    return isKuwoShortLink(input);
   },
 
   matches(input: string): boolean {
@@ -38,7 +42,7 @@ export const kuwoProvider: DualKuwoProvider = {
   },
 
   async parse(inputOrId: string): Promise<Playlist> {
-    const playlistId = extractKuwoPlaylistId(inputOrId);
+    const playlistId = await extractKuwoPlaylistIdAsync(inputOrId);
     return fetchKuwoPlaylist(playlistId);
   },
 

@@ -57,6 +57,20 @@ function nowIso(): string {
   return new Date().toISOString();
 }
 
+function inferPlatformFromFeedbackUrl(url: string): string | null {
+  const lower = url.toLowerCase();
+  if (/(?:y\.qq\.com|music\.qq\.com)/i.test(lower)) return 'qqmusic';
+  if (/(?:music\.163\.com|163cn\.tv)/i.test(lower)) return 'netease';
+  if (/kugou\.com/i.test(lower)) return 'kugou';
+  if (/kuwo\.cn/i.test(lower)) return 'kuwo';
+  if (/(?:qishui\.|music\.douyin\.com|v\.douyin\.com)/i.test(lower)) return 'qishui';
+  if (/migu\.cn/i.test(lower)) return 'migu';
+  if (/open\.spotify\.com/i.test(lower)) return 'spotify';
+  if (/music\.apple\.com/i.test(lower)) return 'applemusic';
+  if (/(?:music\.youtube\.com|youtube\.com|youtu\.be)/i.test(lower)) return 'ytmusic';
+  return null;
+}
+
 /**
  * Inserts or updates a feedback entry.
  * If the same (url, error_code) pair already exists, increments report_count
@@ -74,10 +88,11 @@ export async function submitFeedback(
   }
 
   const cleanUrl = url.trim().slice(0, MAX_FEEDBACK_URL_LENGTH);
-  const cleanPlatform =
+  const explicitPlatform =
     platform && (SUPPORTED_PLATFORMS as readonly string[]).includes(platform.toLowerCase())
       ? platform.toLowerCase()
       : null;
+  const cleanPlatform = explicitPlatform ?? inferPlatformFromFeedbackUrl(cleanUrl);
   const timestamp = nowIso();
 
   let country = 'UNKNOWN';

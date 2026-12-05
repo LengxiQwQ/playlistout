@@ -2,6 +2,9 @@
  * Kugou Input Recognition and Target Extraction
  */
 
+import { ProviderError } from '../../models/playlist';
+import { resolveShortLink } from '../shortlink';
+
 export interface KugouTarget {
   type: 'songlist' | 'special' | 'cloudlist' | 'collection';
   id: string;
@@ -33,56 +36,13 @@ export function matchesKugouInput(input: string): boolean {
  * Resolves short links (e.g. t1.kugou.com/...) safely with manual redirect loop, timeout, protocol, and host validation.
  */
 async function resolveKugouShortLink(url: string): Promise<string> {
-  try {
-    let currentUrl = url;
-    const urlToParse = /^https?:\/\//i.test(currentUrl) ? currentUrl : `https://${currentUrl}`;
-    currentUrl = urlToParse;
-    const maxHops = 3;
-    for (let hop = 0; hop < maxHops; hop++) {
-      const parsed = new URL(currentUrl);
-      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-        return url;
-      }
-
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 10000);
-
-      try {
-        const resp = await fetch(currentUrl, {
-          method: 'GET',
-          redirect: 'manual',
-          headers: {
-            'User-Agent':
-              'Mozilla/5.0 (iPhone; CPU iPhone OS 16_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.5 Mobile/15E148 Safari/604.1',
-          },
-          signal: controller.signal,
-        });
-
-        if (resp.status >= 300 && resp.status < 400) {
-          const location = resp.headers.get('location');
-          if (!location) break;
-
-          const nextUrl = new URL(location, currentUrl);
-          if (nextUrl.protocol !== 'http:' && nextUrl.protocol !== 'https:') {
-            return currentUrl;
-          }
-          const nextHost = nextUrl.hostname.toLowerCase();
-          const isAllowed = nextHost === 'kugou.com' || nextHost.endsWith('.kugou.com');
-          if (!isAllowed) {
-            return currentUrl;
-          }
-          currentUrl = nextUrl.toString();
-        } else {
-          break;
-        }
-      } finally {
-        clearTimeout(timeoutId);
-      }
-    }
-    return currentUrl;
-  } catch {
-    return url;
-  }
+  return resolveShortLink(url, {
+    providerName: 'Kugou',
+    maxHops: 3,
+    userAgent:
+      'Mozilla/5.0 (iPhone; CPU iPhone OS 16_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.5 Mobile/15E148 Safari/604.1',
+    isAllowedHost: (nextHost) => nextHost === 'kugou.com' || nextHost.endsWith('.kugou.com'),
+  });
 }
 
 /**
@@ -93,9 +53,18 @@ export async function extractKugouTarget(input: string): Promise<KugouTarget | n
   let text = input.trim();
 
   // If input contains a short link, resolve it first
-  const shortMatch = text.match(/https?:\/\/t\d?\.kugou\.com\/[a-zA-Z0-9_]+/i);
+  const shortMatch = text.match(/(?:https?:\/\/)?t\d?\.kugou\.com\/[a-zA-Z0-9_-]+/i);
   if (shortMatch) {
     text = await resolveKugouShortLink(shortMatch[0]);
+  }
+
+  // Reject explicit single-song share links with a clear message
+  if (/\/share\/song\.html/i.test(text) || /[?&]action=single\b/i.test(text)) {
+    throw new ProviderError(
+      'INVALID_INPUT',
+      '当前链接为酷狗单曲分享，暂不支持单曲解析，请粘贴歌单分享链接。',
+      400,
+    );
   }
 
   // 1. Official curated/special playlist (e.g. https://www.kugou.com/yy/special/single/546903.html)

@@ -17,6 +17,8 @@ import { ProviderError } from '../../models/playlist';
 describe('Qishui Provider Input & Matching', () => {
   it('identifies valid Qishui inputs', () => {
     expect(matchesQishuiInput('https://qishui.douyin.com/s/iXHhmCAW/')).toBe(true);
+    expect(matchesQishuiInput('https://v.douyin.com/iXHhmCAW/')).toBe(true);
+    expect(qishuiProvider.isShortLink?.('https://v.douyin.com/iXHhmCAW/')).toBe(true);
     expect(matchesQishuiInput('https://qishui.com/s/iXHhmCAW/')).toBe(true);
     expect(matchesQishuiInput('https://www.qishui.com/s/iXHhmCAW/')).toBe(true);
     expect(

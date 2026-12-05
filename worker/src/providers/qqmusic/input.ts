@@ -1,4 +1,5 @@
 import { ProviderError } from '../../models/playlist';
+import { resolveShortLink } from '../shortlink';
 
 const MAX_INPUT_LENGTH = 2048;
 
@@ -140,6 +141,22 @@ export function extractQQPlaylistId(rawInput: string): string {
     );
   }
 
+  if (/\/listen_together\//i.test(pathname) || parsedUrl.searchParams.has('songid')) {
+    throw new ProviderError(
+      'INVALID_INPUT',
+      '当前链接为 QQ 音乐单曲/一起听分享，暂不支持单曲解析，请粘贴歌单分享链接。',
+      400,
+    );
+  }
+
+  if (/\/(?:details\/)?album(?:\.html|\/|$)/i.test(pathname) || parsedUrl.searchParams.has('albumId')) {
+    throw new ProviderError(
+      'INVALID_INPUT',
+      '当前链接为 QQ 音乐专辑链接，暂不支持专辑解析，请粘贴歌单分享链接。',
+      400,
+    );
+  }
+
   throw new ProviderError(
     'INVALID_INPUT',
     'Could not extract a valid QQ Music playlist ID from the provided URL. Expected format: https://y.qq.com/n/ryqq/playlist/<id> or https://y.qq.com/n/ryqq_v2/playlist/<id>',
@@ -174,92 +191,41 @@ export function isQQShortLink(input: string): boolean {
  */
 export async function resolveQQShortLinkIfNeeded(urlOrText: string): Promise<string> {
   const candidateUrl = extractUrlFromText(urlOrText);
+  let parsed: URL;
   try {
-    let currentUrl = candidateUrl;
-    const urlToParse = /^https?:\/\//i.test(currentUrl) ? currentUrl : `https://${currentUrl}`;
-    const parsed = new URL(urlToParse);
-    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-      return candidateUrl;
-    }
-    const host = parsed.hostname.toLowerCase();
-    const isAllowedHost =
-      host === 'y.qq.com' ||
-      host.endsWith('.y.qq.com') ||
-      host === 'music.qq.com' ||
-      host.endsWith('.music.qq.com');
-
-    if (!isAllowedHost) {
-      return candidateUrl;
-    }
-    if (!/(?:fcgi-bin\/u|\b__=)/i.test(parsed.pathname + parsed.search)) {
-      return candidateUrl;
-    }
-
-    currentUrl = urlToParse;
-    const maxHops = 3;
-    for (let hop = 0; hop < maxHops; hop++) {
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 10000);
-
-      try {
-        const resp = await fetch(currentUrl, {
-          method: 'GET',
-          headers: {
-            'User-Agent':
-              'Mozilla/5.0 (iPhone; CPU iPhone OS 16_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.5 Mobile/15E148 Safari/604.1',
-          },
-          redirect: 'manual',
-          signal: controller.signal,
-        });
-
-        if (resp.status >= 300 && resp.status < 400) {
-          const location = resp.headers.get('location');
-          if (!location) break;
-
-          const resolvedLocation = new URL(location, currentUrl).toString();
-          const targetParsed = new URL(resolvedLocation);
-
-          if (targetParsed.protocol !== 'http:' && targetParsed.protocol !== 'https:') {
-            throw new ProviderError(
-              'FORBIDDEN',
-              `Short link redirect to non-HTTP protocol ${targetParsed.protocol} is strictly prohibited.`,
-              403,
-            );
-          }
-
-          const targetHost = targetParsed.hostname.toLowerCase();
-          const isTargetAllowed =
-            targetHost === 'y.qq.com' ||
-            targetHost.endsWith('.y.qq.com') ||
-            targetHost === 'music.qq.com' ||
-            targetHost.endsWith('.music.qq.com') ||
-            targetHost === 'qq.com' ||
-            targetHost.endsWith('.qq.com');
-
-          if (!isTargetAllowed) {
-            throw new ProviderError(
-              'FORBIDDEN',
-              `Short link redirect to unauthorized host ${targetHost} is strictly prohibited.`,
-              403,
-            );
-          }
-
-          currentUrl = resolvedLocation;
-          if (!/(?:fcgi-bin\/u|\b__=)/i.test(targetParsed.pathname + targetParsed.search)) {
-            return currentUrl;
-          }
-        } else {
-          break;
-        }
-      } finally {
-        clearTimeout(timeoutId);
-      }
-    }
-    return currentUrl;
-  } catch (err) {
-    if (err instanceof ProviderError) throw err;
+    const urlToParse = /^https?:\/\//i.test(candidateUrl) ? candidateUrl : `https://${candidateUrl}`;
+    parsed = new URL(urlToParse);
+  } catch {
     return candidateUrl;
   }
+
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    return candidateUrl;
+  }
+  const host = parsed.hostname.toLowerCase();
+  const isAllowedSource =
+    host === 'y.qq.com' || host.endsWith('.y.qq.com') || host === 'music.qq.com' || host.endsWith('.music.qq.com');
+  if (!isAllowedSource || !/(?:fcgi-bin\/u|\b__=)/i.test(parsed.pathname + parsed.search)) {
+    return candidateUrl;
+  }
+
+  return resolveShortLink(candidateUrl, {
+    providerName: 'QQ Music',
+    maxHops: 3,
+    userAgent:
+      'Mozilla/5.0 (iPhone; CPU iPhone OS 16_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.5 Mobile/15E148 Safari/604.1',
+    isAllowedHost: (targetHost) =>
+      targetHost === 'y.qq.com' ||
+      targetHost.endsWith('.y.qq.com') ||
+      targetHost === 'music.qq.com' ||
+      targetHost.endsWith('.music.qq.com') ||
+      targetHost === 'qq.com' ||
+      targetHost.endsWith('.qq.com'),
+    shouldStopAtTarget: (targetParsed) =>
+      !/(?:fcgi-bin\/u|\b__=)/i.test(targetParsed.pathname + targetParsed.search),
+    unauthorizedHostMessage: (targetHost) =>
+      `Short link redirect to unauthorized host ${targetHost} is strictly prohibited.`,
+  });
 }
 
 /**
