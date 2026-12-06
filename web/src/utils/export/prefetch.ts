@@ -48,3 +48,54 @@ export function scheduleIdlePrefetch(task: () => void, fallbackDelayMs = 2000): 
   const timerId = window.setTimeout(task, fallbackDelayMs);
   return () => window.clearTimeout(timerId);
 }
+
+/**
+ * Staggers multiple low-priority prefetch tasks across sequential idle slices,
+ * deferring while the user is actively scrolling so chunk parse/compile never
+ * piles onto scroll frames.
+ */
+export function scheduleStaggeredIdlePrefetch(
+  tasks: ReadonlyArray<() => unknown>,
+  fallbackDelayMs = 2000,
+): () => void {
+  if (typeof window === 'undefined' || tasks.length === 0) {
+    return () => {};
+  }
+
+  let cancelled = false;
+  let index = 0;
+  let cancelCurrent: (() => void) | null = null;
+
+  const scheduleNext = (delayMs: number) => {
+    if (cancelled || index >= tasks.length) return;
+    cancelCurrent = scheduleIdlePrefetch(() => {
+      if (cancelled) return;
+      if (
+        typeof document !== 'undefined' &&
+        document.documentElement?.hasAttribute('data-scrolling')
+      ) {
+        const retryId = window.setTimeout(() => scheduleNext(250), 250);
+        cancelCurrent = () => window.clearTimeout(retryId);
+        return;
+      }
+      const task = tasks[index++];
+      try {
+        task?.();
+      } catch {
+        // Best-effort prefetch
+      }
+      if (!cancelled && index < tasks.length) {
+        const gapId = window.setTimeout(() => scheduleNext(1200), 120);
+        cancelCurrent = () => window.clearTimeout(gapId);
+      }
+    }, delayMs);
+  };
+
+  scheduleNext(fallbackDelayMs);
+
+  return () => {
+    cancelled = true;
+    cancelCurrent?.();
+    cancelCurrent = null;
+  };
+}

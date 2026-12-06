@@ -171,22 +171,27 @@ export const Footer: React.FC<FooterProps> = React.memo(({ onOpenPrivacy }) => {
               gap: '0.65rem',
             }}
           >
-            <img
-              src="/logo-128.png"
-              srcSet="/logo-128.png 1x, /logo-256.png 2x"
-              alt="Playlist Out Logo"
-              width={38}
-              height={38}
-              style={{
-                width: '2.35rem',
-                height: '2.35rem',
-                objectFit: 'contain',
-                borderRadius: '8px',
-                userSelect: 'none',
-                flexShrink: 0,
-                display: 'block',
-              }}
-            />
+            <picture>
+              <source srcSet="/logo-104.webp 1x, /logo-256.webp 2x" type="image/webp" />
+              <img
+                src="/logo-128.png"
+                srcSet="/logo-128.png 1x, /logo-256.png 2x"
+                alt="Playlist Out Logo"
+                width={38}
+                height={38}
+                loading="lazy"
+                decoding="async"
+                style={{
+                  width: '2.35rem',
+                  height: '2.35rem',
+                  objectFit: 'contain',
+                  borderRadius: '8px',
+                  userSelect: 'none',
+                  flexShrink: 0,
+                  display: 'block',
+                }}
+              />
+            </picture>
             <span
               className="font-marker footer-brand-title"
               style={{
@@ -203,8 +208,10 @@ export const Footer: React.FC<FooterProps> = React.memo(({ onOpenPrivacy }) => {
                   alt=""
                   aria-hidden="true"
                   className="footer-brand-wordmark"
-                  width={440}
-                  height={160}
+                  width={360}
+                  height={131}
+                  loading="lazy"
+                  decoding="async"
                 />
               </picture>
               <span className="sr-only">Playlist Out</span>

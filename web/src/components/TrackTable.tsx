@@ -5,6 +5,7 @@ import { formatDuration, formatTotalDuration } from '../utils/format';
 import { useTranslation } from '../i18n';
 import { TrackArtwork } from './playlist/TrackArtwork';
 import { useVirtualRows } from '../hooks/useVirtualRows';
+import { useViewportLayout } from '../hooks/useViewportLayout';
 import { buildArtworkCandidates } from '../utils/artwork';
 import { getPlatformConfig, getPlatformName } from '../utils/platform';
 import { copyToClipboard, formatTracksForClipboard } from '../utils/clipboard';
@@ -102,6 +103,147 @@ interface TrackRowProps {
   onCopyTrack?: (track: Track, key: string) => void;
 }
 
+const INDEX_CELL_STYLE: React.CSSProperties = {
+  textAlign: 'center',
+  color: 'var(--text-faint)',
+  padding: '0.55rem 0.5rem',
+  fontFamily: 'var(--font-mono, monospace)',
+  fontSize: '0.84rem',
+  width: 'var(--index-width)',
+  whiteSpace: 'nowrap',
+};
+
+const COVER_CELL_STYLE: React.CSSProperties = { padding: '0.5rem 0.5rem' };
+const TITLE_CELL_NORMAL_STYLE: React.CSSProperties = { padding: '0.55rem 0.75rem', color: 'var(--text)' };
+const TITLE_CELL_GREY_STYLE: React.CSSProperties = { padding: '0.55rem 0.75rem', color: 'var(--text-faint)' };
+const TITLE_TEXT_NORMAL_STYLE: React.CSSProperties = {
+  fontWeight: 600,
+  fontSize: '0.94rem',
+  fontFamily: 'var(--font-sans, sans-serif)',
+  color: 'inherit',
+};
+const TITLE_TEXT_GREY_STYLE: React.CSSProperties = {
+  fontWeight: 600,
+  fontSize: '0.94rem',
+  fontFamily: 'var(--font-sans, sans-serif)',
+  color: 'var(--text-faint)',
+};
+const ORIGINAL_SOUND_BADGE_STYLE: React.CSSProperties = {
+  fontSize: '0.7rem',
+  fontWeight: 600,
+  padding: '0.1rem 0.35rem',
+  borderRadius: '4px',
+  backgroundColor: 'var(--tint-sky-bg-soft)',
+  color: 'var(--accent-sky)',
+  border: '1px solid var(--accent-sky)',
+  display: 'inline-block',
+  lineHeight: '1.2',
+  whiteSpace: 'nowrap',
+  flexShrink: 0,
+};
+const VIDEO_BADGE_STYLE: React.CSSProperties = {
+  fontSize: '0.7rem',
+  fontWeight: 600,
+  padding: '0.1rem 0.35rem',
+  borderRadius: '4px',
+  backgroundColor: 'var(--status-pay-bg)',
+  color: 'var(--status-pay-text)',
+  border: '1px solid var(--status-pay-border)',
+  display: 'inline-block',
+  lineHeight: '1.2',
+  whiteSpace: 'nowrap',
+  flexShrink: 0,
+};
+const ARTIST_CELL_NORMAL_STYLE: React.CSSProperties = {
+  color: 'var(--text)',
+  padding: '0.55rem 0.75rem',
+  fontSize: '0.915rem',
+  fontFamily: 'var(--font-sans, sans-serif)',
+};
+const ARTIST_CELL_GREY_STYLE: React.CSSProperties = {
+  color: 'var(--text-faint)',
+  padding: '0.55rem 0.75rem',
+  fontSize: '0.915rem',
+  fontFamily: 'var(--font-sans, sans-serif)',
+};
+const ALBUM_CELL_NORMAL_STYLE: React.CSSProperties = {
+  color: 'var(--text-muted)',
+  padding: '0.55rem 0.75rem',
+  fontSize: '0.89rem',
+  fontFamily: 'var(--font-sans, sans-serif)',
+};
+const ALBUM_CELL_GREY_STYLE: React.CSSProperties = {
+  color: 'var(--text-faint)',
+  padding: '0.55rem 0.75rem',
+  fontSize: '0.89rem',
+  fontFamily: 'var(--font-sans, sans-serif)',
+};
+const VIP_CELL_STYLE: React.CSSProperties = { textAlign: 'center', padding: '0.55rem 0.5rem' };
+const VIP_BADGE_STYLE: React.CSSProperties = {
+  fontSize: '0.725rem',
+  fontWeight: 700,
+  padding: '0.15rem 0.55rem',
+  borderRadius: '999px',
+  backgroundColor: 'var(--status-pay-bg)',
+  color: 'var(--status-pay-text)',
+  border: '1px solid var(--status-pay-border)',
+  display: 'inline-block',
+  whiteSpace: 'nowrap',
+};
+const STATUS_CELL_STYLE: React.CSSProperties = { textAlign: 'center', padding: '0.55rem 0.5rem' };
+const STATUS_BADGE_BASE: React.CSSProperties = {
+  fontSize: '0.725rem',
+  fontWeight: 600,
+  padding: '0.15rem 0.55rem',
+  borderRadius: '999px',
+  display: 'inline-block',
+  whiteSpace: 'nowrap',
+};
+const STATUS_BADGE_STYLES = {
+  playable: {
+    ...STATUS_BADGE_BASE,
+    backgroundColor: 'var(--status-normal-bg)',
+    color: 'var(--status-normal-text)',
+    border: '1px solid var(--status-normal-border)',
+  },
+  unknown: {
+    ...STATUS_BADGE_BASE,
+    backgroundColor: 'var(--status-unknown-bg)',
+    color: 'var(--status-unknown-text)',
+    border: '1px solid var(--status-unknown-border)',
+  },
+  unplayable: {
+    ...STATUS_BADGE_BASE,
+    backgroundColor: 'var(--status-error-bg)',
+    color: 'var(--status-error-text)',
+    border: '1px solid var(--status-error-border)',
+  },
+  paid: {
+    ...STATUS_BADGE_BASE,
+    backgroundColor: 'var(--status-vip-bg)',
+    color: 'var(--status-vip-text)',
+    border: '1px solid var(--status-vip-border)',
+  },
+} as const;
+const DURATION_CELL_STYLE: React.CSSProperties = {
+  textAlign: 'right',
+  color: 'var(--text-faint)',
+  fontVariantNumeric: 'tabular-nums',
+  fontFamily: 'var(--font-mono, monospace)',
+  fontSize: '0.84rem',
+  padding: '0.55rem 0.75rem',
+};
+const ROW_NORMAL_STYLE: React.CSSProperties = {
+  borderBottom: '1px solid var(--line)',
+  opacity: 1,
+  backgroundColor: 'transparent',
+};
+const ROW_GREY_STYLE: React.CSSProperties = {
+  borderBottom: '1px solid var(--line)',
+  opacity: 0.65,
+  backgroundColor: 'var(--bg-sunken)',
+};
+
 const TrackRow: React.FC<TrackRowProps> = memo(
   ({
     track,
@@ -125,48 +267,33 @@ const TrackRow: React.FC<TrackRowProps> = memo(
     const rowKey = `${track.id || track.title}-${track.index}`;
 
     let statusLabel = track.status === 'unknown' ? t.search.statusUnknown : t.table.statusPlayable;
-    let statusBg = track.status === 'unknown' ? 'var(--status-unknown-bg)' : 'var(--status-normal-bg)';
-    let statusColor = track.status === 'unknown' ? 'var(--status-unknown-text)' : 'var(--status-normal-text)';
-    let statusBorder = track.status === 'unknown' ? 'var(--status-unknown-border)' : 'var(--status-normal-border)';
+    let statusStyle: React.CSSProperties =
+      track.status === 'unknown' ? STATUS_BADGE_STYLES.unknown : STATUS_BADGE_STYLES.playable;
 
     if (isUnplayable) {
       statusLabel = t.table.statusUnplayable;
-      statusBg = 'var(--status-error-bg)';
-      statusColor = 'var(--status-error-text)';
-      statusBorder = 'var(--status-error-border)';
+      statusStyle = STATUS_BADGE_STYLES.unplayable;
     } else if (track.status === 'paid') {
       statusLabel = t.table.statusPaid;
-      statusBg = 'var(--status-vip-bg)';
-      statusColor = 'var(--status-vip-text)';
-      statusBorder = 'var(--status-vip-border)';
+      statusStyle = STATUS_BADGE_STYLES.paid;
     }
+
+    const shouldRevealRow = rowIndex < 12 && !isFullscreen && !isVirtualized;
+    const baseRowStyle = isGreyedOut ? ROW_GREY_STYLE : ROW_NORMAL_STYLE;
+    const rowStyle = shouldRevealRow
+      ? ({ ...baseRowStyle, '--i': rowIndex } as React.CSSProperties)
+      : baseRowStyle;
 
     return (
       <tr
         ref={rowRef}
-        className={`song-row track-row ${rowIndex < 12 && !isFullscreen && !isVirtualized ? 'song-row-reveal' : ''} ${rowIndex % 2 === 1 ? 'is-even-row' : ''} ${isGreyedOut ? 'track-greyed-out' : ''}`}
-        style={{
-          borderBottom: '1px solid var(--line)',
-          opacity: isGreyedOut ? 0.65 : 1,
-          backgroundColor: isGreyedOut ? 'var(--bg-sunken)' : 'transparent',
-          ...(rowIndex < 12 && !isFullscreen && !isVirtualized ? { '--i': rowIndex } : {}),
-        }}
+        className={`song-row track-row ${shouldRevealRow ? 'song-row-reveal' : ''} ${rowIndex % 2 === 1 ? 'is-even-row' : ''} ${isGreyedOut ? 'track-greyed-out' : ''}`}
+        style={rowStyle}
       >
-        <td
-          className="col-index"
-          style={{
-            textAlign: 'center',
-            color: 'var(--text-faint)',
-            padding: '0.55rem 0.5rem',
-            fontFamily: 'var(--font-mono, monospace)',
-            fontSize: '0.84rem',
-            width: 'var(--index-width)',
-            whiteSpace: 'nowrap',
-          }}
-        >
+        <td className="col-index" style={INDEX_CELL_STYLE}>
           {formattedIndex}
         </td>
-        <td className="col-cover" style={{ padding: '0.5rem 0.5rem' }}>
+        <td className="col-cover" style={COVER_CELL_STYLE}>
           <TrackArtwork
             coverUrl={track.coverUrl}
             title={track.title}
@@ -175,60 +302,22 @@ const TrackRow: React.FC<TrackRowProps> = memo(
             deferLoad={false}
           />
         </td>
-        <td
-          className="col-title"
-          style={{ padding: '0.55rem 0.75rem', color: isGreyedOut ? 'var(--text-faint)' : 'var(--text)' }}
-        >
+        <td className="col-title" style={isGreyedOut ? TITLE_CELL_GREY_STYLE : TITLE_CELL_NORMAL_STYLE}>
           <div className="track-title-cell">
             <div className="track-title-main">
               <span
                 className="track-title-text"
                 title={track.title}
-                style={{
-                  fontWeight: 600,
-                  fontSize: '0.94rem',
-                  fontFamily: 'var(--font-sans, sans-serif)',
-                  color: isGreyedOut ? 'var(--text-faint)' : 'inherit',
-                }}
+                style={isGreyedOut ? TITLE_TEXT_GREY_STYLE : TITLE_TEXT_NORMAL_STYLE}
               >
                 {track.title}
               </span>
               {track.isOriginalSound ? (
-                <span
-                  className="track-badge-original-sound"
-                  style={{
-                    fontSize: '0.7rem',
-                    fontWeight: 600,
-                    padding: '0.1rem 0.35rem',
-                    borderRadius: '4px',
-                    backgroundColor: 'var(--tint-sky-bg-soft)',
-                    color: 'var(--accent-sky)',
-                    border: '1px solid var(--accent-sky)',
-                    display: 'inline-block',
-                    lineHeight: '1.2',
-                    whiteSpace: 'nowrap',
-                    flexShrink: 0,
-                  }}
-                >
+                <span className="track-badge-original-sound" style={ORIGINAL_SOUND_BADGE_STYLE}>
                   {t.table.typeOriginalSound}
                 </span>
               ) : track.statusText === '视频' ? (
-                <span
-                  className="track-badge-video"
-                  style={{
-                    fontSize: '0.7rem',
-                    fontWeight: 600,
-                    padding: '0.1rem 0.35rem',
-                    borderRadius: '4px',
-                    backgroundColor: 'var(--status-pay-bg)',
-                    color: 'var(--status-pay-text)',
-                    border: '1px solid var(--status-pay-border)',
-                    display: 'inline-block',
-                    lineHeight: '1.2',
-                    whiteSpace: 'nowrap',
-                    flexShrink: 0,
-                  }}
-                >
+                <span className="track-badge-video" style={VIDEO_BADGE_STYLE}>
                   {t.table.typeVideo}
                 </span>
               ) : null}
@@ -263,87 +352,25 @@ const TrackRow: React.FC<TrackRowProps> = memo(
         </td>
         <td
           className="col-artist"
-          style={{
-            color: isGreyedOut ? 'var(--text-faint)' : 'var(--text)',
-            padding: '0.55rem 0.75rem',
-            fontSize: '0.915rem',
-            fontFamily: 'var(--font-sans, sans-serif)',
-          }}
+          style={isGreyedOut ? ARTIST_CELL_GREY_STYLE : ARTIST_CELL_NORMAL_STYLE}
           title={artistsText}
         >
           {artistsText}
         </td>
         <td
           className="col-album hide-mobile"
-          style={{
-            color: isGreyedOut ? 'var(--text-faint)' : 'var(--text-muted)',
-            padding: '0.55rem 0.75rem',
-            fontSize: '0.89rem',
-            fontFamily: 'var(--font-sans, sans-serif)',
-          }}
+          style={isGreyedOut ? ALBUM_CELL_GREY_STYLE : ALBUM_CELL_NORMAL_STYLE}
           title={albumText}
         >
           {albumText}
         </td>
-        <td
-          className="col-vip"
-          style={{
-            textAlign: 'center',
-            padding: '0.55rem 0.5rem',
-          }}
-        >
-          {isVipTrack ? (
-            <span
-              style={{
-                fontSize: '0.725rem',
-                fontWeight: 700,
-                padding: '0.15rem 0.55rem',
-                borderRadius: '999px',
-                backgroundColor: 'var(--status-pay-bg)',
-                color: 'var(--status-pay-text)',
-                border: '1px solid var(--status-pay-border)',
-                display: 'inline-block',
-                whiteSpace: 'nowrap',
-              }}
-            >
-              VIP
-            </span>
-          ) : null}
+        <td className="col-vip" style={VIP_CELL_STYLE}>
+          {isVipTrack ? <span style={VIP_BADGE_STYLE}>VIP</span> : null}
         </td>
-        <td
-          className="col-status"
-          style={{
-            textAlign: 'center',
-            padding: '0.55rem 0.5rem',
-          }}
-        >
-          <span
-            style={{
-              fontSize: '0.725rem',
-              fontWeight: 600,
-              padding: '0.15rem 0.55rem',
-              borderRadius: '999px',
-              backgroundColor: statusBg,
-              color: statusColor,
-              border: `1px solid ${statusBorder}`,
-              display: 'inline-block',
-              whiteSpace: 'nowrap',
-            }}
-          >
-            {statusLabel}
-          </span>
+        <td className="col-status" style={STATUS_CELL_STYLE}>
+          <span style={statusStyle}>{statusLabel}</span>
         </td>
-        <td
-          className="col-duration hide-mobile"
-          style={{
-            textAlign: 'right',
-            color: 'var(--text-faint)',
-            fontVariantNumeric: 'tabular-nums',
-            fontFamily: 'var(--font-mono, monospace)',
-            fontSize: '0.84rem',
-            padding: '0.55rem 0.75rem',
-          }}
-        >
+        <td className="col-duration hide-mobile" style={DURATION_CELL_STYLE}>
           {durationText}
         </td>
       </tr>
@@ -379,6 +406,7 @@ const TrackTableGrid: React.FC<TrackTableGridProps> = ({
   onScrollMetrics,
 }) => {
   const { t } = useTranslation();
+  const isDesktopLayout = useViewportLayout() === 'a';
   const {
     isVirtualized,
     startIndex,
@@ -393,9 +421,9 @@ const TrackTableGrid: React.FC<TrackTableGridProps> = ({
     count: tracks.length,
     scrollRoot,
     estimateHeight: 54,
-    overscan: isFullscreen ? 20 : 60,
-    minVirtualCount: isFullscreen ? 400 : 100000,
-    fixedRowHeight: false,
+    overscan: 16,
+    minVirtualCount: 100,
+    fixedRowHeight: isDesktopLayout,
   });
 
   const showBackToTop = scrollTop > 180;
@@ -558,7 +586,7 @@ const TrackTableGrid: React.FC<TrackTableGridProps> = ({
               isVirtualized={isVirtualized}
               isFullscreen={isFullscreen}
               isCopied={copiedRowKey === rowKey}
-              rowRef={isVirtualized ? measureRow(i) : undefined}
+              rowRef={isVirtualized && !isDesktopLayout ? measureRow(i) : undefined}
               onCopyTrack={onCopyTrack}
             />
           );

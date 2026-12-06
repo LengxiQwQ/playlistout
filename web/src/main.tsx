@@ -5,6 +5,7 @@ import './index.css';
 
 import { scheduleClarityInit } from './analytics/clarity';
 import { initRevealEnv } from './motion/revealEnv';
+import { initScrollMotionGuard } from './motion/scrollGuard';
 
 // Canonical origin enforcement: redirect legacy/secondary origins to canonical domain
 // Preserves user path and safe query params, strictly excludes any credential tokens
@@ -26,6 +27,7 @@ if (typeof window !== 'undefined' && window.location) {
 }
 
 initRevealEnv();
+initScrollMotionGuard();
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>

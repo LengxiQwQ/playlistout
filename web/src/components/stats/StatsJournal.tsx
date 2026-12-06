@@ -1,10 +1,4 @@
 import React, { useEffect, useState, useMemo, useCallback, useRef } from 'react';
-import {
-  fetchStats,
-  applyStatsIncrement,
-  type StatsResponse,
-  type StatsIncrementDetail,
-} from '../../api/client';
 import { useTranslation } from '../../i18n';
 import { Paper } from '../ui/Paper';
 import { Sticker } from '../ui/Sticker';
@@ -14,8 +8,9 @@ import { calculateRunningDays } from '../../utils/uptime';
 import { AnimatedCounter } from './AnimatedCounter';
 import { RunningDaysStamp, type RunningDaysStampProps } from './RunningDaysStamp';
 import { Reveal } from '../motion/Reveal';
-import { useReveal } from '../../hooks/useReveal';
+import { useRevealDom } from '../../hooks/useReveal';
 import { useOffscreenPause } from '../../hooks/useOffscreenPause';
+import { useLiveStats } from '../../hooks/useLiveStats';
 import { isRevealEnabled } from '../../motion/revealEnv';
 
 export { RunningDaysStamp, type RunningDaysStampProps };
@@ -29,27 +24,40 @@ const RevealStampCard: React.FC<{
   rot: number;
   children: (counterStarted: boolean) => React.ReactNode;
 }> = ({ delay, rot, children }) => {
-  const { ref, revealed } = useReveal<HTMLDivElement>();
   const [counterStarted, setCounterStarted] = useState(() => !isRevealEnabled());
+  const timerRef = useRef<number | null>(null);
 
-  useEffect(() => {
-    if (!revealed) return;
+  const handleReveal = useCallback(() => {
     if (!isRevealEnabled()) {
       setCounterStarted(true);
       return;
     }
-    const timer = window.setTimeout(() => {
+    if (timerRef.current !== null) {
+      window.clearTimeout(timerRef.current);
+    }
+    timerRef.current = window.setTimeout(() => {
+      timerRef.current = null;
       setCounterStarted(true);
     }, delay + 400);
-    return () => window.clearTimeout(timer);
-  }, [revealed, delay]);
+  }, [delay]);
+
+  useEffect(() => {
+    return () => {
+      if (timerRef.current !== null) {
+        window.clearTimeout(timerRef.current);
+        timerRef.current = null;
+      }
+    };
+  }, []);
+
+  const { ref, revealedRef } = useRevealDom<HTMLDivElement>(handleReveal);
 
   return (
     <div
       ref={ref}
       className="reveal"
       data-reveal="stamp"
-      data-revealed={revealed ? 'true' : 'false'}
+      data-revealed={revealedRef.current ? 'true' : 'false'}
       style={{ '--reveal-delay': `${delay}ms`, '--rot': `${rot}deg`, display: 'flex' } as React.CSSProperties}
     >
       {children(counterStarted)}
@@ -59,59 +67,8 @@ const RevealStampCard: React.FC<{
 
 export const StatsJournal: React.FC<StatsJournalProps> = React.memo(({ today }) => {
   const { t, format: formatString, language } = useTranslation();
-  const [stats, setStats] = useState<StatsResponse | null>(null);
-  const [statsSettled, setStatsSettled] = useState(false);
+  const { stats, statsSettled, refreshStats } = useLiveStats({ enableBackgroundPoll: true });
   const [activeTrendIdx, setActiveTrendIdx] = useState<number | null>(null);
-  const mountedRef = useRef(true);
-
-  const refreshStats = useCallback((force = false) => {
-    fetchStats(force ? { force: true } : undefined)
-      .then((res) => {
-        if (!mountedRef.current || typeof window === 'undefined') return;
-        if (res.success) {
-          setStats(res.data);
-          window.dispatchEvent(
-            new CustomEvent('playlistout:stats-launched-at', {
-              detail: { launchedAt: res.data.launchedAt },
-            }),
-          );
-        }
-        setStatsSettled(true);
-      })
-      .catch(() => {
-        if (!mountedRef.current || typeof window === 'undefined') return;
-        // Non-blocking best-effort: silently handle network/API failures
-        setStatsSettled(true);
-      });
-  }, []);
-
-  useEffect(() => {
-    mountedRef.current = true;
-    // Initial fetch (shared via in-flight promise deduplication with TimelineLayout)
-    refreshStats(false);
-
-    // Bump displayed counters locally after recorded events; no refetch
-    const handleIncrement = (event: Event) => {
-      if (!mountedRef.current) return;
-      const detail = (event as CustomEvent<StatsIncrementDetail>).detail;
-      if (!detail) return;
-      setStats((prev) => applyStatsIncrement(prev, detail));
-    };
-    window.addEventListener('playlistout:stats-increment', handleIncrement);
-
-    // Slow background poll while the tab is visible (5 minutes); bypasses short client TTL
-    const interval = setInterval(() => {
-      if (document.visibilityState === 'visible') {
-        refreshStats(true);
-      }
-    }, 5 * 60 * 1000);
-
-    return () => {
-      mountedRef.current = false;
-      window.removeEventListener('playlistout:stats-increment', handleIncrement);
-      clearInterval(interval);
-    };
-  }, [refreshStats]);
 
   const todayDateFormatted = useMemo(() => {
     const d = today ? (typeof today === 'string' ? new Date(`${today}T00:00:00Z`) : today) : new Date();

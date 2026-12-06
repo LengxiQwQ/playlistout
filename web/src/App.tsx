@@ -15,7 +15,7 @@ import { StatsJournal, RunningDaysStamp } from './components/stats/StatsJournal'
 import { Footer } from './components/layout/Footer';
 import { ModalShellFallback } from './components/ui/ModalShellFallback';
 import { loadKugouAuthModal } from './components/auth/LazyKugouAuthModal';
-import { scheduleIdlePrefetch } from './utils/export/prefetch';
+import { scheduleStaggeredIdlePrefetch } from './utils/export/prefetch';
 import { PinboardLayout } from './components/layout/PinboardLayout';
 import { TimelineLayout } from './components/layout/TimelineLayout';
 import { useViewportLayout } from './hooks/useViewportLayout';
@@ -108,13 +108,13 @@ export const AppContent: React.FC = () => {
         window.location.replace('/dashboard/' + window.location.search);
       }
     }
-    return scheduleIdlePrefetch(() => {
-      void loadResultPaper();
-      void loadUserPlaylistsPaper();
-      void loadPrivacyModal();
-      void loadDisambiguationModal();
-      void loadKugouAuthModal();
-    });
+    return scheduleStaggeredIdlePrefetch([
+      loadResultPaper,
+      loadUserPlaylistsPaper,
+      loadPrivacyModal,
+      loadDisambiguationModal,
+      loadKugouAuthModal,
+    ]);
   }, []);
 
   const layoutMode = useViewportLayout();

@@ -297,8 +297,12 @@ describe('App Frontend Parse Flow (Phase 3)', () => {
 
     expect(await screen.findByText('1000 首大型歌单')).toBeInTheDocument();
     expect(screen.getByText('共 1000 首歌曲')).toBeInTheDocument();
+    expect(screen.getByText('歌曲列表 (1000)')).toBeInTheDocument();
     expect(screen.getByText('Song 1')).toBeInTheDocument();
-    expect(screen.getByText('Song 1000')).toBeInTheDocument();
+    const renderedRows = document.querySelectorAll('tbody tr.song-row');
+    expect(renderedRows.length).toBeGreaterThan(0);
+    expect(renderedRows.length).toBeLessThan(100);
+    expect(screen.queryByText('Song 1000')).not.toBeInTheDocument();
   });
 
   it('allows opening and closing the Privacy Policy modal via footer', async () => {

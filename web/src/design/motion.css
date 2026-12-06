@@ -215,6 +215,7 @@
 }
 
 /* Pause infinite ambient animations when offscreen or when the browser tab is hidden */
+[data-scrolling='true'] .layout-a-path-svg path,
 [data-offscreen='true'] .layout-a-path-svg path,
 [data-offscreen='true'].layout-a-path-svg path,
 [data-offscreen='true'] .sticky-note-card::before,
@@ -249,6 +250,41 @@
 [data-page-hidden='true'] .animate-scribble,
 [data-page-hidden='true'] .spinner {
   animation-play-state: paused !important;
+}
+
+/* Release offscreen/hidden GPU compositor backing layers to reduce VRAM and layer traversal during scroll */
+[data-offscreen='true'] .sticky-note-card::before,
+[data-offscreen='true'] .hv-spin,
+[data-offscreen='true'] .hv-vinyl,
+[data-offscreen='true'] .hv-v1-cassette,
+[data-offscreen='true'] .hv-sparkle,
+[data-offscreen='true'] .hv-mini-tag,
+[data-offscreen='true'] .hv-v1-live-dot,
+[data-offscreen='true'] .hero-doodle-right,
+[data-offscreen='true'] .hero-doodle-mobile,
+[data-offscreen='true'] .layout-a-aside-doodle,
+[data-offscreen='true'].layout-a-aside-doodle,
+[data-offscreen='true'] .mc-splash,
+[data-offscreen='true'] .note-sparkle,
+[data-offscreen='true'] .stationery-sticker,
+[data-offscreen='true'].stationery-sticker,
+[data-offscreen='true'] .result-doodle,
+[data-offscreen='true'].result-doodle,
+[data-page-hidden='true'] .sticky-note-card::before,
+[data-page-hidden='true'] .hv-spin,
+[data-page-hidden='true'] .hv-vinyl,
+[data-page-hidden='true'] .hv-v1-cassette,
+[data-page-hidden='true'] .hv-sparkle,
+[data-page-hidden='true'] .hv-mini-tag,
+[data-page-hidden='true'] .hv-v1-live-dot,
+[data-page-hidden='true'] .hero-doodle-right,
+[data-page-hidden='true'] .hero-doodle-mobile,
+[data-page-hidden='true'] .layout-a-aside-doodle,
+[data-page-hidden='true'] .mc-splash,
+[data-page-hidden='true'] .note-sparkle,
+[data-page-hidden='true'] .stationery-sticker,
+[data-page-hidden='true'] .result-doodle {
+  will-change: auto !important;
 }
 
 /* Respect user's reduced-motion preference */

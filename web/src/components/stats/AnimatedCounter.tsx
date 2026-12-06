@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef } from 'react';
 
 export interface AnimatedCounterProps {
   value: number;
@@ -12,21 +12,24 @@ export const AnimatedCounter: React.FC<AnimatedCounterProps> = React.memo(({ val
     Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
   const effectiveStart = isTestMode || prefersReducedMotion || start;
 
-  const [displayValue, setDisplayValue] = useState(() => (effectiveStart ? value : 0));
-  const latestDisplayRef = useRef(displayValue);
-  latestDisplayRef.current = displayValue;
+  const spanRef = useRef<HTMLSpanElement | null>(null);
+  const latestDisplayRef = useRef<number>(effectiveStart ? value : 0);
 
   useEffect(() => {
+    const el = spanRef.current;
     if (typeof window === 'undefined' || isTestMode || prefersReducedMotion) {
-      setDisplayValue(value);
+      latestDisplayRef.current = value;
+      if (el) el.textContent = value.toLocaleString();
       return;
     }
     if (!effectiveStart) {
-      setDisplayValue(0);
+      latestDisplayRef.current = 0;
+      if (el) el.textContent = '0';
       return;
     }
     const startVal = latestDisplayRef.current;
     if (startVal === value) {
+      if (el) el.textContent = value.toLocaleString();
       return;
     }
     let startTimestamp: number | null = null;
@@ -40,7 +43,9 @@ export const AnimatedCounter: React.FC<AnimatedCounterProps> = React.memo(({ val
       const nextVal = Math.round(startVal + (value - startVal) * ease);
       if (nextVal !== latestDisplayRef.current) {
         latestDisplayRef.current = nextVal;
-        setDisplayValue(nextVal);
+        if (spanRef.current) {
+          spanRef.current.textContent = nextVal.toLocaleString();
+        }
       }
       if (progress < 1) {
         frameId = window.requestAnimationFrame(step);
@@ -50,7 +55,15 @@ export const AnimatedCounter: React.FC<AnimatedCounterProps> = React.memo(({ val
     return () => window.cancelAnimationFrame(frameId);
   }, [value, effectiveStart, isTestMode, prefersReducedMotion]);
 
-  return <>{displayValue.toLocaleString()}</>;
+  const initialText = (
+    isTestMode || prefersReducedMotion
+      ? value
+      : effectiveStart
+        ? latestDisplayRef.current
+        : 0
+  ).toLocaleString();
+
+  return <span ref={spanRef}>{initialText}</span>;
 });
 AnimatedCounter.displayName = 'AnimatedCounter';
 

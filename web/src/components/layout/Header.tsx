@@ -94,6 +94,7 @@ export const Header: React.FC<HeaderProps> = React.memo(({ onBrandClick }) => {
                 className="header-logo-img"
                 width={52}
                 height={52}
+                decoding="async"
               />
             </picture>
           </span>
@@ -138,8 +139,9 @@ export const Header: React.FC<HeaderProps> = React.memo(({ onBrandClick }) => {
                   alt=""
                   aria-hidden="true"
                   className="header-brand-wordmark"
-                  width={440}
-                  height={160}
+                  width={360}
+                  height={131}
+                  decoding="async"
                 />
               </picture>
               <span className="sr-only">Playlist Out</span>

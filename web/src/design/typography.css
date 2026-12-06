@@ -8,7 +8,7 @@
   --font-sans: 'LXGW WenKai', 'YouYuan', 'Yuanti SC', 'PingFang SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans SC', sans-serif;
 }
 
-/* Global Crisp Text Rendering & Subpixel Anti-Aliasing */
+/* Global Crisp Text Rendering (keep fast shaping path for CJK body/table text) */
 html,
 body,
 button,
@@ -17,6 +17,15 @@ textarea,
 select {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+}
+
+/* Reserve full kerning/ligature shaping for large display titles only */
+h1,
+h2,
+.journal-hero-title,
+.plugin-ecosystem-title,
+.stats-journal-title,
+.developer-title {
   text-rendering: optimizeLegibility;
 }
 

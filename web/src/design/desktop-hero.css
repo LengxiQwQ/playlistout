@@ -46,8 +46,8 @@
 .hv-card {
   position: relative;
   background-color: var(--bg-surface);
-  background-image: var(--a-washi-fiber), url('/paper-grain.png');
-  background-size: 96px 96px, 256px 256px;
+  background-image: var(--a-washi-paper, url('/paper-washi.webp'));
+  background-size: 256px 256px;
   border: 4px solid var(--bg-surface);
   border-radius: 22px;
   box-shadow: var(--a-sticker-shadow);
@@ -62,7 +62,7 @@
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .hv-v1-side:hover .hv-card {
+  html:not([data-scrolling='true']) .hv-v1-side:hover .hv-card {
     --hy: -5px;
     --hr: 0deg;
     box-shadow: var(--a-sticker-shadow-hover);

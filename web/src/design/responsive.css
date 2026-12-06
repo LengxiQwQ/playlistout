@@ -295,7 +295,7 @@
   /* Keep notebook paper dot-grid consistent on small screens */
   body {
     background-image:
-      url('/paper-grain.png'),
+      url('/paper-washi.webp'),
       radial-gradient(circle, var(--rule-dot) 1.15px, transparent 1.7px);
     background-size:
       256px 256px,

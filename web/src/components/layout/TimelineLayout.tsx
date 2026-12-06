@@ -1,47 +1,11 @@
-import React, { useEffect, useState } from 'react';
+import React from 'react';
 import { Reveal } from '../motion/Reveal';
-import {
-  fetchStats,
-  applyStatsIncrement,
-  type StatsResponse,
-  type StatsIncrementDetail,
-} from '../../api/client';
 import { calculateRunningDays } from '../../utils/uptime';
 import { AnimatedCounter } from '../stats/AnimatedCounter';
 import { useOffscreenPause } from '../../hooks/useOffscreenPause';
+import { useLiveStats } from '../../hooks/useLiveStats';
 import { useTranslation } from '../../i18n';
 import type { PinboardLayoutSlots } from './PinboardLayout';
-
-function useDesktopHeroStats(): StatsResponse | null {
-  const [stats, setStats] = useState<StatsResponse | null>(null);
-
-  useEffect(() => {
-    let alive = true;
-    fetchStats()
-      .then((res) => {
-        if (alive && res?.success && res.data) {
-          setStats(res.data);
-        }
-      })
-      .catch(() => {
-        /* graceful fallback */
-      });
-
-    const handleIncrement = (event: Event) => {
-      const detail = (event as CustomEvent<StatsIncrementDetail>).detail;
-      if (!detail) return;
-      setStats((prev) => applyStatsIncrement(prev, detail));
-    };
-    window.addEventListener('playlistout:stats-increment', handleIncrement);
-
-    return () => {
-      alive = false;
-      window.removeEventListener('playlistout:stats-increment', handleIncrement);
-    };
-  }, []);
-
-  return stats;
-}
 
 const MiniCassetteSvg: React.FC = React.memo(() => (
   <svg className="layout-a-svg-cassette" width="90" height="60" viewBox="0 0 96 64" fill="none" aria-hidden="true">
@@ -164,7 +128,7 @@ const SparkleDoodle: React.FC<{ className?: string; color?: string; size?: numbe
 
 const DesktopHeroStage: React.FC<{ hero: React.ReactNode; search: React.ReactNode }> = React.memo(({ hero, search }) => {
   const { t, format } = useTranslation();
-  const stats = useDesktopHeroStats();
+  const { stats } = useLiveStats();
   const days = calculateRunningDays(stats?.launchedAt);
   const heroStageRef = useOffscreenPause<HTMLDivElement>();
 
@@ -273,12 +237,72 @@ const DesktopHeroStage: React.FC<{ hero: React.ReactNode; search: React.ReactNod
 });
 DesktopHeroStage.displayName = 'DesktopHeroStage';
 
+const PATH_SEGMENTS = [
+  {
+    id: 'seg-1',
+    viewBox: '0 0 1000 400',
+    heightPct: '25%',
+    d: 'M 500 0 C 830 130, 840 270, 670 400',
+    phase: 0,
+  },
+  {
+    id: 'seg-2',
+    viewBox: '0 400 1000 360',
+    heightPct: '22.5%',
+    d: 'M 670 400 C 500 530, 160 580, 270 760',
+    phase: 11.58,
+  },
+  {
+    id: 'seg-3',
+    viewBox: '0 760 1000 400',
+    heightPct: '25%',
+    d: 'M 270 760 C 380 940, 820 960, 690 1160',
+    phase: 0.6,
+  },
+  {
+    id: 'seg-4',
+    viewBox: '0 1160 1000 440',
+    heightPct: '27.5%',
+    d: 'M 690 1160 C 560 1360, 240 1380, 500 1600',
+    phase: 15.46,
+  },
+] as const;
+
+const ZigzagPathSegment: React.FC<{
+  viewBox: string;
+  heightPct: string;
+  d: string;
+  phase: number;
+}> = React.memo(({ viewBox, heightPct, d, phase }) => {
+  const segRef = useOffscreenPause<SVGSVGElement>();
+  return (
+    <svg
+      ref={segRef}
+      className="layout-a-path-svg"
+      viewBox={viewBox}
+      preserveAspectRatio="none"
+      aria-hidden="true"
+      style={{ height: heightPct, '--path-phase': phase } as React.CSSProperties}
+    >
+      <path
+        d={d}
+        fill="none"
+        stroke="var(--accent-strawberry)"
+        strokeWidth="2.5"
+        strokeDasharray="8 10"
+        strokeLinecap="round"
+        opacity="0.38"
+      />
+    </svg>
+  );
+});
+ZigzagPathSegment.displayName = 'ZigzagPathSegment';
+
 /**
  * Default desktop zigzag timeline layout (Layout A: 之字形日记).
  */
 export const TimelineLayout: React.FC<{ slots: PinboardLayoutSlots }> = React.memo(({ slots }) => {
   const { t } = useTranslation();
-  const pathSvgRef = useOffscreenPause<SVGSVGElement>();
   const doodle1Ref = useOffscreenPause<HTMLDivElement>();
   const doodle2Ref = useOffscreenPause<HTMLDivElement>();
   const doodle4Ref = useOffscreenPause<HTMLDivElement>();
@@ -292,23 +316,17 @@ export const TimelineLayout: React.FC<{ slots: PinboardLayoutSlots }> = React.me
         {slots.result && <div className="layout-a-result-wrap">{slots.result}</div>}
 
         <div className="layout-a-zigzag">
-          <svg
-            ref={pathSvgRef}
-            className="layout-a-path-svg"
-            viewBox="0 0 1000 1600"
-            preserveAspectRatio="none"
-            aria-hidden="true"
-          >
-            <path
-              d="M 500 0 C 830 130, 840 270, 670 400 S 160 580, 270 760 S 820 960, 690 1160 S 240 1380, 500 1600"
-              fill="none"
-              stroke="var(--accent-strawberry)"
-              strokeWidth="2.5"
-              strokeDasharray="8 10"
-              strokeLinecap="round"
-              opacity="0.38"
-            />
-          </svg>
+          <div className="layout-a-path-track" aria-hidden="true">
+            {PATH_SEGMENTS.map((seg) => (
+              <ZigzagPathSegment
+                key={seg.id}
+                viewBox={seg.viewBox}
+                heightPct={seg.heightPct}
+                d={seg.d}
+                phase={seg.phase}
+              />
+            ))}
+          </div>
 
           {/* Row 1: Left Story Card + Right Macaron Cassette Rack */}
           <div className="layout-a-row layout-a-row-right">

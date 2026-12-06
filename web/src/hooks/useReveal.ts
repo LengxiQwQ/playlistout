@@ -57,9 +57,11 @@ export function useReveal<T extends HTMLElement>() {
  * A ref tracks the revealed state so subsequent parent re-renders never revert
  * `data-revealed` back to `"false"`.
  */
-export function useRevealDom<T extends HTMLElement>() {
+export function useRevealDom<T extends HTMLElement>(onReveal?: () => void) {
   const ref = useRef<T | null>(null);
   const revealedRef = useRef(!isRevealEnabled());
+  const onRevealRef = useRef(onReveal);
+  onRevealRef.current = onReveal;
 
   useEffect(() => {
     const el = ref.current;
@@ -78,6 +80,7 @@ export function useRevealDom<T extends HTMLElement>() {
       el.removeEventListener('focusin', revealNow);
       observer?.unobserve(el);
       callbacks.delete(el);
+      onRevealRef.current?.();
     };
 
     // Keyboard users: reveal immediately if focus lands inside a hidden block.

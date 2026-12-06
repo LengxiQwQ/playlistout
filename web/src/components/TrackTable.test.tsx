@@ -265,7 +265,7 @@ describe('TrackTable Component (Mobile view modes)', () => {
     expect(rowAfter).toBe(rowBefore);
   });
 
-  it('virtualizes large (>400) fullscreen playlists, suspends inline rows with placeholder, and restores scroll position on close', () => {
+  it('virtualizes large (>100) inline and fullscreen playlists, suspends inline rows with placeholder, and restores scroll position on close', () => {
     vi.useFakeTimers();
     try {
       const largeTracks: Track[] = Array.from({ length: 1000 }, (_, idx) => ({
@@ -309,7 +309,10 @@ describe('TrackTable Component (Mobile view modes)', () => {
 
       expect(screen.queryByTestId('track-table-fullscreen')).not.toBeInTheDocument();
       expect(within(inlineContainer).queryByTestId('track-table-inline-placeholder')).not.toBeInTheDocument();
-      expect(inlineContainer.querySelectorAll('tbody tr.song-row')).toHaveLength(1000);
+      const restoredInlineRows = inlineContainer.querySelectorAll('tbody tr.song-row');
+      expect(restoredInlineRows.length).toBeGreaterThan(0);
+      expect(restoredInlineRows.length).toBeLessThan(100);
+      expect(within(inlineContainer).queryByText('Song 1000')).not.toBeInTheDocument();
       expect(inlineScrollEl.scrollTop).toBe(240);
     } finally {
       vi.useRealTimers();

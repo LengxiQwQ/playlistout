@@ -11,15 +11,9 @@
 [data-layout-demo='a'] {
   --search-note-width: 780px;
 
-  /* Handmade washi/cotton fiber SVG tile (zero-filter, 60fps GPU-friendly) */
-  --a-washi-fiber: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='96' height='96' viewBox='0 0 96 96'%3E%3Cg fill='none' stroke='%239b7662' stroke-linecap='round'%3E%3Cpath d='M12 18l5 2M44 10l-4 3M78 24l6-1M24 52l5-3M62 48l4 4M84 68l-5 2M16 82l6 1M50 78l3-5' stroke-width='0.85' opacity='0.15'/%3E%3C/g%3E%3Cg fill='%238c6854'%3E%3Ccircle cx='8' cy='34' r='0.85' opacity='0.16'/%3E%3Ccircle cx='34' cy='26' r='0.7' opacity='0.14'/%3E%3Ccircle cx='70' cy='14' r='0.8' opacity='0.15'/%3E%3Ccircle cx='88' cy='44' r='0.75' opacity='0.14'/%3E%3Ccircle cx='54' cy='62' r='0.85' opacity='0.15'/%3E%3Ccircle cx='28' cy='72' r='0.7' opacity='0.16'/%3E%3Ccircle cx='74' cy='86' r='0.8' opacity='0.14'/%3E%3Ccircle cx='42' cy='40' r='0.6' opacity='0.13'/%3E%3C/g%3E%3C/svg%3E");
-
-  /* Subtle organic pulp flecks */
-  --a-pulp-specks:
-    radial-gradient(circle at 14% 22%, color-mix(in srgb, var(--shadow-color) 20%, transparent) 0.85px, transparent 1.3px),
-    radial-gradient(circle at 68% 36%, color-mix(in srgb, var(--shadow-color) 16%, transparent) 0.9px, transparent 1.4px),
-    radial-gradient(circle at 38% 76%, color-mix(in srgb, var(--shadow-color) 18%, transparent) 0.75px, transparent 1.2px),
-    radial-gradient(circle at 86% 82%, color-mix(in srgb, var(--shadow-color) 15%, transparent) 1px, transparent 1.4px);
+  /* Pre-baked raster washi fiber & composite paper tiles (zero SVG paint replay, single GPU texture sample) */
+  --a-washi-fiber: url('/washi-fiber.webp');
+  --a-washi-paper: url('/paper-washi.webp');
 
   --a-sticker-rim: var(--bg-surface);
   --a-sticker-shadow:
@@ -74,17 +68,24 @@
   z-index: 1;
 }
 
-.layout-a-path-svg {
+.layout-a-path-track {
   position: absolute;
   inset: 0;
   top: -6.5rem;
   width: 100%;
   height: calc(100% + 1rem);
+  display: flex;
+  flex-direction: column;
   pointer-events: none;
   z-index: 0;
+}
+
+.layout-a-path-svg {
+  display: block;
+  width: 100%;
+  flex-shrink: 0;
+  pointer-events: none;
   contain: strict;
-  will-change: transform;
-  transform: translateZ(0);
 }
 
 .layout-a-row {
@@ -111,8 +112,8 @@
   align-items: flex-start;
   padding: 1.45rem 1.4rem;
   background-color: var(--bg-surface);
-  background-image: var(--a-pulp-specks), var(--a-washi-fiber), url('/paper-grain.png');
-  background-size: 130px 130px, 96px 96px, 240px 240px;
+  background-image: var(--a-washi-paper);
+  background-size: 256px 256px;
   border: 4px solid var(--bg-surface);
   border-radius: 22px;
   box-shadow: var(--a-sticker-shadow);
@@ -212,19 +213,10 @@
 [data-layout-demo='a'] body {
   background-color: var(--bg-page) !important;
   background-image:
-    var(--a-washi-fiber),
-    url('/paper-grain.png'),
+    var(--a-washi-paper),
     radial-gradient(circle, var(--rule-dot) 1px, transparent 1.4px) !important;
-  background-size: 96px 96px, 256px 256px, 22px 22px !important;
-  background-position: 0 0, 0 0, 0 0 !important;
-}
-
-[data-layout-demo='a'] body::before {
-  background:
-    radial-gradient(42rem 30rem at 8% 5%, var(--ambient-glow-1), transparent 68%),
-    radial-gradient(38rem 28rem at 94% 12%, var(--ambient-glow-2), transparent 68%),
-    radial-gradient(44rem 32rem at 90% 82%, var(--ambient-glow-3), transparent 68%),
-    radial-gradient(38rem 30rem at 6% 78%, var(--ambient-glow-4), transparent 68%) !important;
+  background-size: 256px 256px, 22px 22px !important;
+  background-position: 0 0, 0 0 !important;
 }
 
 [data-layout-demo='a'] .journal-container {
@@ -281,8 +273,8 @@
 
 /* ---------------- 2. Smooth Keyframes ---------------- */
 @keyframes layoutAPathMarch {
-  from { stroke-dashoffset: 0; }
-  to   { stroke-dashoffset: -72; }
+  from { stroke-dashoffset: var(--path-phase, 0); }
+  to   { stroke-dashoffset: calc(var(--path-phase, 0) - 72); }
 }
 
 @keyframes layoutAIdleFloat {
@@ -350,8 +342,8 @@
   margin-bottom: 1.85rem !important;
   padding: 0.65rem 1.35rem !important;
   background-color: var(--bg-surface);
-  background-image: var(--a-washi-fiber), url('/paper-grain.png');
-  background-size: 96px 96px, 240px 240px;
+  background-image: var(--a-washi-paper);
+  background-size: 256px 256px;
   border: 3px solid var(--bg-surface);
   border-top: none;
   border-radius: 0 0 26px 26px;
@@ -410,24 +402,24 @@
 
 [data-layout-demo='a'] .header-desktop-btn > .header-desktop-btn-face {
   background-color: var(--tint-strawberry-bg) !important;
-  background-image: var(--a-washi-fiber), url('/paper-grain.png') !important;
-  background-size: 96px 96px, 180px 180px !important;
+  background-image: var(--a-washi-paper) !important;
+  background-size: 256px 256px !important;
   color: var(--tint-strawberry-fg) !important;
   border-color: color-mix(in srgb, var(--hue-strawberry) 50%, transparent) !important;
 }
 
 [data-layout-demo='a'] .header-github-btn > .header-github-btn-face {
   background-color: var(--tint-mint-bg) !important;
-  background-image: var(--a-washi-fiber), url('/paper-grain.png') !important;
-  background-size: 96px 96px, 180px 180px !important;
+  background-image: var(--a-washi-paper) !important;
+  background-size: 256px 256px !important;
   color: var(--tint-mint-fg) !important;
   border-color: color-mix(in srgb, var(--hue-mint) 50%, transparent) !important;
 }
 
 [data-layout-demo='a'] .header-lang-btn > .sticker-face {
   background-color: var(--tint-sky-bg) !important;
-  background-image: var(--a-washi-fiber), url('/paper-grain.png') !important;
-  background-size: 96px 96px, 180px 180px !important;
+  background-image: var(--a-washi-paper) !important;
+  background-size: 256px 256px !important;
   border-color: color-mix(in srgb, var(--hue-sky) 50%, transparent) !important;
 }
 
@@ -495,11 +487,8 @@
 [data-layout-demo='a'] .search-note-section .sticky-note-card {
   --rot: 0deg;
   background-color: var(--bg-surface) !important;
-  background-image:
-    var(--a-pulp-specks),
-    var(--a-washi-fiber),
-    url('/paper-grain.png') !important;
-  background-size: 130px 130px, 96px 96px, 256px 256px !important;
+  background-image: var(--a-washi-paper) !important;
+  background-size: 256px 256px !important;
   border-radius: 26px !important;
   border: 5px solid var(--bg-surface) !important;
   box-shadow:
@@ -515,7 +504,7 @@
 
 /* Primary Search Note card stays lively when empty, and anchors once user pastes a link */
 @media (hover: hover) and (pointer: fine) {
-  [data-layout-demo='a'] .search-note-section:not(.has-input):hover .sticky-note-card {
+  html:not([data-scrolling='true'])[data-layout-demo='a'] .search-note-section:not(.has-input):hover .sticky-note-card {
     --hy: -5px;
     box-shadow:
       0 0 0 1px color-mix(in srgb, var(--hue-taro) 42%, transparent),
@@ -621,10 +610,9 @@
   border: 1.5px solid var(--tint-strawberry-fg) !important;
   background-color: var(--btn-primary-bg) !important;
   background-image:
-    var(--a-washi-fiber),
-    url('/paper-grain.png'),
+    var(--a-washi-paper),
     linear-gradient(180deg, color-mix(in srgb, var(--gloss) 20%, transparent) 0%, color-mix(in srgb, var(--hue-taro) 16%, transparent) 100%) !important;
-  background-size: 96px 96px, 180px 180px, 100% 100% !important;
+  background-size: 256px 256px, 100% 100% !important;
   color: var(--text-on-accent) !important;
   box-shadow:
     inset 0 1px 0 color-mix(in srgb, var(--gloss) 44%, transparent),
@@ -654,8 +642,8 @@
 
 [data-layout-demo='a'] .search-input-row .marker-button:disabled > .marker-button-face {
   background-color: var(--tint-strawberry-bg) !important;
-  background-image: var(--a-washi-fiber), url('/paper-grain.png') !important;
-  background-size: 96px 96px, 180px 180px !important;
+  background-image: var(--a-washi-paper) !important;
+  background-size: 256px 256px !important;
   border-color: var(--accent-strawberry) !important;
   box-shadow: inset 0 1px 0 color-mix(in srgb, var(--gloss) 35%, transparent), 0 2px 0 color-mix(in srgb, var(--hue-strawberry) 24%, transparent) !important;
   opacity: 0.92;
@@ -666,8 +654,8 @@
 [data-layout-demo='a'] .search-sample-row .sticker-hitbox > .sticker-face {
   border-radius: 12px !important;
   border: 1.5px solid color-mix(in srgb, var(--shadow-color) 38%, transparent) !important;
-  background-image: var(--a-washi-fiber), url('/paper-grain.png') !important;
-  background-size: 96px 96px, 180px 180px !important;
+  background-image: var(--a-washi-paper) !important;
+  background-size: 256px 256px !important;
   box-shadow:
     inset 0 1px 0 color-mix(in srgb, var(--gloss) 72%, transparent),
     0 2px 0 color-mix(in srgb, var(--shadow-color) 18%, transparent),
@@ -711,8 +699,8 @@
   border-radius: 12px !important;
   border: 1.5px dashed color-mix(in srgb, var(--hue-strawberry) 58%, transparent) !important;
   background-color: var(--tint-strawberry-bg-soft) !important;
-  background-image: var(--a-washi-fiber), url('/paper-grain.png') !important;
-  background-size: 96px 96px, 180px 180px !important;
+  background-image: var(--a-washi-paper) !important;
+  background-size: 256px 256px !important;
   box-shadow: inset 0 1px 0 color-mix(in srgb, var(--gloss) 70%, transparent), 0 2px 6px color-mix(in srgb, var(--hue-taro) 14%, transparent) !important;
   padding: 0.32rem 1.05rem !important;
   font-size: 1.02rem !important;
@@ -736,8 +724,8 @@
 [data-layout-demo='a'] .user-playlists-paper {
   border-radius: 26px !important;
   background-color: var(--bg-surface) !important;
-  background-image: var(--a-pulp-specks), var(--a-washi-fiber), url('/paper-grain.png') !important;
-  background-size: 140px 140px, 96px 96px, 256px 256px !important;
+  background-image: var(--a-washi-paper) !important;
+  background-size: 256px 256px !important;
   border: 5px solid var(--bg-surface) !important;
   box-shadow: var(--a-sticker-shadow) !important;
 }
@@ -746,8 +734,8 @@
 [data-layout-demo='a'] .user-playlists-paper .marker-button > .marker-button-face {
   border-radius: 12px !important;
   border: 1.5px solid color-mix(in srgb, var(--shadow-color) 42%, transparent) !important;
-  background-image: var(--a-washi-fiber), url('/paper-grain.png') !important;
-  background-size: 96px 96px, 180px 180px !important;
+  background-image: var(--a-washi-paper) !important;
+  background-size: 256px 256px !important;
   box-shadow:
     inset 0 1px 0 color-mix(in srgb, var(--gloss) 72%, transparent),
     0 2px 0 color-mix(in srgb, var(--shadow-color) 20%, transparent),
@@ -770,7 +758,7 @@
 
 /* ---------------- 7. Signature Zigzag Diary Path ---------------- */
 [data-layout-demo='a'] .layout-a-path-svg path {
-  animation: layoutAPathMarch 4.5s linear infinite;
+  animation: layoutAPathMarch 4.5s steps(108, end) infinite;
 }
 
 [data-layout-demo='a'] .layout-a-row:nth-of-type(1) .layout-a-aside { background-color: var(--tint-strawberry-bg-soft); }
@@ -820,49 +808,49 @@
 [data-layout-demo='a'] .envelope-seal  { transform-origin: 42px 35px; transition: transform var(--a-spring); }
 
 @media (hover: hover) and (pointer: fine) {
-  [data-layout-demo='a'] .layout-a-aside-hit:hover > .layout-a-aside {
+  html:not([data-scrolling='true'])[data-layout-demo='a'] .layout-a-aside-hit:hover > .layout-a-aside {
     --hy: -5px;
     --hr: -1deg;
     box-shadow: var(--a-sticker-shadow-hover);
   }
 
-  [data-layout-demo='a'] .layout-a-aside-hit:hover > .layout-a-aside-right {
+  html:not([data-scrolling='true'])[data-layout-demo='a'] .layout-a-aside-hit:hover > .layout-a-aside-right {
     --hy: -5px;
     --hr: 1deg;
   }
 
-  [data-layout-demo='a'] .layout-a-aside-hit:hover .layout-a-aside::after {
+  html:not([data-scrolling='true'])[data-layout-demo='a'] .layout-a-aside-hit:hover .layout-a-aside::after {
     border-color: color-mix(in srgb, var(--hue-taro) 56%, transparent);
   }
 
-  [data-layout-demo='a'] .layout-a-aside-hit:hover .layout-a-step-pill {
+  html:not([data-scrolling='true'])[data-layout-demo='a'] .layout-a-aside-hit:hover .layout-a-step-pill {
     --hy: -2px;
     --hs: 1.05;
   }
 
-  [data-layout-demo='a'] .layout-a-aside-hit:hover .layout-a-aside-doodle {
+  html:not([data-scrolling='true'])[data-layout-demo='a'] .layout-a-aside-hit:hover .layout-a-aside-doodle {
     scale: 1.1;
     rotate: -4deg;
   }
 
-  [data-layout-demo='a'] .layout-a-aside-hit:hover .cassette-reel-l,
-  [data-layout-demo='a'] .layout-a-aside-hit:hover .cassette-reel-r {
+  html:not([data-scrolling='true'])[data-layout-demo='a'] .layout-a-aside-hit:hover .cassette-reel-l,
+  html:not([data-scrolling='true'])[data-layout-demo='a'] .layout-a-aside-hit:hover .cassette-reel-r {
     animation: layoutAReelSpin 2.2s linear infinite;
   }
 
-  [data-layout-demo='a'] .layout-a-aside-hit:hover .vinyl-disc {
+  html:not([data-scrolling='true'])[data-layout-demo='a'] .layout-a-aside-hit:hover .vinyl-disc {
     animation: layoutAReelSpin 3.2s linear infinite;
   }
 
-  [data-layout-demo='a'] .layout-a-aside-hit:hover .envelope-seal {
+  html:not([data-scrolling='true'])[data-layout-demo='a'] .layout-a-aside-hit:hover .envelope-seal {
     transform: scale(1.22) rotate(-12deg);
   }
 
-  [data-layout-demo='a'] .layout-a-aside-hit:hover .layout-a-arrow {
+  html:not([data-scrolling='true'])[data-layout-demo='a'] .layout-a-aside-hit:hover .layout-a-arrow {
     --hx: 6px;
   }
 
-  [data-layout-demo='a'] .layout-a-aside-hit:hover > .layout-a-aside-right .layout-a-arrow {
+  html:not([data-scrolling='true'])[data-layout-demo='a'] .layout-a-aside-hit:hover > .layout-a-aside-right .layout-a-arrow {
     --hx: -6px;
   }
 }
@@ -871,11 +859,8 @@
 [data-layout-demo='a'] .plugin-ecosystem-panel {
   border-radius: 26px !important;
   background-color: var(--tint-sky-bg-soft) !important;
-  background-image:
-    var(--a-pulp-specks),
-    var(--a-washi-fiber),
-    url('/paper-grain.png') !important;
-  background-size: 140px 140px, 96px 96px, 256px 256px !important;
+  background-image: var(--a-washi-paper) !important;
+  background-size: 256px 256px !important;
   border: 5px solid var(--bg-surface) !important;
   box-shadow: var(--a-sticker-shadow) !important;
   padding: 1.85rem 1.85rem 1.95rem !important;
@@ -883,7 +868,7 @@
 }
 
 @media (hover: hover) and (pointer: fine) {
-  [data-layout-demo='a'] .plugin-ecosystem-panel:hover {
+  html:not([data-scrolling='true'])[data-layout-demo='a'] .plugin-ecosystem-panel:hover {
     box-shadow: var(--a-sticker-shadow-hover) !important;
   }
 }
@@ -937,8 +922,8 @@
   position: relative;
   border-radius: 20px !important;
   background-color: var(--bg-surface) !important;
-  background-image: var(--a-washi-fiber), url('/paper-grain.png') !important;
-  background-size: 96px 96px, 240px 240px !important;
+  background-image: var(--a-washi-paper) !important;
+  background-size: 256px 256px !important;
   border: 3.5px solid var(--bg-surface) !important;
   box-shadow: var(--a-sticker-shadow) !important;
   padding: 1.35rem 1.2rem 1.15rem !important;
@@ -992,23 +977,23 @@
 
 @media (hover: hover) and (pointer: fine) {
   /* Outer .plugin-ecosystem-panel stays stationary; individual player sub-cards inside keep lively lift */
-  [data-layout-demo='a'] .plugin-app-grid > [data-reveal-item]:hover > .plugin-app-card {
+  html:not([data-scrolling='true'])[data-layout-demo='a'] .plugin-app-grid > [data-reveal-item]:hover > .plugin-app-card {
     --hx: 0px;
     --hy: -5px;
     --hr: -0.6deg;
     box-shadow: var(--a-sticker-shadow-hover) !important;
   }
 
-  [data-layout-demo='a'] .plugin-app-grid > [data-reveal-item]:hover > .plugin-app-card::before {
+  html:not([data-scrolling='true'])[data-layout-demo='a'] .plugin-app-grid > [data-reveal-item]:hover > .plugin-app-card::before {
     filter: saturate(1.24);
   }
 
-  [data-layout-demo='a'] .plugin-app-grid > [data-reveal-item]:hover .plugin-app-logo-wrap {
+  html:not([data-scrolling='true'])[data-layout-demo='a'] .plugin-app-grid > [data-reveal-item]:hover .plugin-app-logo-wrap {
     rotate: -8deg;
     scale: 1.1;
   }
 
-  [data-layout-demo='a'] .plugin-app-grid > [data-reveal-item]:hover .plugin-app-name {
+  html:not([data-scrolling='true'])[data-layout-demo='a'] .plugin-app-grid > [data-reveal-item]:hover .plugin-app-name {
     color: var(--tint-strawberry-fg);
   }
 }
@@ -1026,8 +1011,8 @@
 [data-layout-demo='a'] .plugin-copy-button > .marker-button-face {
   border-radius: 12px !important;
   border: 1.5px solid color-mix(in srgb, var(--shadow-color) 42%, transparent) !important;
-  background-image: var(--a-washi-fiber), url('/paper-grain.png') !important;
-  background-size: 96px 96px, 180px 180px !important;
+  background-image: var(--a-washi-paper) !important;
+  background-size: 256px 256px !important;
   box-shadow:
     inset 0 1px 0 color-mix(in srgb, var(--gloss) 72%, transparent),
     0 2px 0 color-mix(in srgb, var(--shadow-color) 20%, transparent),
@@ -1054,10 +1039,9 @@
 [data-layout-demo='a'] .plugin-action-link > .marker-button-face {
   background-color: var(--btn-primary-bg) !important;
   background-image:
-    var(--a-washi-fiber),
-    url('/paper-grain.png'),
+    var(--a-washi-paper),
     linear-gradient(180deg, color-mix(in srgb, var(--gloss) 18%, transparent) 0%, color-mix(in srgb, var(--hue-taro) 14%, transparent) 100%) !important;
-  background-size: 96px 96px, 180px 180px, 100% 100% !important;
+  background-size: 256px 256px, 100% 100% !important;
   color: var(--text-on-accent) !important;
   border: 1.5px solid var(--line-ink) !important;
   box-shadow:
@@ -1090,11 +1074,8 @@
 [data-layout-demo='a'] .info-notes-grid > :nth-child(1) .journal-paper {
   border-radius: 20px !important;
   background-color: var(--tint-lemon-bg-soft) !important;
-  background-image:
-    var(--a-pulp-specks),
-    var(--a-washi-fiber),
-    url('/paper-grain.png') !important;
-  background-size: 130px 130px, 96px 96px, 240px 240px !important;
+  background-image: var(--a-washi-paper) !important;
+  background-size: 256px 256px !important;
   border: 4.5px solid var(--bg-surface) !important;
   box-shadow: var(--a-sticker-shadow) !important;
   padding: 2.15rem 1.6rem 1.6rem !important;
@@ -1138,11 +1119,8 @@
 [data-layout-demo='a'] .info-notes-grid > :nth-child(2) .journal-paper {
   border-radius: 20px !important;
   background-color: var(--tint-strawberry-bg-soft) !important;
-  background-image:
-    var(--a-pulp-specks),
-    var(--a-washi-fiber),
-    url('/paper-grain.png') !important;
-  background-size: 130px 130px, 96px 96px, 240px 240px !important;
+  background-image: var(--a-washi-paper) !important;
+  background-size: 256px 256px !important;
   border: 4.5px solid var(--bg-surface) !important;
   box-shadow: var(--a-sticker-shadow) !important;
   padding: 1.7rem 1.75rem !important;
@@ -1178,9 +1156,8 @@
   background-image:
     repeating-linear-gradient(0deg, color-mix(in srgb, var(--hue-mint) 4%, transparent) 0 1px, transparent 1px 6px),
     repeating-linear-gradient(90deg, color-mix(in srgb, var(--hue-mint) 4%, transparent) 0 1px, transparent 1px 6px),
-    var(--a-washi-fiber),
-    url('/paper-grain.png') !important;
-  background-size: 6px 6px, 6px 6px, 96px 96px, 240px 240px !important;
+    var(--a-washi-paper) !important;
+  background-size: 6px 6px, 6px 6px, 256px 256px !important;
   border: 4.5px solid var(--bg-surface) !important;
   outline: 1.5px dashed color-mix(in srgb, var(--hue-mint) 45%, transparent);
   outline-offset: -11px;
@@ -1191,24 +1168,24 @@
 }
 
 @media (hover: hover) and (pointer: fine) {
-  [data-layout-demo='a'] .info-notes-grid > .reveal:nth-child(1):hover > .journal-paper {
+  html:not([data-scrolling='true'])[data-layout-demo='a'] .info-notes-grid > .reveal:nth-child(1):hover > .journal-paper {
     --hy: -5px;
     --hr: -1.2deg;
     box-shadow: var(--a-sticker-shadow-hover) !important;
   }
 
-  [data-layout-demo='a'] .info-notes-grid > .reveal:nth-child(1):hover > .journal-paper::after {
+  html:not([data-scrolling='true'])[data-layout-demo='a'] .info-notes-grid > .reveal:nth-child(1):hover > .journal-paper::after {
     --hr: 14deg;
     --hs: 1.1;
   }
 
-  [data-layout-demo='a'] .info-notes-grid > .reveal:nth-child(2):hover > .journal-paper {
+  html:not([data-scrolling='true'])[data-layout-demo='a'] .info-notes-grid > .reveal:nth-child(2):hover > .journal-paper {
     --hy: -5px;
     --hr: 1.2deg;
     box-shadow: var(--a-sticker-shadow-hover) !important;
   }
 
-  [data-layout-demo='a'] .info-notes-grid > .reveal:nth-child(3):hover > .journal-paper {
+  html:not([data-scrolling='true'])[data-layout-demo='a'] .info-notes-grid > .reveal:nth-child(3):hover > .journal-paper {
     --hy: -5px;
     box-shadow: var(--a-sticker-shadow-hover) !important;
   }
@@ -1326,11 +1303,11 @@
 
 @media (hover: hover) and (pointer: fine) {
   /* Keep all stats cards anchored (no displacement on "累计手账" & "今日记录") */
-  [data-layout-demo='a'] .stats-main-grid > .reveal:hover > .journal-paper {
+  html:not([data-scrolling='true'])[data-layout-demo='a'] .stats-main-grid > .reveal:hover > .journal-paper {
     box-shadow: var(--a-sticker-shadow-hover) !important;
   }
 
-  [data-layout-demo='a'] .stats-main-grid > .reveal:hover .font-num {
+  html:not([data-scrolling='true'])[data-layout-demo='a'] .stats-main-grid > .reveal:hover .font-num {
     --hs: 1.05;
     color: var(--tint-strawberry-fg);
   }
@@ -1338,17 +1315,16 @@
 
 [data-layout-demo='a'] .stats-main-grid > :nth-child(1) .journal-paper {
   background-color: var(--tint-lemon-bg-soft) !important;
-  background-image: var(--a-pulp-specks), var(--a-washi-fiber), url('/paper-grain.png') !important;
-  background-size: 130px 130px, 96px 96px, 240px 240px !important;
+  background-image: var(--a-washi-paper) !important;
+  background-size: 256px 256px !important;
 }
 
 [data-layout-demo='a'] .stats-main-grid > :nth-child(2) .journal-paper {
   background-color: var(--tint-strawberry-bg-soft) !important;
   background-image:
     radial-gradient(circle, color-mix(in srgb, var(--hue-taro) 18%, transparent) 0.9px, transparent 1.2px),
-    var(--a-washi-fiber),
-    url('/paper-grain.png') !important;
-  background-size: 18px 18px, 96px 96px, 240px 240px !important;
+    var(--a-washi-paper) !important;
+  background-size: 18px 18px, 256px 256px !important;
 }
 
 [data-layout-demo='a'] .stats-main-grid > :nth-child(3) {
@@ -1357,16 +1333,16 @@
 
 [data-layout-demo='a'] .stats-main-grid > :nth-child(3) .journal-paper {
   background-color: var(--tint-mint-bg-soft) !important;
-  background-image: var(--a-pulp-specks), var(--a-washi-fiber), url('/paper-grain.png') !important;
-  background-size: 130px 130px, 96px 96px, 240px 240px !important;
+  background-image: var(--a-washi-paper) !important;
+  background-size: 256px 256px !important;
 }
 
 [data-layout-demo='a'] .stats-journal-section > .reveal:last-of-type .journal-paper,
 [data-layout-demo='a'] .stats-trend-card {
   border-radius: 22px !important;
   background-color: var(--bg-surface) !important;
-  background-image: var(--a-pulp-specks), var(--a-washi-fiber), url('/paper-grain.png') !important;
-  background-size: 130px 130px, 96px 96px, 240px 240px !important;
+  background-image: var(--a-washi-paper) !important;
+  background-size: 256px 256px !important;
   border: 4.5px solid var(--bg-surface) !important;
   box-shadow: var(--a-sticker-shadow) !important;
   translate: 0 0;
@@ -1385,12 +1361,12 @@
 }
 
 @media (hover: hover) and (pointer: fine) {
-  [data-layout-demo='a'] .stats-journal-section > .reveal:last-of-type:hover > .journal-paper {
+  html:not([data-scrolling='true'])[data-layout-demo='a'] .stats-journal-section > .reveal:last-of-type:hover > .journal-paper {
     box-shadow: var(--a-sticker-shadow-hover) !important;
   }
 
-  [data-layout-demo='a'] .stats-trend-bars > [data-reveal-item]:hover .stats-trend-bar-fill,
-  [data-layout-demo='a'] .stats-trend-bars .stats-trend-bar:hover .stats-trend-bar-fill {
+  html:not([data-scrolling='true'])[data-layout-demo='a'] .stats-trend-bars > [data-reveal-item]:hover .stats-trend-bar-fill,
+  html:not([data-scrolling='true'])[data-layout-demo='a'] .stats-trend-bars .stats-trend-bar:hover .stats-trend-bar-fill {
     scale: 1 1.18;
     filter: saturate(1.3);
   }
@@ -1400,11 +1376,8 @@
 [data-layout-demo='a'] .developer-panel {
   border-radius: 24px !important;
   background-color: var(--bg-surface) !important;
-  background-image:
-    var(--a-pulp-specks),
-    var(--a-washi-fiber),
-    url('/paper-grain.png') !important;
-  background-size: 130px 130px, 96px 96px, 256px 256px !important;
+  background-image: var(--a-washi-paper) !important;
+  background-size: 256px 256px !important;
   border: 5px solid var(--bg-surface) !important;
   box-shadow: var(--a-sticker-shadow) !important;
   padding: 1.85rem 1.75rem 1.6rem !important;
@@ -1413,7 +1386,7 @@
 }
 
 @media (hover: hover) and (pointer: fine) {
-  [data-layout-demo='a'] .developer-panel:hover {
+  html:not([data-scrolling='true'])[data-layout-demo='a'] .developer-panel:hover {
     box-shadow: var(--a-sticker-shadow-hover) !important;
   }
 }
@@ -1444,8 +1417,8 @@
 
 [data-layout-demo='a'] .developer-method {
   border-radius: 18px !important;
-  background-image: var(--a-washi-fiber), url('/paper-grain.png') !important;
-  background-size: 96px 96px, 220px 220px !important;
+  background-image: var(--a-washi-paper) !important;
+  background-size: 256px 256px !important;
   border: 3px solid var(--bg-surface) !important;
   box-shadow: var(--a-sticker-shadow) !important;
   padding: 1.15rem 1.2rem !important;
@@ -1469,13 +1442,13 @@
 
 @media (hover: hover) and (pointer: fine) {
   /* Outer .developer-panel stays stationary; 4 smaller method sub-cards keep lively lift */
-  [data-layout-demo='a'] .developer-method-slot:hover > .developer-method {
+  html:not([data-scrolling='true'])[data-layout-demo='a'] .developer-method-slot:hover > .developer-method {
     --hy: -5px;
     --hr: -0.9deg;
     box-shadow: var(--a-sticker-shadow-hover) !important;
   }
 
-  [data-layout-demo='a'] .developer-method-slot:hover .developer-method-mark {
+  html:not([data-scrolling='true'])[data-layout-demo='a'] .developer-method-slot:hover .developer-method-mark {
     --hr: -10deg;
     --hs: 1.16;
   }
@@ -1571,7 +1544,7 @@
 }
 
 @media (hover: hover) and (pointer: fine) {
-  [data-layout-demo='a'] .journal-footer .sticker-hitbox:hover > .footer-pill-face {
+  html:not([data-scrolling='true'])[data-layout-demo='a'] .journal-footer .sticker-hitbox:hover > .footer-pill-face {
     --hy: -4px;
     --hr: -1.8deg;
     --hs: 1.05;
@@ -1585,6 +1558,7 @@
     gap: 3.25rem;
     margin-top: 2.75rem;
   }
+  [data-layout-demo='a'] .layout-a-path-track,
   [data-layout-demo='a'] .layout-a-path-svg,
   [data-layout-demo='a'] .layout-a-arrow {
     display: none;
