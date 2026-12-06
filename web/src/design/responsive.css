@@ -39,12 +39,40 @@
 }
 
 .header-brand-title {
+  display: inline-flex;
+  align-items: center;
   font-size: 2rem;
   line-height: 1.1;
   color: var(--text);
   margin: 0;
   text-align: left;
   transition: color 0.18s ease;
+}
+
+.header-brand-title picture,
+.footer-brand-title picture {
+  display: block;
+  line-height: 0;
+}
+
+.header-brand-wordmark {
+  display: block;
+  height: 2.75rem;
+  width: auto;
+  max-width: 100%;
+  object-fit: contain;
+  user-select: none;
+  pointer-events: none;
+}
+
+.footer-brand-wordmark {
+  display: block;
+  height: 2.25rem;
+  width: auto;
+  max-width: 100%;
+  object-fit: contain;
+  user-select: none;
+  pointer-events: none;
 }
 
 /* Playlist Summary Layout — Strict Left/Right Split on Desktop */
@@ -138,6 +166,10 @@
     font-size: 1.55rem !important;
   }
 
+  .header-brand-wordmark {
+    height: 2.2rem !important;
+  }
+
   .header-brand-tagline {
     font-size: 0.92rem !important;
   }
@@ -199,12 +231,16 @@
   font-family: var(--font-handwriting, cursive);
   border-radius: 6px;
   line-height: 1.2;
+  --hy: 0px;
+  --hr: 0deg;
+  transform: translateY(var(--hy)) rotate(var(--hr));
   transition:
     background-color var(--transition-fast),
     border-color var(--transition-fast),
     color var(--transition-fast),
     box-shadow var(--transition-fast),
-    transform var(--transition-fast);
+    --hy var(--transition-fast),
+    --hr var(--transition-fast);
   user-select: none;
 }
 
@@ -215,7 +251,7 @@
   color: var(--text);
   font-weight: 700;
   cursor: default;
-  transform: rotate(-0.5deg);
+  --hr: -0.5deg;
 }
 
 .channel-tab-btn:not(.is-active) {
@@ -233,12 +269,12 @@
     border-color: var(--text);
     color: var(--text);
     box-shadow: 1.5px 1.5px 0 var(--shadow-color);
-    translate: 0 -1px;
+    --hy: -1px;
   }
 }
 
 .channel-tab-btn:not(.is-active):not(:disabled):active {
-  translate: 0 1px;
+  --hy: 1px;
   box-shadow: none;
 }
 
@@ -322,6 +358,16 @@
     transform: none !important;
   }
 
+  .header-brand-wordmark {
+    height: 1.85rem !important;
+    width: auto !important;
+    max-width: 44vw;
+  }
+
+  .footer-brand-wordmark {
+    height: 1.95rem !important;
+  }
+
   .header-brand-tagline {
     font-size: 0.8rem !important;
     margin-top: 0.05rem !important;
@@ -390,6 +436,10 @@
   .header-brand-text:hover > .header-brand-text-face,
   .header-brand-text:hover .font-marker,
   .header-brand-text:hover .header-brand-tagline {
+    --hx: 0px !important;
+    --hy: 0px !important;
+    --hr: 0deg !important;
+    --hs: 1 !important;
     transform: none !important;
     rotate: 0deg !important;
     translate: 0 0 !important;
@@ -663,6 +713,10 @@
   .marker-button:active,
   .layout-b-cell:hover,
   .layout-b-stamp-box:hover {
+    --hx: 0px !important;
+    --hy: 0px !important;
+    --hr: 0deg !important;
+    --hs: 1 !important;
     rotate: 0deg !important;
     transform: none !important;
     translate: 0 0 !important;
@@ -1495,6 +1549,10 @@
 
   .header-brand-title {
     font-size: 1.15rem !important;
+  }
+
+  .header-brand-wordmark {
+    height: 1.6rem !important;
   }
 
   .header-brand-tagline {

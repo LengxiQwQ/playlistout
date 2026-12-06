@@ -20,24 +20,9 @@ select {
   text-rendering: optimizeLegibility;
 }
 
-/* Ensure rotated stickers and stationery cards keep sharp edges without GPU raster downsampling */
-.ui-face,
-.sticker,
-.sticker-face,
-.sticky-note-card,
-.journal-paper,
-.plugin-app-card,
-.info-note-card,
-.stats-card,
-.developer-method,
-.layout-b-cell,
-.layout-b-stamp-box,
-.marker-button,
-.marker-button-face {
-  -webkit-backface-visibility: hidden;
-  backface-visibility: hidden;
-  transform-style: flat;
-}
+/* Text-bearing cards and controls intentionally avoid forced `backface-visibility: hidden`
+ * so Chromium keeps them on Skia's direct vector paint path during @property 2D transforms
+ * instead of promoting them to a frozen 1x GPU bitmap texture. */
 
 /* Typography utility classes */
 .font-marker {

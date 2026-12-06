@@ -55,27 +55,33 @@
   box-shadow: 2px 2px 0 var(--shadow-color);
   display: flex;
   flex-direction: column;
-  transition: transform 0.18s ease, box-shadow 0.18s ease, background-color 0.18s ease;
+  --hx: 0px;
+  --hy: 0px;
+  --hr: 0deg;
+  --hs: 1;
+  transform: translate(var(--hx), var(--hy)) rotate(var(--hr)) scale(var(--hs));
+  transition: --hy 0.18s ease, --hr 0.18s ease, box-shadow 0.18s ease, background-color 0.18s ease;
 }
 
 @media (hover: hover) and (pointer: fine) {
   .desktop-step-card:hover {
-    transform: translateY(-3px);
+    --hy: -3px;
+    --hr: 0deg;
     box-shadow: 4px 4px 0 var(--shadow-color);
     background: var(--bg-surface);
   }
 }
 
 .desktop-step-card:nth-child(1) {
-  transform: rotate(-0.3deg);
+  --hr: -0.3deg;
 }
 
 .desktop-step-card:nth-child(2) {
-  transform: rotate(0.4deg);
+  --hr: 0.4deg;
 }
 
 .desktop-step-card:nth-child(3) {
-  transform: rotate(-0.2deg);
+  --hr: -0.2deg;
 }
 
 .desktop-step-title {
@@ -166,14 +172,19 @@
   border-radius: 255px 15px 225px 15px / 15px 225px 15px 255px;
   border: 2.5px solid var(--line-ink);
   box-shadow: 4px 5px 0 var(--shadow-color);
-  transform: rotate(-0.4deg);
-  transition: transform 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
+  --hx: 0px;
+  --hy: 0px;
+  --hr: -0.4deg;
+  --hs: 1;
+  transform: translate(var(--hx), var(--hy)) rotate(var(--hr)) scale(var(--hs));
+  transition: --hx 0.15s ease, --hy 0.15s ease, --hr 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
   cursor: pointer;
 }
 
 @media (hover: hover) and (pointer: fine) {
   .desktop-single-download-btn:hover {
-    transform: translateY(-2px) rotate(0.3deg);
+    --hy: -2px;
+    --hr: 0.3deg;
     box-shadow: 6px 7px 0 var(--shadow-color);
     background: var(--btn-primary-hover);
     color: var(--text-on-accent) !important;
@@ -181,7 +192,9 @@
 }
 
 .desktop-single-download-btn:active {
-  transform: translate(2px, 2px);
+  --hx: 2px;
+  --hy: 2px;
+  --hr: 0deg;
   box-shadow: 2px 2px 0 var(--shadow-color);
 }
 
@@ -209,26 +222,29 @@
   border-radius: 10px;
   padding: 0.42rem 0.85rem;
   box-shadow: 2px 3px 0 var(--shadow-color);
-  translate: 0 0;
-  rotate: 0.4deg;
+  --hx: 0px;
+  --hy: 0px;
+  --hr: 0.4deg;
+  --hs: 1;
+  transform: translate(var(--hx), var(--hy)) rotate(var(--hr)) scale(var(--hs));
   font-family: var(--font-handwriting, cursive);
   font-weight: 700;
   font-size: 1.05rem;
   line-height: 1.2;
-  transition: translate 180ms var(--ease-bouncy), rotate 180ms var(--ease-bouncy), box-shadow 180ms ease, background-color 180ms ease;
+  transition: --hy 180ms var(--ease-bouncy), --hr 180ms var(--ease-bouncy), box-shadow 180ms ease, background-color 180ms ease;
   white-space: nowrap;
 }
 
 @media (hover: hover) and (pointer: fine) {
   .header-desktop-btn:hover > .header-desktop-btn-face {
-    translate: 0 -2px;
-    rotate: -1deg;
+    --hy: -2px;
+    --hr: -1deg;
     box-shadow: 3px 5px 0 var(--shadow-color);
   }
 }
 
 .header-desktop-btn:active > .header-desktop-btn-face {
-  translate: 0 1px;
+  --hy: 1px;
   box-shadow: 1px 1px 0 var(--shadow-color);
 }
 

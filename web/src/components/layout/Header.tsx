@@ -2,6 +2,7 @@ import React from 'react';
 import { useTranslation } from '../../i18n';
 import { LanguageSwitcher } from '../settings/LanguageSwitcher';
 import { ThemeSwitcher } from '../settings/ThemeSwitcher';
+import { useTheme } from '../../theme';
 
 export interface HeaderProps {
   onBrandClick?: () => void;
@@ -42,6 +43,9 @@ const DownloadIcon: React.FC<{ size?: number }> = ({ size = 18 }) => (
 
 export const Header: React.FC<HeaderProps> = React.memo(({ onBrandClick }) => {
   const { t } = useTranslation();
+  const { resolvedTheme } = useTheme();
+  const wordmarkWebpSrc = resolvedTheme === 'dark' ? '/brand-wordmark-dark.webp' : '/brand-wordmark-light.webp';
+  const wordmarkPngSrc = resolvedTheme === 'dark' ? '/brand-wordmark-dark.png' : '/brand-wordmark-light.png';
 
   return (
     <header
@@ -127,7 +131,18 @@ export const Header: React.FC<HeaderProps> = React.memo(({ onBrandClick }) => {
             }}
           >
             <h1 className="font-marker header-brand-title">
-              Playlist Out
+              <picture>
+                <source srcSet={wordmarkWebpSrc} type="image/webp" />
+                <img
+                  src={wordmarkPngSrc}
+                  alt=""
+                  aria-hidden="true"
+                  className="header-brand-wordmark"
+                  width={440}
+                  height={160}
+                />
+              </picture>
+              <span className="sr-only">Playlist Out</span>
             </h1>
             <div className="header-brand-tagline font-handwriting">
               {t.header.brandTagline}

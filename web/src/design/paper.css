@@ -17,15 +17,6 @@ summary,
 html,
 body {
   background-color: var(--bg-page);
-  background-image:
-    url('/paper-grain.png'),
-    radial-gradient(circle, var(--rule-dot) 1.15px, transparent 1.7px);
-  background-size:
-    256px 256px,
-    calc(var(--ruled-line-height, 38px) / 2) calc(var(--ruled-line-height, 38px) / 2);
-  background-position:
-    0 0,
-    0 calc(var(--ruled-line-height, 38px) / 2 - 1px);
   color: var(--text);
   font-family: var(--font-sans, sans-serif);
   line-height: 1.6;
@@ -36,6 +27,18 @@ body {
   position: relative;
 }
 
+body {
+  background-image:
+    url('/paper-grain.png'),
+    radial-gradient(circle, var(--rule-dot) 1.15px, transparent 1.7px);
+  background-size:
+    256px 256px,
+    calc(var(--ruled-line-height, 38px) / 2) calc(var(--ruled-line-height, 38px) / 2);
+  background-position:
+    0 0,
+    0 calc(var(--ruled-line-height, 38px) / 2 - 1px);
+}
+
 /* Warm pastel glow that stays behind the page while scrolling (strawberry / mint / lemon / taro) */
 body::before {
   content: '';
@@ -43,6 +46,8 @@ body::before {
   inset: 0;
   z-index: -2;
   pointer-events: none;
+  contain: strict;
+  transform: translateZ(0);
   background:
     radial-gradient(38rem 26rem at 6% 4%, var(--ambient-glow-1), transparent 70%),
     radial-gradient(34rem 24rem at 96% 10%, var(--ambient-glow-2), transparent 70%),
@@ -394,26 +399,31 @@ body::before {
   width: 100%;
   min-width: 0;
   box-sizing: border-box;
-  translate: 0 0;
-  rotate: var(--rot, 0deg);
-  scale: 1;
+  --hx: 0px;
+  --hy: 0px;
+  --hr: 0deg;
+  --hs: 1;
+  transform: translate(var(--hx), var(--hy)) rotate(calc(var(--rot, 0deg) + var(--hr))) scale(var(--hs));
 }
 
 /* Base Sticker */
 .sticker {
   --rot: 0deg;
+  --hx: 0px;
+  --hy: 0px;
+  --hr: 0deg;
+  --hs: 1;
   border: 2px solid var(--line-ink);
   box-shadow: var(--shadow-sticker);
   background-image: url('/paper-grain.png');
   background-repeat: repeat;
   background-size: 256px 256px;
-  translate: 0 0;
-  rotate: var(--rot, 0deg);
-  scale: 1;
+  transform: translate(var(--hx), var(--hy)) rotate(calc(var(--rot, 0deg) + var(--hr))) scale(var(--hs));
   transition:
-    translate 0.16s ease,
-    rotate 0.16s ease,
-    scale 0.16s ease,
+    --hx 0.16s ease,
+    --hy 0.16s ease,
+    --hr 0.16s ease,
+    --hs 0.16s ease,
     box-shadow 0.16s ease,
     background-color 0.15s ease,
     color 0.15s ease,
@@ -431,8 +441,8 @@ body::before {
   .sticker-hitbox:not(:disabled):not([aria-disabled="true"]):hover > .sticker-face,
   .sticker[role="button"]:not([aria-disabled="true"]):hover,
   .sticker.clickable:hover {
-    translate: 0 -2px;
-    rotate: calc(var(--rot, 0deg) - 0.8deg);
+    --hy: -2px;
+    --hr: -0.8deg;
     box-shadow: 4px 5px 0 var(--shadow-color);
   }
 }
@@ -440,8 +450,9 @@ body::before {
 .sticker-hitbox:not(:disabled):not([aria-disabled="true"]):active > .sticker-face,
 .sticker[role="button"]:not([aria-disabled="true"]):active,
 .sticker.clickable:active {
-  translate: 1px 1px;
-  rotate: var(--rot, 0deg);
+  --hx: 1px;
+  --hy: 1px;
+  --hr: 0deg;
   box-shadow: 1px 1px 0 var(--shadow-color);
 }
 
@@ -468,9 +479,10 @@ button.sticker:disabled,
 .sticker[aria-disabled="true"],
 .sticker.disabled {
   opacity: 0.45 !important;
-  translate: 0 0 !important;
-  rotate: var(--rot, 0deg) !important;
-  scale: 1 !important;
+  --hx: 0px !important;
+  --hy: 0px !important;
+  --hr: 0deg !important;
+  --hs: 1 !important;
   box-shadow: 2px 2px 0 var(--shadow-color) !important;
 }
 
@@ -481,6 +493,10 @@ button.sticker:disabled,
 
 .marker-button > .marker-button-face {
   --rot: -0.5deg;
+  --hx: 0px;
+  --hy: 0px;
+  --hr: 0deg;
+  --hs: 1;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -490,14 +506,13 @@ button.sticker:disabled,
   box-shadow:
     inset 0 1px 0 color-mix(in srgb, var(--gloss) 52%, transparent),
     3px 3px 0 var(--shadow-color);
-  translate: 0 0;
-  rotate: var(--rot, -0.5deg);
-  scale: 1;
+  transform: translate(var(--hx), var(--hy)) rotate(calc(var(--rot, -0.5deg) + var(--hr))) scale(var(--hs));
   user-select: none;
   transition:
-    translate 0.16s ease,
-    rotate 0.16s ease,
-    scale 0.16s ease,
+    --hx 0.16s ease,
+    --hy 0.16s ease,
+    --hr 0.16s ease,
+    --hs 0.16s ease,
     box-shadow 0.16s ease,
     background-color 0.15s ease,
     color 0.15s ease,
@@ -506,8 +521,8 @@ button.sticker:disabled,
 
 @media (hover: hover) and (pointer: fine) {
   .marker-button:not(:disabled):hover > .marker-button-face {
-    translate: 0 -2px;
-    rotate: calc(var(--rot, -0.5deg) - 0.8deg);
+    --hy: -2px;
+    --hr: -0.8deg;
     box-shadow: 4px 5px 0 var(--shadow-color);
   }
 
@@ -521,8 +536,9 @@ button.sticker:disabled,
 }
 
 .marker-button:not(:disabled):active > .marker-button-face {
-  translate: 1px 1px;
-  rotate: var(--rot, -0.5deg);
+  --hx: 1px;
+  --hy: 1px;
+  --hr: 0deg;
   box-shadow: 1px 1px 0 var(--shadow-color);
 }
 
@@ -535,9 +551,10 @@ button.sticker:disabled,
   background-color: var(--btn-primary-bg) !important;
   color: var(--text-on-accent) !important;
   border-color: var(--line-ink) !important;
-  translate: 0 0 !important;
-  rotate: var(--rot, -0.5deg) !important;
-  scale: 1 !important;
+  --hx: 0px !important;
+  --hy: 0px !important;
+  --hr: 0deg !important;
+  --hs: 1 !important;
   box-shadow: 2px 2px 0 var(--shadow-color) !important;
 }
 
@@ -658,8 +675,8 @@ button.sticker:disabled,
 
 .quick-samples-toggle > .quick-samples-toggle-face {
   transition:
-    translate 180ms var(--ease-bouncy),
-    rotate 180ms var(--ease-bouncy),
+    --hy 180ms var(--ease-bouncy),
+    --hr 180ms var(--ease-bouncy),
     background-color 180ms ease,
     border-color 180ms ease,
     color 180ms ease;
@@ -670,12 +687,12 @@ button.sticker:disabled,
     background: color-mix(in srgb, var(--shadow-color) 8%, transparent) !important;
     border-color: color-mix(in srgb, var(--shadow-color) 55%, transparent) !important;
     color: var(--text) !important;
-    translate: 0 -1.5px;
+    --hy: -1.5px;
   }
 }
 
 .quick-samples-toggle:active > .quick-samples-toggle-face {
-  translate: 0 0;
+  --hy: 0px;
 }
 
 /* Result Paper Section - Ensure clean default sans-serif for content readability */
@@ -725,25 +742,28 @@ button.sticker:disabled,
   padding: 0.42rem 0.85rem;
   border-radius: 10px;
   box-shadow: 2px 3px 0 var(--shadow-color);
-  translate: 0 0;
-  rotate: 0.4deg;
+  --hx: 0px;
+  --hy: 0px;
+  --hr: 0.4deg;
+  --hs: 1;
+  transform: translate(var(--hx), var(--hy)) rotate(var(--hr)) scale(var(--hs));
   font-family: var(--font-handwriting, cursive);
   font-weight: 700;
   font-size: 1.05rem;
   line-height: 1.2;
-  transition: translate 180ms var(--ease-bouncy), rotate 180ms var(--ease-bouncy), box-shadow 180ms ease;
+  transition: --hy 180ms var(--ease-bouncy), --hr 180ms var(--ease-bouncy), box-shadow 180ms ease;
 }
 
 @media (hover: hover) and (pointer: fine) {
   .font-picker-button:hover > .style-picker-button-face {
-    translate: 0 -2px;
-    rotate: -1deg;
+    --hy: -2px;
+    --hr: -1deg;
     box-shadow: 3px 5px 0 var(--shadow-color);
   }
 }
 
 .font-picker-button:active > .style-picker-button-face {
-  translate: 0 1px;
+  --hy: 1px;
   box-shadow: 1px 1px 0 var(--shadow-color);
 }
 
@@ -777,27 +797,30 @@ button.sticker:disabled,
   box-shadow:
     inset 0 1px 0 color-mix(in srgb, var(--gloss) 60%, transparent),
     2px 3px 0 var(--shadow-color);
-  translate: 0 0;
-  rotate: -0.5deg;
+  --hx: 0px;
+  --hy: 0px;
+  --hr: -0.5deg;
+  --hs: 1;
+  transform: translate(var(--hx), var(--hy)) rotate(var(--hr)) scale(var(--hs));
   font-family: var(--font-handwriting, cursive);
   font-weight: 700;
   font-size: 1.05rem;
   line-height: 1.2;
-  transition: translate 180ms var(--ease-bouncy), rotate 180ms var(--ease-bouncy), box-shadow 180ms ease, background-color 180ms ease;
+  transition: --hy 180ms var(--ease-bouncy), --hr 180ms var(--ease-bouncy), box-shadow 180ms ease, background-color 180ms ease;
   white-space: nowrap;
 }
 
 @media (hover: hover) and (pointer: fine) {
   .header-github-btn:hover > .header-github-btn-face {
-    translate: 0 -2px;
-    rotate: -1deg;
+    --hy: -2px;
+    --hr: -1deg;
     box-shadow: 3px 5px 0 var(--shadow-color);
     color: var(--text);
   }
 }
 
 .header-github-btn:active > .header-github-btn-face {
-  translate: 0 1px;
+  --hy: 1px;
   box-shadow: 1px 1px 0 var(--shadow-color);
 }
 
@@ -810,19 +833,20 @@ button.sticker:disabled,
   box-shadow:
     inset 0 1px 0 color-mix(in srgb, var(--gloss) 60%, transparent),
     2px 3px 0 var(--shadow-color) !important;
-  transition: translate 180ms var(--ease-bouncy), rotate 180ms var(--ease-bouncy), box-shadow 180ms ease !important;
+  transform: translate(var(--hx), var(--hy)) rotate(var(--hr)) scale(var(--hs));
+  transition: --hy 180ms var(--ease-bouncy), --hr 180ms var(--ease-bouncy), box-shadow 180ms ease !important;
 }
 
 @media (hover: hover) and (pointer: fine) {
   .header-lang-btn:hover > .sticker-face {
-    translate: 0 -2px;
-    rotate: -1deg;
+    --hy: -2px;
+    --hr: -1deg;
     box-shadow: 3px 5px 0 var(--shadow-color) !important;
   }
 }
 
 .header-lang-btn:active > .sticker-face {
-  translate: 0 1px;
+  --hy: 1px;
   box-shadow: 1px 1px 0 var(--shadow-color) !important;
 }
 
@@ -992,7 +1016,8 @@ button.sticker:disabled,
   border: 1.5px solid var(--line-ink) !important;
   border-radius: 10px !important;
   box-shadow: 2px 3px 0 var(--shadow-color) !important;
-  transition: translate 180ms var(--ease-bouncy), rotate 180ms var(--ease-bouncy), box-shadow 180ms ease, filter 180ms ease;
+  transform: translate(var(--hx), var(--hy)) rotate(var(--hr)) scale(var(--hs));
+  transition: --hy 180ms var(--ease-bouncy), --hr 180ms var(--ease-bouncy), box-shadow 180ms ease, filter 180ms ease;
 }
 
 .footer-pill-link.footer-pill-mint > .footer-pill-face {
@@ -1018,29 +1043,29 @@ button.sticker:disabled,
 @media (hover: hover) and (pointer: fine) {
   .footer-pill-link:hover > .footer-pill-face {
     color: var(--text) !important;
-    translate: 0 -2px;
-    rotate: -1deg;
+    --hy: -2px;
+    --hr: -1deg;
     box-shadow: 3px 5px 0 var(--shadow-color) !important;
     filter: brightness(0.98);
   }
 }
 
 .footer-pill-link:active > .footer-pill-face {
-  translate: 0 1px;
+  --hy: 1px;
   box-shadow: 1px 1px 0 var(--shadow-color) !important;
 }
 
 .footer-pill-link.is-active > .footer-pill-face {
-  translate: 0 1px !important;
-  rotate: 0deg !important;
+  --hy: 1px !important;
+  --hr: 0deg !important;
   box-shadow: 1px 1px 0 var(--shadow-color) !important;
   filter: brightness(0.95);
 }
 
 @media (hover: hover) and (pointer: fine) {
   .footer-pill-link.is-active:hover > .footer-pill-face {
-    translate: 0 1px !important;
-    rotate: 0deg !important;
+    --hy: 1px !important;
+    --hr: 0deg !important;
     box-shadow: 1px 1px 0 var(--shadow-color) !important;
     filter: brightness(0.95);
   }
@@ -1076,19 +1101,31 @@ button.sticker:disabled,
   align-items: center;
   justify-content: center;
   border-radius: 12px;
-  transition: scale 0.22s var(--ease-bouncy), rotate 0.22s var(--ease-bouncy);
+  transition: --hs 0.22s var(--ease-bouncy), --hr 0.22s var(--ease-bouncy);
 }
 
 @media (hover: hover) and (pointer: fine) {
   .header-logo-link:hover > .header-logo-face {
-    scale: 1.08;
-    rotate: -4deg;
+    --hs: 1.08;
+    --hr: -4deg;
   }
 }
 
 .header-logo-link:active > .header-logo-face {
-  scale: 0.94;
-  rotate: 0deg;
+  --hs: 0.94;
+  --hr: 0deg;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }
 
 .header-brand-text {
@@ -1097,12 +1134,12 @@ button.sticker:disabled,
 }
 
 .header-brand-text > .header-brand-text-face {
-  transition: translate 0.18s ease, scale 0.18s ease;
+  transition: --hy 0.18s ease, --hs 0.18s ease;
 }
 
 @media (hover: hover) and (pointer: fine) {
   .header-brand-text:hover > .header-brand-text-face {
-    translate: 0 -1.5px;
+    --hy: -1.5px;
   }
 
   .header-brand-text:hover .font-marker {
@@ -1115,17 +1152,18 @@ button.sticker:disabled,
 }
 
 .header-brand-text:active > .header-brand-text-face {
-  translate: 0 1px;
-  scale: 0.99;
+  --hy: 1px;
+  --hs: 0.99;
 }
 
 .header-brand-tagline {
   font-family: var(--font-handwriting, cursive);
-  font-size: 1.05rem;
+  font-size: 0.92rem;
   font-weight: 500;
   color: var(--text-muted);
-  margin-top: 0.15rem;
-  letter-spacing: 0.02em;
+  margin-top: -0.2rem;
+  padding-left: 0.3rem;
+  letter-spacing: 0.03em;
   line-height: 1.1;
   text-align: left;
   transition: color 0.18s ease;
@@ -1150,12 +1188,12 @@ button.sticker:disabled,
   font-weight: 700;
   box-shadow: 2px 3px 0 var(--shadow-color);
   line-height: 1.2;
-  transition: translate 180ms var(--ease-bouncy), rotate 180ms var(--ease-bouncy), box-shadow 180ms ease;
+  transition: --hy 180ms var(--ease-bouncy), --hr 180ms var(--ease-bouncy), box-shadow 180ms ease;
   white-space: nowrap;
 }
 
 .header-drawer-btn:active > .header-drawer-btn-face {
-  translate: 0 1px;
+  --hy: 1px;
   box-shadow: 1px 1px 0 var(--shadow-color);
 }
 
@@ -1186,19 +1224,20 @@ button.sticker:disabled,
   border-radius: 8px;
   padding: 0.65rem 0.75rem;
   box-shadow: 2px 2px 0 var(--shadow-color);
-  transition: translate 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;
+  transition: --hx 0.15s ease, --hy 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;
   width: 100%;
 }
 
 @media (hover: hover) and (pointer: fine) {
   .mobile-font-card:hover > .mobile-card-face {
     background: var(--bg-surface);
-    translate: 0 -1px;
+    --hy: -1px;
   }
 }
 
 .mobile-font-card:active > .mobile-card-face {
-  translate: 1px 1px;
+  --hx: 1px;
+  --hy: 1px;
   box-shadow: 1px 1px 0 var(--shadow-color);
 }
 
@@ -1276,19 +1315,20 @@ button.sticker:disabled,
   border-radius: 8px;
   padding: 0.65rem 0.75rem;
   box-shadow: 2px 2px 0 var(--shadow-color);
-  transition: translate 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;
+  transition: --hx 0.15s ease, --hy 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;
   width: 100%;
 }
 
 @media (hover: hover) and (pointer: fine) {
   .mobile-lang-card:hover > .mobile-card-face {
     background: var(--bg-surface);
-    translate: 0 -1px;
+    --hy: -1px;
   }
 }
 
 .mobile-lang-card:active > .mobile-card-face {
-  translate: 1px 1px;
+  --hx: 1px;
+  --hy: 1px;
   box-shadow: 1px 1px 0 var(--shadow-color);
 }
 
@@ -1348,19 +1388,19 @@ button.sticker:disabled,
   color: var(--text-faint);
   font-size: 1rem;
   padding: 0.25rem 0.5rem;
-  transition: scale 0.15s ease, rotate 0.15s ease, color 0.15s ease;
+  transition: --hs 0.15s ease, --hr 0.15s ease, color 0.15s ease;
 }
 
 @media (hover: hover) and (pointer: fine) {
   .btn-paper-clear:hover > .btn-paper-clear-face {
     color: var(--text) !important;
-    scale: 1.2;
-    rotate: 90deg;
+    --hs: 1.2;
+    --hr: 90deg;
   }
 }
 
 .btn-paper-clear:active > .btn-paper-clear-face {
-  scale: 0.95;
+  --hs: 0.95;
 }
 
 /* Modal Close Button (>= 44x44 touch target via pseudo-element without changing 32px visual circle) */
@@ -1377,13 +1417,13 @@ button.sticker:disabled,
 }
 
 .btn-modal-close > .btn-modal-close-face {
-  transition: translate 0.15s ease, rotate 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+  transition: --hx 0.15s ease, --hy 0.15s ease, --hr 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease, color 0.15s ease;
 }
 
 @media (hover: hover) and (pointer: fine) {
   .btn-modal-close:hover > .btn-modal-close-face {
-    translate: 0 -2px !important;
-    rotate: 90deg !important;
+    --hy: -2px !important;
+    --hr: 90deg !important;
     box-shadow: 3px 4px 0 var(--shadow-color) !important;
     background-color: var(--tint-lemon-bg) !important;
     color: var(--text) !important;
@@ -1391,18 +1431,20 @@ button.sticker:disabled,
 }
 
 .btn-modal-close:active > .btn-modal-close-face {
-  translate: 1px 1px !important;
+  --hx: 1px !important;
+  --hy: 1px !important;
   box-shadow: 1px 1px 0 var(--shadow-color) !important;
 }
 
 /* Result Return-to-Batch Button */
 .result-return-btn > .result-return-btn-face {
-  transition: translate 0.16s var(--ease-bouncy), box-shadow 0.16s ease, background-color 0.15s ease;
+  transition: --hx 0.16s var(--ease-bouncy), --hy 0.16s var(--ease-bouncy), box-shadow 0.16s ease, background-color 0.15s ease;
 }
 
 @media (hover: hover) and (pointer: fine) {
   .result-return-btn:hover > .result-return-btn-face {
-    translate: -2px -1.5px;
+    --hx: -2px;
+    --hy: -1.5px;
     box-shadow: 3px 4px 0 var(--shadow-color) !important;
     background-color: var(--tint-strawberry-bg) !important;
   }
@@ -1422,7 +1464,8 @@ button.sticker:disabled,
 }
 
 .result-return-btn:active > .result-return-btn-face {
-  translate: 1px 1px;
+  --hx: 1px;
+  --hy: 1px;
   box-shadow: 1px 1px 0 var(--shadow-color) !important;
 }
 
@@ -1527,18 +1570,19 @@ button.sticker:disabled,
   background-image: url('/paper-grain.png');
   background-size: 180px 180px;
   border-radius: 9px !important;
-  transition: translate 0.15s ease, box-shadow 0.15s ease;
+  transition: --hx 0.15s ease, --hy 0.15s ease, box-shadow 0.15s ease;
 }
 
 @media (hover: hover) and (pointer: fine) {
   .sponsor-action-btn:hover > .sponsor-action-face {
-    translate: 0 -2px;
+    --hy: -2px;
     box-shadow: 3px 5px 0 var(--shadow-color) !important;
   }
 }
 
 .sponsor-action-btn:active > .sponsor-action-face {
-  translate: 1px 1px;
+  --hx: 1px;
+  --hy: 1px;
   box-shadow: 1px 1px 0 var(--shadow-color) !important;
 }
 
@@ -1642,20 +1686,21 @@ button.sticker:disabled,
   background-size: 180px 180px;
   color: var(--text);
   box-shadow: 1.5px 1.5px 0 var(--shadow-color);
-  transition: translate 0.12s ease, box-shadow 0.12s ease, background-color 0.15s ease;
+  transition: --hx 0.12s ease, --hy 0.12s ease, box-shadow 0.12s ease, background-color 0.15s ease;
   white-space: nowrap;
 }
 
 @media (hover: hover) and (pointer: fine) {
   .author-copy-btn:hover > .author-copy-face {
-    translate: 0 -1px;
+    --hy: -1px;
     box-shadow: 2px 2.5px 0 var(--shadow-color);
     background-color: var(--bg-sunken);
   }
 }
 
 .author-copy-btn:active > .author-copy-face {
-  translate: 1px 1px;
+  --hx: 1px;
+  --hy: 1px;
   box-shadow: 0.5px 0.5px 0 var(--shadow-color);
 }
 
@@ -1995,18 +2040,22 @@ button.sticker:disabled,
   line-height: 1.25;
   white-space: nowrap;
   box-shadow: 1.5px 1.5px 0 var(--shadow-color);
-  transition: translate 0.14s ease, box-shadow 0.14s ease, background-color 0.14s ease;
+  --hx: 0px;
+  --hy: 0px;
+  transform: translate(var(--hx), var(--hy));
+  transition: --hx 0.14s ease, --hy 0.14s ease, box-shadow 0.14s ease, background-color 0.14s ease;
 }
 
 @media (hover: hover) and (pointer: fine) {
   .table-action-pill:hover {
-    translate: 0 -1.5px;
+    --hy: -1.5px;
     box-shadow: 2.5px 3px 0 var(--shadow-color);
   }
 }
 
 .table-action-pill:active {
-  translate: 1px 1px;
+  --hx: 1px;
+  --hy: 1px;
   box-shadow: 0.5px 0.5px 0 var(--shadow-color);
 }
 
@@ -2026,7 +2075,7 @@ button.sticker:disabled,
 
 @media (hover: hover) and (pointer: fine) {
   .table-fullscreen-btn:hover {
-    translate: 0 -2px;
+    --hy: -2px;
     background-color: var(--tint-mint-bg);
     box-shadow: 3.5px 4.5px 0 var(--shadow-color);
   }
@@ -2330,18 +2379,22 @@ button.sticker:disabled,
   line-height: 1.2;
   cursor: pointer;
   white-space: nowrap;
-  transition: translate 0.14s ease, box-shadow 0.14s ease, background-color 0.14s ease;
+  --hx: 0px;
+  --hy: 0px;
+  transform: translate(var(--hx), var(--hy));
+  transition: --hx 0.14s ease, --hy 0.14s ease, box-shadow 0.14s ease, background-color 0.14s ease;
 }
 
 @media (hover: hover) and (pointer: fine) {
   .table-fullscreen-close-btn:hover {
-    translate: 0 -1.5px;
+    --hy: -1.5px;
     box-shadow: 3.5px 4px 0 var(--shadow-color);
   }
 }
 
 .table-fullscreen-close-btn:active {
-  translate: 1.5px 1.5px;
+  --hx: 1.5px;
+  --hy: 1.5px;
   box-shadow: 1px 1px 0 var(--shadow-color);
 }
 
@@ -2545,7 +2598,10 @@ button.sticker:disabled,
   cursor: pointer;
   white-space: nowrap;
   box-shadow: 1.5px 1.5px 0 var(--shadow-color);
-  transition: translate 0.13s ease, box-shadow 0.13s ease, background-color 0.13s ease;
+  --hx: 0px;
+  --hy: 0px;
+  transform: translate(var(--hx), var(--hy));
+  transition: --hx 0.13s ease, --hy 0.13s ease, box-shadow 0.13s ease, background-color 0.13s ease;
 }
 
 .table-workbench-btn.is-active {
@@ -2564,13 +2620,14 @@ button.sticker:disabled,
 
 @media (hover: hover) and (pointer: fine) {
   .table-workbench-btn:not(:disabled):hover {
-    translate: 0 -1px;
+    --hy: -1px;
     box-shadow: 2.5px 2.5px 0 var(--shadow-color);
   }
 }
 
 .table-workbench-btn:not(:disabled):active {
-  translate: 1px 1px;
+  --hx: 1px;
+  --hy: 1px;
   box-shadow: 0.5px 0.5px 0 var(--shadow-color);
 }
 
@@ -3287,38 +3344,51 @@ body.has-fullscreen-table .sticky-note-card::before {
    ========================================================================== */
 
 /* Disambiguation Modal Cards & Cancel Button */
+.disambiguation-card {
+  --hx: 0px;
+  --hy: 0px;
+  transform: translate(var(--hx), var(--hy));
+}
+
 .disambiguation-cancel-btn {
   background-color: var(--bg-surface);
-  transition: translate 0.14s ease, box-shadow 0.14s ease, background-color 0.14s ease;
+  --hx: 0px;
+  --hy: 0px;
+  transform: translate(var(--hx), var(--hy));
+  transition: --hx 0.14s ease, --hy 0.14s ease, box-shadow 0.14s ease, background-color 0.14s ease;
 }
 
 @media (hover: hover) and (pointer: fine) {
   .disambiguation-card:hover {
-    translate: 0 -2px;
+    --hy: -2px;
     box-shadow: 4px 5px 0 var(--shadow-color);
     filter: brightness(0.985);
   }
 
   .disambiguation-cancel-btn:hover {
-    translate: 0 -1.5px;
+    --hy: -1.5px;
     background-color: var(--tint-lemon-bg);
     box-shadow: 3px 3.5px 0 var(--shadow-color);
   }
 }
 
 .disambiguation-card:active {
-  translate: 1px 1px;
+  --hx: 1px;
+  --hy: 1px;
   box-shadow: 1px 1px 0 var(--shadow-color);
 }
 
 .disambiguation-cancel-btn:active {
-  translate: 1px 1px;
+  --hx: 1px;
+  --hy: 1px;
   box-shadow: 1px 1px 0 var(--shadow-color);
 }
 
 /* Migration Help Tooltip Trigger */
 .migration-help-btn {
-  transition: translate 0.14s ease, box-shadow 0.14s ease, background-color 0.14s ease, border-color 0.14s ease;
+  --hy: 0px;
+  transform: translateY(var(--hy));
+  transition: --hy 0.14s ease, box-shadow 0.14s ease, background-color 0.14s ease, border-color 0.14s ease;
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -3326,12 +3396,12 @@ body.has-fullscreen-table .sticky-note-card::before {
     background-color: var(--tint-lemon-bg) !important;
     border-color: var(--line-ink) !important;
     box-shadow: 1.5px 1.5px 0 var(--shadow-color);
-    translate: 0 -1px;
+    --hy: -1px;
   }
 }
 
 .migration-help-btn:active {
-  translate: 0 1px;
+  --hy: 1px;
   box-shadow: none;
 }
 
@@ -3343,6 +3413,9 @@ body.has-fullscreen-table .sticky-note-card::before {
 
 .kugou-jump-app-btn {
   background-color: var(--primary);
+  --hy: 0px;
+  transform: translateY(var(--hy));
+  transition: --hy 0.14s ease, background-color 0.14s ease, box-shadow 0.14s ease;
 }
 
 .kugou-credential-copy-btn {
@@ -3354,7 +3427,9 @@ body.has-fullscreen-table .sticky-note-card::before {
   color: var(--text);
   cursor: pointer;
   font-weight: 500;
-  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease, transform 0.14s ease;
+  --hy: 0px;
+  transform: translateY(var(--hy));
+  transition: --hy 0.14s ease, background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
 }
 
 .kugou-credential-copy-btn.is-copied {
@@ -3372,7 +3447,7 @@ body.has-fullscreen-table .sticky-note-card::before {
 
   .kugou-jump-app-btn:hover {
     background-color: var(--tint-sky-fg);
-    translate: 0 -1.5px;
+    --hy: -1.5px;
     box-shadow: 0 4px 10px color-mix(in srgb, var(--hue-sky) 30%, transparent) !important;
   }
 
@@ -3384,7 +3459,7 @@ body.has-fullscreen-table .sticky-note-card::before {
 
 .kugou-credential-copy-btn:active,
 .kugou-jump-app-btn:active {
-  translate: 0 1px;
+  --hy: 1px;
 }
 
 /* User Playlists Batch Controls */
@@ -3404,9 +3479,8 @@ body.has-fullscreen-table .sticky-note-card::before {
 
 .user-playlists-format-face {
   --chip-y: 0px;
-  translate: 0 var(--chip-y, 0px);
-  rotate: var(--rot, 0deg);
-  transition: translate 0.15s ease, box-shadow 0.15s ease, opacity 0.15s ease, border-color 0.15s ease;
+  --hy: var(--chip-y, 0px);
+  transition: --hx 0.15s ease, --hy 0.15s ease, box-shadow 0.15s ease, opacity 0.15s ease, border-color 0.15s ease;
 }
 
 .user-playlists-cancel-btn {
@@ -3443,7 +3517,10 @@ body.has-fullscreen-table .sticky-note-card::before {
   color: var(--tint-strawberry-fg);
   font-weight: 700;
   font-size: 1rem;
-  transition: translate 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
+  --hx: 0px;
+  --hy: 0px;
+  transform: translate(var(--hx), var(--hy));
+  transition: --hx 0.15s ease, --hy 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
 }
 
 .user-playlists-view-btn {
@@ -3456,7 +3533,10 @@ body.has-fullscreen-table .sticky-note-card::before {
   color: var(--text);
   cursor: pointer;
   font-weight: 700;
-  transition: translate 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
+  --hx: 0px;
+  --hy: 0px;
+  transform: translate(var(--hx), var(--hy));
+  transition: --hx 0.15s ease, --hy 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -3466,7 +3546,7 @@ body.has-fullscreen-table .sticky-note-card::before {
   }
 
   .user-playlists-format-chip:not(:disabled):hover > .user-playlists-format-face {
-    translate: 0 -3px;
+    --hy: -3px;
     box-shadow: 3px 4px 0 var(--shadow-color) !important;
     opacity: 1 !important;
     border-color: var(--line-ink) !important;
@@ -3485,25 +3565,27 @@ body.has-fullscreen-table .sticky-note-card::before {
   }
 
   .user-playlists-select-all-btn:hover {
-    translate: 0 -1.5px;
+    --hy: -1.5px;
     background-color: var(--tint-strawberry-bg);
     box-shadow: 3px 3.5px 0 var(--shadow-color);
   }
 
   .user-playlists-view-btn:hover {
-    translate: 0 -1.5px;
+    --hy: -1.5px;
     background-color: var(--tint-sky-bg);
     box-shadow: 3px 3.5px 0 var(--shadow-color);
   }
 }
 
 .user-playlists-format-chip:not(:disabled):active > .user-playlists-format-face {
-  translate: 1px 1px;
+  --hx: 1px;
+  --hy: 1px;
   box-shadow: 1px 1px 0 var(--shadow-color) !important;
 }
 
 .user-playlists-select-all-btn:active,
 .user-playlists-view-btn:active {
-  translate: 1px 1px;
+  --hx: 1px;
+  --hy: 1px;
   box-shadow: 1px 1px 0 var(--shadow-color);
 }

@@ -104,7 +104,7 @@ export const DisambiguationModal: React.FC<DisambiguationModalProps> = ({
           border: `2px solid ${accentColor}`,
           borderRadius: '8px',
           cursor: 'pointer',
-          transition: 'translate 0.15s ease, box-shadow 0.15s ease, filter 0.15s ease',
+          transition: '--hx 0.15s ease, --hy 0.15s ease, box-shadow 0.15s ease, filter 0.15s ease',
           marginBottom: '0.65rem',
           textAlign: 'left',
           width: '100%',

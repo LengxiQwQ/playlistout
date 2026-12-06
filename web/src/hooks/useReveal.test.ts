@@ -212,4 +212,76 @@ describe('useReveal & Reveal System', () => {
     expect(box).toHaveAttribute('data-reveal-stagger', 'true');
     expect(box).not.toHaveAttribute('data-reveal');
   });
+
+  it('reveals via direct DOM mutation without re-rendering children and survives parent re-renders', () => {
+    vi.stubEnv('MODE', 'development');
+    let observerCallback: IntersectionObserverCallback | null = null;
+
+    class MockIntersectionObserver {
+      constructor(cb: IntersectionObserverCallback) {
+        observerCallback = cb;
+      }
+      observe = vi.fn();
+      unobserve = vi.fn();
+      disconnect = vi.fn();
+      takeRecords = () => [];
+      root = null;
+      rootMargin = '';
+      thresholds = [];
+    }
+
+    vi.stubGlobal('IntersectionObserver', MockIntersectionObserver);
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn().mockImplementation((query: string) => ({
+        matches: false,
+        media: query,
+        onchange: null,
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      })),
+    );
+    __resetRevealEnvForTests();
+
+    let childRenders = 0;
+    const Child = React.memo(() => {
+      childRenders += 1;
+      return React.createElement('span', null, 'zero-rerender child');
+    });
+
+    const { rerender } = render(
+      React.createElement(
+        Reveal,
+        { 'data-testid': 'zero-rerender-box', delay: 100 } as any,
+        React.createElement(Child),
+      ),
+    );
+
+    const box = screen.getByTestId('zero-rerender-box');
+    expect(box).toHaveAttribute('data-revealed', 'false');
+    expect(childRenders).toBe(1);
+
+    act(() => {
+      observerCallback?.(
+        [{ isIntersecting: true, target: box } as unknown as IntersectionObserverEntry],
+        {} as IntersectionObserver,
+      );
+    });
+
+    expect(box).toHaveAttribute('data-revealed', 'true');
+    expect(childRenders).toBe(1);
+
+    // Subsequent parent re-render must keep data-revealed="true"
+    rerender(
+      React.createElement(
+        Reveal,
+        { 'data-testid': 'zero-rerender-box', delay: 200 } as any,
+        React.createElement(Child),
+      ),
+    );
+    expect(box).toHaveAttribute('data-revealed', 'true');
+  });
 });

@@ -5,7 +5,7 @@ export interface AnimatedCounterProps {
   start?: boolean;
 }
 
-export const AnimatedCounter: React.FC<AnimatedCounterProps> = ({ value, start = true }) => {
+export const AnimatedCounter: React.FC<AnimatedCounterProps> = React.memo(({ value, start = true }) => {
   const isTestMode = typeof import.meta !== 'undefined' && import.meta.env?.MODE === 'test';
   const prefersReducedMotion =
     typeof window !== 'undefined' &&
@@ -25,8 +25,11 @@ export const AnimatedCounter: React.FC<AnimatedCounterProps> = ({ value, start =
       setDisplayValue(0);
       return;
     }
-    let startTimestamp: number | null = null;
     const startVal = latestDisplayRef.current;
+    if (startVal === value) {
+      return;
+    }
+    let startTimestamp: number | null = null;
     const duration = 750;
 
     let frameId: number;
@@ -34,7 +37,11 @@ export const AnimatedCounter: React.FC<AnimatedCounterProps> = ({ value, start =
       if (!startTimestamp) startTimestamp = timestamp;
       const progress = Math.min((timestamp - startTimestamp) / duration, 1);
       const ease = 1 - Math.pow(1 - progress, 3);
-      setDisplayValue(Math.round(startVal + (value - startVal) * ease));
+      const nextVal = Math.round(startVal + (value - startVal) * ease);
+      if (nextVal !== latestDisplayRef.current) {
+        latestDisplayRef.current = nextVal;
+        setDisplayValue(nextVal);
+      }
       if (progress < 1) {
         frameId = window.requestAnimationFrame(step);
       }
@@ -44,6 +51,7 @@ export const AnimatedCounter: React.FC<AnimatedCounterProps> = ({ value, start =
   }, [value, effectiveStart, isTestMode, prefersReducedMotion]);
 
   return <>{displayValue.toLocaleString()}</>;
-};
+});
+AnimatedCounter.displayName = 'AnimatedCounter';
 
 export default AnimatedCounter;

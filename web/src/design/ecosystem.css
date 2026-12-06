@@ -192,25 +192,30 @@
   font-size: 0.95rem;
   font-weight: 700;
   line-height: 1.3;
-  transition: color 150ms ease, translate 150ms ease;
+  --hy: 0px;
+  transform: translateY(var(--hy));
+  transition: color 150ms ease, --hy 150ms ease;
 }
 
 /* Cassette-shelf tactile styling for player cards (triggered on stationary [data-reveal-item] wrapper) */
 .plugin-app-card {
   position: relative;
-  translate: 0 0;
-  rotate: var(--rot, 0deg);
-  transition: translate 200ms var(--ease-bouncy), rotate 200ms var(--ease-bouncy), box-shadow 200ms ease;
+  --hx: 0px;
+  --hy: 0px;
+  --hr: 0deg;
+  --hs: 1;
+  transform: translate(var(--hx), var(--hy)) rotate(calc(var(--rot, 0deg) + var(--hr))) scale(var(--hs));
+  transition: --hx 200ms var(--ease-bouncy), --hy 200ms var(--ease-bouncy), --hr 200ms var(--ease-bouncy), box-shadow 200ms ease;
 }
 
 @media (hover: hover) and (pointer: fine) {
   .plugin-summary-toggle:hover > .plugin-summary-toggle-face {
     color: var(--text);
-    translate: 0 -1px;
+    --hy: -1px;
   }
 
   .plugin-app-grid > [data-reveal-item]:hover > .plugin-app-card {
-    translate: -4px 0;
+    --hx: -4px;
     box-shadow: 6px 7px 0 var(--shadow-color);
   }
 }

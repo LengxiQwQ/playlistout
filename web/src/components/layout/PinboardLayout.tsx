@@ -13,7 +13,7 @@ export interface PinboardLayoutSlots {
   footer: React.ReactNode;
 }
 
-const PushpinSvg: React.FC<{ color: string; rim: string; className?: string }> = ({
+const PushpinSvg: React.FC<{ color: string; rim: string; className?: string }> = React.memo(({
   color,
   rim,
   className = '',
@@ -38,9 +38,9 @@ const PushpinSvg: React.FC<{ color: string; rim: string; className?: string }> =
       fill="var(--gloss)"
     />
   </svg>
-);
+));
 
-const BinderClipSvg: React.FC = () => (
+const BinderClipSvg: React.FC = React.memo(() => (
   <svg
     className="layout-b-binder-clip"
     width="76"
@@ -67,12 +67,12 @@ const BinderClipSvg: React.FC = () => (
     <circle cx="22" cy="31" r="2" fill="var(--accent-strawberry)" />
     <circle cx="54" cy="31" r="2" fill="var(--accent-strawberry)" />
   </svg>
-);
+));
 
 /**
  * Default mobile pinboard layout (<= 768px: 软木板拼贴).
  */
-export const PinboardLayout: React.FC<{ slots: PinboardLayoutSlots }> = ({ slots }) => {
+export const PinboardLayout: React.FC<{ slots: PinboardLayoutSlots }> = React.memo(({ slots }) => {
   return (
     <div className="layout-b-root">
       {slots.header}
@@ -119,4 +119,5 @@ export const PinboardLayout: React.FC<{ slots: PinboardLayoutSlots }> = ({ slots
       {slots.footer}
     </div>
   );
-};
+});
+PinboardLayout.displayName = 'PinboardLayout';

@@ -1,5 +1,5 @@
-import React from 'react';
-import { useReveal } from '../../hooks/useReveal';
+import React, { useMemo } from 'react';
+import { useRevealDom } from '../../hooks/useReveal';
 
 export type RevealEffect =
   | 'fade-up'
@@ -25,7 +25,7 @@ interface RevealProps extends React.HTMLAttributes<HTMLElement> {
   children?: React.ReactNode;
 }
 
-export const Reveal: React.FC<RevealProps> = ({
+export const Reveal: React.FC<RevealProps> = React.memo(({
   as = 'div',
   effect = 'fade-up',
   delay = 0,
@@ -36,21 +36,26 @@ export const Reveal: React.FC<RevealProps> = ({
   children,
   ...rest
 }) => {
-  const { ref, revealed } = useReveal<HTMLElement>();
+  const { ref, revealedRef } = useRevealDom<HTMLElement>();
   const Tag = as as React.ElementType;
+  const mergedStyle = useMemo(
+    () => ({ ...style, '--reveal-delay': `${delay}ms`, '--rot': `${rot}deg` }) as React.CSSProperties,
+    [style, delay, rot],
+  );
   return (
     <Tag
       ref={ref}
       className={`reveal ${className}`.trim()}
       data-reveal={stagger ? undefined : effect}
-      data-revealed={revealed ? 'true' : 'false'}
+      data-revealed={revealedRef.current ? 'true' : 'false'}
       data-reveal-stagger={stagger ? 'true' : undefined}
-      style={{ ...style, '--reveal-delay': `${delay}ms`, '--rot': `${rot}deg` } as React.CSSProperties}
+      style={mergedStyle}
       {...rest}
     >
       {children}
     </Tag>
   );
-};
+});
+Reveal.displayName = 'Reveal';
 
 export default Reveal;

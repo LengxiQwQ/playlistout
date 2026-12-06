@@ -3,6 +3,7 @@ import '@testing-library/jest-dom/vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { Header } from './Header';
 import { LanguageProvider } from '../../i18n';
+import { ThemeProvider } from '../../theme';
 
 describe('Header Component', () => {
   beforeEach(() => {
@@ -106,5 +107,37 @@ describe('Header Component', () => {
     expect(document.documentElement.lang).toBe('zh-CN');
     expect(desktopLink).toHaveTextContent('下载桌面版');
     expect(mobileLink).toHaveTextContent('下载');
+  });
+
+  it('switches brand wordmark asset between light and dark themes', () => {
+    const { unmount } = render(
+      <ThemeProvider defaultTheme="light">
+        <LanguageProvider defaultLanguage="zh-CN">
+          <Header />
+        </LanguageProvider>
+      </ThemeProvider>
+    );
+
+    const lightImg = document.querySelector('.header-brand-wordmark') as HTMLImageElement | null;
+    const lightWebp = lightImg?.parentElement?.querySelector('source[type="image/webp"]') as HTMLSourceElement | null;
+    expect(lightImg).not.toBeNull();
+    expect(lightImg).toHaveAttribute('src', '/brand-wordmark-light.png');
+    expect(lightWebp).toHaveAttribute('srcSet', '/brand-wordmark-light.webp');
+
+    unmount();
+
+    render(
+      <ThemeProvider defaultTheme="dark">
+        <LanguageProvider defaultLanguage="zh-CN">
+          <Header />
+        </LanguageProvider>
+      </ThemeProvider>
+    );
+
+    const darkImg = document.querySelector('.header-brand-wordmark') as HTMLImageElement | null;
+    const darkWebp = darkImg?.parentElement?.querySelector('source[type="image/webp"]') as HTMLSourceElement | null;
+    expect(darkImg).not.toBeNull();
+    expect(darkImg).toHaveAttribute('src', '/brand-wordmark-dark.png');
+    expect(darkWebp).toHaveAttribute('srcSet', '/brand-wordmark-dark.webp');
   });
 });

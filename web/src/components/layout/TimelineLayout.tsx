@@ -43,7 +43,7 @@ function useDesktopHeroStats(): StatsResponse | null {
   return stats;
 }
 
-const MiniCassetteSvg: React.FC = () => (
+const MiniCassetteSvg: React.FC = React.memo(() => (
   <svg className="layout-a-svg-cassette" width="90" height="60" viewBox="0 0 96 64" fill="none" aria-hidden="true">
     <rect x="4" y="6" width="88" height="52" rx="12" fill="var(--tint-strawberry-bg)" stroke="var(--accent-strawberry)" strokeWidth="2" />
     <rect x="14" y="14" width="68" height="24" rx="6" fill="var(--bg-surface)" stroke="var(--accent-strawberry)" strokeWidth="1.6" />
@@ -63,9 +63,9 @@ const MiniCassetteSvg: React.FC = () => (
     <line x1="40" y1="28" x2="56" y2="28" stroke="var(--text-muted)" strokeWidth="1.6" strokeDasharray="3 2.5" />
     <path d="M24 58L29 45H67L72 58" fill="var(--tint-strawberry-bg-soft)" stroke="var(--accent-strawberry)" strokeWidth="1.6" />
   </svg>
-);
+));
 
-const MiniVinylSvg: React.FC = () => (
+const MiniVinylSvg: React.FC = React.memo(() => (
   <svg className="layout-a-svg-vinyl" width="74" height="74" viewBox="0 0 76 76" fill="none" aria-hidden="true">
     <g className="vinyl-disc">
       <circle cx="38" cy="38" r="32" fill="var(--text)" stroke="var(--line-ink)" strokeWidth="2" />
@@ -77,9 +77,9 @@ const MiniVinylSvg: React.FC = () => (
       <path d="M56 54C52 59 46 62 40 63" stroke="var(--bg-surface)" strokeWidth="1.8" strokeLinecap="round" opacity="0.22" />
     </g>
   </svg>
-);
+));
 
-const MiniEnvelopeSvg: React.FC = () => (
+const MiniEnvelopeSvg: React.FC = React.memo(() => (
   <svg className="layout-a-svg-envelope" width="80" height="58" viewBox="0 0 84 62" fill="none" aria-hidden="true">
     <rect x="4" y="8" width="76" height="48" rx="11" fill="var(--tint-lemon-bg)" stroke="var(--accent-lemon)" strokeWidth="2" />
     <path d="M6 14L42 36L78 14" stroke="var(--accent-lemon)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
@@ -88,9 +88,9 @@ const MiniEnvelopeSvg: React.FC = () => (
       <text x="42" y="38.5" textAnchor="middle" fill="var(--tint-strawberry-fg)" fontSize="9.5" fontWeight="700" fontFamily="Space Mono, monospace">&lt;/&gt;</text>
     </g>
   </svg>
-);
+));
 
-const DieCutHeadphonesSvg: React.FC = () => (
+const DieCutHeadphonesSvg: React.FC = React.memo(() => (
   <svg width="58" height="54" viewBox="0 0 64 60" fill="none" aria-hidden="true">
     <path d="M12 34C12 19 20 10 32 10C44 10 52 19 52 34" stroke="var(--bg-surface)" strokeWidth="11" strokeLinecap="round" />
     <path d="M12 34C12 19 20 10 32 10C44 10 52 19 52 34" stroke="var(--tint-taro-bg)" strokeWidth="5.5" strokeLinecap="round" />
@@ -99,17 +99,17 @@ const DieCutHeadphonesSvg: React.FC = () => (
     <rect x="8" y="31" width="9" height="18" rx="4.5" fill="var(--tint-strawberry-bg)" stroke="var(--accent-strawberry)" strokeWidth="1.6" />
     <rect x="47" y="31" width="9" height="18" rx="4.5" fill="var(--tint-mint-bg)" stroke="var(--status-normal-border)" strokeWidth="1.6" />
   </svg>
-);
+));
 
-const DieCutPaperPlaneSvg: React.FC = () => (
+const DieCutPaperPlaneSvg: React.FC = React.memo(() => (
   <svg width="62" height="46" viewBox="0 0 68 50" fill="none" aria-hidden="true">
     <path d="M8 24L58 8L42 42L29 30L8 24Z" fill="var(--bg-surface)" stroke="var(--bg-surface)" strokeWidth="7" strokeLinejoin="round" />
     <path d="M8 24L58 8L42 42L29 30L8 24Z" fill="var(--tint-sky-bg)" stroke="var(--accent-sky)" strokeWidth="1.8" strokeLinejoin="round" />
     <path d="M58 8L29 30V41L36 34" fill="var(--tint-sky-bg)" stroke="var(--accent-sky)" strokeWidth="1.6" strokeLinejoin="round" />
   </svg>
-);
+));
 
-const DieCutCoffeeSvg: React.FC = () => (
+const DieCutCoffeeSvg: React.FC = React.memo(() => (
   <svg width="54" height="52" viewBox="0 0 58 56" fill="none" aria-hidden="true">
     <path d="M22 13C22 9 25 9 25 5M31 13C31 9 34 9 34 5" stroke="var(--accent-strawberry)" strokeWidth="2.2" strokeLinecap="round" />
     <rect x="10" y="18" width="32" height="28" rx="9" fill="var(--bg-surface)" stroke="var(--bg-surface)" strokeWidth="6" />
@@ -118,9 +118,9 @@ const DieCutCoffeeSvg: React.FC = () => (
     <path d="M42 23H46C49 23 51 25.2 51 28.5C51 31.8 49 34 46 34H42" stroke="var(--accent-lemon)" strokeWidth="2" strokeLinecap="round" />
     <path d="M26 27.5C24.5 25.5 21 26.8 22 29.8C22.8 32.2 26 34.5 26 34.5C26 34.5 29.2 32.2 30 29.8C31 26.8 27.5 25.5 26 27.5Z" fill="var(--accent-strawberry)" />
   </svg>
-);
+));
 
-const HeroVinylDoodle: React.FC<{ size?: number; labelColor?: string; className?: string }> = ({
+const HeroVinylDoodle: React.FC<{ size?: number; labelColor?: string; className?: string }> = React.memo(({
   size = 58,
   labelColor = 'var(--tint-mint-bg)',
   className = '',
@@ -135,9 +135,9 @@ const HeroVinylDoodle: React.FC<{ size?: number; labelColor?: string; className?
       <path d="M16 22C21 16 27 13 34 12" stroke="var(--bg-surface)" strokeWidth="2.2" strokeLinecap="round" opacity="0.32" />
     </g>
   </svg>
-);
+));
 
-const HeroCassetteDoodle: React.FC<{ className?: string }> = ({ className = '' }) => (
+const HeroCassetteDoodle: React.FC<{ className?: string }> = React.memo(({ className = '' }) => (
   <svg className={className} width="92" height="62" viewBox="0 0 96 64" fill="none" aria-hidden="true">
     <rect x="4" y="6" width="88" height="52" rx="12" fill="var(--tint-strawberry-bg)" stroke="var(--accent-strawberry)" strokeWidth="2" />
     <rect x="14" y="14" width="68" height="24" rx="6" fill="var(--bg-surface)" stroke="var(--accent-strawberry)" strokeWidth="1.6" />
@@ -150,9 +150,9 @@ const HeroCassetteDoodle: React.FC<{ className?: string }> = ({ className = '' }
     <line x1="40" y1="26" x2="56" y2="26" stroke="var(--text-muted)" strokeWidth="1.6" strokeDasharray="3 2.5" />
     <path d="M24 58L29 45H67L72 58" fill="var(--tint-strawberry-bg-soft)" stroke="var(--accent-strawberry)" strokeWidth="1.6" />
   </svg>
-);
+));
 
-const SparkleDoodle: React.FC<{ className?: string; color?: string; size?: number }> = ({
+const SparkleDoodle: React.FC<{ className?: string; color?: string; size?: number }> = React.memo(({
   className = '',
   color = 'var(--accent-lemon)',
   size = 22,
@@ -160,9 +160,9 @@ const SparkleDoodle: React.FC<{ className?: string; color?: string; size?: numbe
   <svg className={`hv-sparkle ${className}`.trim()} width={size} height={size} viewBox="0 0 20 20" aria-hidden="true">
     <path d="M10 0L12 8L20 10L12 12L10 20L8 12L0 10L8 8Z" fill={color} />
   </svg>
-);
+));
 
-const DesktopHeroStage: React.FC<{ hero: React.ReactNode; search: React.ReactNode }> = ({ hero, search }) => {
+const DesktopHeroStage: React.FC<{ hero: React.ReactNode; search: React.ReactNode }> = React.memo(({ hero, search }) => {
   const { t, format } = useTranslation();
   const stats = useDesktopHeroStats();
   const days = calculateRunningDays(stats?.launchedAt);
@@ -270,12 +270,13 @@ const DesktopHeroStage: React.FC<{ hero: React.ReactNode; search: React.ReactNod
       </div>
     </div>
   );
-};
+});
+DesktopHeroStage.displayName = 'DesktopHeroStage';
 
 /**
  * Default desktop zigzag timeline layout (Layout A: 之字形日记).
  */
-export const TimelineLayout: React.FC<{ slots: PinboardLayoutSlots }> = ({ slots }) => {
+export const TimelineLayout: React.FC<{ slots: PinboardLayoutSlots }> = React.memo(({ slots }) => {
   const { t } = useTranslation();
   const pathSvgRef = useOffscreenPause<SVGSVGElement>();
   const doodle1Ref = useOffscreenPause<HTMLDivElement>();
@@ -432,4 +433,5 @@ export const TimelineLayout: React.FC<{ slots: PinboardLayoutSlots }> = ({ slots
       </div>
     </div>
   );
-};
+});
+TimelineLayout.displayName = 'TimelineLayout';

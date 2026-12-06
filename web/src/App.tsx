@@ -1,4 +1,4 @@
-import React, { Suspense, useState, useCallback, useEffect } from 'react';
+import React, { Suspense, useState, useCallback, useEffect, useMemo } from 'react';
 import { recordVisit } from './api/client';
 import { LanguageProvider, useTranslation } from './i18n';
 import { ThemeProvider } from './theme';
@@ -153,8 +153,8 @@ export const AppContent: React.FC = () => {
     (viewMode === 'single' && Boolean(playlist)) ||
     (viewMode === 'batch' && Boolean(userPlaylists));
 
-  const headerNode = <Header onBrandClick={handleReset} />;
-  const heroNode = <Hero />;
+  const headerNode = useMemo(() => <Header onBrandClick={handleReset} />, [handleReset]);
+  const heroNode = useMemo(() => <Hero />, []);
   const searchNode = (
     <SearchNote
       inputUrl={inputUrl}
@@ -209,25 +209,39 @@ export const AppContent: React.FC = () => {
     ) : null;
 
   const resultNode = singleResultNode || batchResultNode;
-  const ecosystemNode = <PluginEcosystem />;
-  const infoNotesNode = <InfoNotes />;
-  const statsNode = <StatsJournal />;
-  const developerNode = <DeveloperPanel />;
-  const stampNode = <RunningDaysStamp />;
-  const footerNode = <Footer onOpenPrivacy={handleOpenPrivacy} />;
+  const ecosystemNode = useMemo(() => <PluginEcosystem />, []);
+  const infoNotesNode = useMemo(() => <InfoNotes />, []);
+  const statsNode = useMemo(() => <StatsJournal />, []);
+  const developerNode = useMemo(() => <DeveloperPanel />, []);
+  const stampNode = useMemo(() => <RunningDaysStamp />, []);
+  const footerNode = useMemo(() => <Footer onOpenPrivacy={handleOpenPrivacy} />, [handleOpenPrivacy]);
 
-  const layoutSlots = {
-    header: headerNode,
-    hero: heroNode,
-    search: searchNode,
-    result: resultNode,
-    ecosystem: ecosystemNode,
-    infoNotes: infoNotesNode,
-    stats: statsNode,
-    developer: developerNode,
-    stamp: stampNode,
-    footer: footerNode,
-  };
+  const layoutSlots = useMemo(
+    () => ({
+      header: headerNode,
+      hero: heroNode,
+      search: searchNode,
+      result: resultNode,
+      ecosystem: ecosystemNode,
+      infoNotes: infoNotesNode,
+      stats: statsNode,
+      developer: developerNode,
+      stamp: stampNode,
+      footer: footerNode,
+    }),
+    [
+      headerNode,
+      heroNode,
+      searchNode,
+      resultNode,
+      ecosystemNode,
+      infoNotesNode,
+      statsNode,
+      developerNode,
+      stampNode,
+      footerNode,
+    ],
+  );
 
   return (
     <div className="journal-container" style={{ position: 'relative' }}>

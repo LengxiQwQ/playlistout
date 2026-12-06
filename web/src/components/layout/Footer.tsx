@@ -6,6 +6,7 @@ import { AUTHOR_AVATAR_URL } from '../../constants/author';
 import { scheduleIdlePrefetch } from '../../utils/export/prefetch';
 import { Reveal } from '../motion/Reveal';
 import { useViewportLayout } from '../../hooks/useViewportLayout';
+import { useTheme } from '../../theme';
 
 export interface FooterProps {
   onOpenPrivacy: () => void;
@@ -13,6 +14,9 @@ export interface FooterProps {
 
 export const Footer: React.FC<FooterProps> = React.memo(({ onOpenPrivacy }) => {
   const { t } = useTranslation();
+  const { resolvedTheme } = useTheme();
+  const wordmarkWebpSrc = resolvedTheme === 'dark' ? '/brand-wordmark-dark.webp' : '/brand-wordmark-light.webp';
+  const wordmarkPngSrc = resolvedTheme === 'dark' ? '/brand-wordmark-dark.png' : '/brand-wordmark-light.png';
   const [isAuthorOpen, setIsAuthorOpen] = useState(false);
   const authorContainerRef = useRef<HTMLDivElement>(null);
   const avatarPreloadedRef = useRef(false);
@@ -186,12 +190,24 @@ export const Footer: React.FC<FooterProps> = React.memo(({ onOpenPrivacy }) => {
             <span
               className="font-marker footer-brand-title"
               style={{
-                fontSize: '1.65rem',
+                display: 'inline-flex',
+                alignItems: 'center',
                 lineHeight: 'var(--ruled-line-height, 38px)',
                 color: 'var(--text)',
               }}
             >
-              Playlist Out
+              <picture>
+                <source srcSet={wordmarkWebpSrc} type="image/webp" />
+                <img
+                  src={wordmarkPngSrc}
+                  alt=""
+                  aria-hidden="true"
+                  className="footer-brand-wordmark"
+                  width={440}
+                  height={160}
+                />
+              </picture>
+              <span className="sr-only">Playlist Out</span>
             </span>
           </div>
         </Reveal>

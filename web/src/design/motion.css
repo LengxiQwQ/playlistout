@@ -98,6 +98,7 @@
   display: inline-block;
   transform-origin: center center;
   animation: mcSplash 1.4s ease-in-out infinite;
+  will-change: transform;
   white-space: nowrap;
 }
 
@@ -117,6 +118,7 @@
   display: inline-block;
   transform-origin: center center;
   animation: sparkleTwinkle 3s ease-in-out infinite;
+  will-change: transform, opacity;
   cursor: default;
 }
 
@@ -145,6 +147,7 @@
   display: inline-block;
   filter: drop-shadow(3px 4px 0 var(--shadow-color));
   animation: stickerFloat 5.5s ease-in-out infinite;
+  will-change: transform;
 }
 
 .stationery-sticker.delay-1 { animation-delay: -1.4s; }
@@ -153,6 +156,7 @@
 
 .result-doodle {
   animation: doodleFloat 3.5s ease-in-out infinite;
+  will-change: transform;
   transform-origin: center center;
   cursor: default;
 }

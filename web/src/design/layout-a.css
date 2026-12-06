@@ -82,6 +82,9 @@
   height: calc(100% + 1rem);
   pointer-events: none;
   z-index: 0;
+  contain: strict;
+  will-change: transform;
+  transform: translateZ(0);
 }
 
 .layout-a-row {
@@ -90,6 +93,7 @@
   display: grid;
   align-items: center;
   gap: 2.75rem;
+  contain: layout style;
 }
 
 .layout-a-row-right {
@@ -113,13 +117,16 @@
   border-radius: 22px;
   box-shadow: var(--a-sticker-shadow);
   gap: 0.85rem;
-  translate: 0 0;
-  rotate: 0deg;
-  scale: 1;
+  --hx: 0px;
+  --hy: 0px;
+  --hr: 0deg;
+  --hs: 1;
+  transform: translate(var(--hx), var(--hy)) rotate(var(--hr)) scale(var(--hs));
   transition:
-    translate var(--a-spring),
-    rotate var(--a-spring),
-    scale var(--a-spring),
+    --hx var(--a-spring),
+    --hy var(--a-spring),
+    --hr var(--a-spring),
+    --hs var(--a-spring),
     box-shadow var(--a-smooth);
 }
 
@@ -137,9 +144,10 @@
   color: var(--tint-strawberry-fg);
   font-size: 0.9rem;
   box-shadow: 0 2px 6px color-mix(in srgb, var(--hue-taro) 22%, transparent);
-  translate: 0 0;
-  scale: 1;
-  transition: translate var(--a-spring), scale var(--a-spring);
+  --hy: 0px;
+  --hs: 1;
+  transform: translateY(var(--hy)) scale(var(--hs));
+  transition: --hy var(--a-spring), --hs var(--a-spring);
 }
 
 .layout-a-aside-doodle {
@@ -157,8 +165,9 @@
 .layout-a-arrow {
   font-size: 1.2rem;
   color: var(--accent-strawberry);
-  translate: 0 0;
-  transition: translate var(--a-spring);
+  --hx: 0px;
+  transform: translateX(var(--hx));
+  transition: --hx var(--a-spring);
 }
 
 .layout-a-stamp-slot {
@@ -177,6 +186,7 @@
 [data-layout-demo='a'] .stats-journal-section {
   max-width: 100% !important;
   margin: 0 !important;
+  contain: style;
 }
 
 [data-layout-demo='a'] .plugin-app-row {
@@ -188,6 +198,7 @@
 [data-layout-demo='a'] .info-notes-section {
   margin: 0 !important;
   padding: 0 !important;
+  contain: style;
 }
 
 /* Remove old schoolbook binder spine & margin line in Layout A */
@@ -241,18 +252,23 @@
 [data-layout-demo='a'] [data-reveal-item]:hover > .plugin-app-card,
 [data-layout-demo='a'] .developer-method,
 [data-layout-demo='a'] .developer-method-slot:hover > .developer-method {
-  transform: rotate(var(--rot, 0deg));
+  transform: translate(var(--hx), var(--hy)) rotate(calc(var(--rot, 0deg) + var(--hr))) scale(var(--hs));
 }
 
 [data-layout-demo='a'] .journal-paper.is-interactive,
 [data-layout-demo='a'] .journal-paper.is-interactive.is-tracking,
 [data-layout-demo='a'] .sticky-note-card,
 [data-layout-demo='a'] .sticky-note-card.is-tracking {
-  transform: rotate(var(--rot, 0deg));
+  --hx: 0px;
+  --hy: 0px;
+  --hr: 0deg;
+  --hs: 1;
+  transform: translate(var(--hx), var(--hy)) rotate(calc(var(--rot, 0deg) + var(--hr))) scale(var(--hs));
   transition:
-    translate var(--a-spring),
-    rotate var(--a-spring),
-    scale var(--a-spring),
+    --hx var(--a-spring),
+    --hy var(--a-spring),
+    --hr var(--a-spring),
+    --hs var(--a-spring),
     box-shadow var(--a-smooth),
     border-color var(--a-smooth) !important;
 }
@@ -280,9 +296,8 @@
 }
 
 @keyframes layoutAShimmerRibbon {
-  0%   { background-position: 0% 50%; }
-  50%  { background-position: 100% 50%; }
-  100% { background-position: 0% 50%; }
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  50%      { transform: translate3d(-54.54545%, 0, 0); }
 }
 
 /* ---------------- 3. Silky Title Hover Micro-Interactions ---------------- */
@@ -294,13 +309,16 @@
 [data-layout-demo='a'] .header-brand-title {
   display: inline-block;
   cursor: default;
-  translate: 0 0;
-  scale: 1;
-  rotate: 0deg;
+  --hx: 0px;
+  --hy: 0px;
+  --hr: 0deg;
+  --hs: 1;
+  transform: translate(var(--hx), var(--hy)) rotate(var(--hr)) scale(var(--hs));
   transition:
-    translate var(--a-spring),
-    scale var(--a-spring),
-    rotate var(--a-spring),
+    --hx var(--a-spring),
+    --hy var(--a-spring),
+    --hr var(--a-spring),
+    --hs var(--a-spring),
     color 240ms ease,
     text-shadow 260ms ease;
 }
@@ -334,11 +352,12 @@
   background-color: var(--bg-surface);
   background-image: var(--a-washi-fiber), url('/paper-grain.png');
   background-size: 96px 96px, 240px 240px;
-  backdrop-filter: blur(12px);
   border: 3px solid var(--bg-surface);
   border-top: none;
   border-radius: 0 0 26px 26px;
   box-shadow: var(--a-sticker-shadow);
+  contain: layout style;
+  transform: translateZ(0);
   animation: none !important;
 }
 
@@ -359,8 +378,8 @@
   }
 
   [data-layout-demo='a'] .header-brand-container:hover .header-brand-title {
-    translate: 0 -2px;
-    scale: 1.03;
+    --hy: -2px;
+    --hs: 1.03;
     color: var(--tint-strawberry-fg);
   }
 }
@@ -375,13 +394,16 @@
     inset 0 1px 0 color-mix(in srgb, var(--gloss) 72%, transparent),
     0 2px 0 color-mix(in srgb, var(--shadow-color) 20%, transparent),
     0 4px 10px -4px color-mix(in srgb, var(--shadow-color) 14%, transparent) !important;
-  translate: 0 0;
-  rotate: 0deg;
-  scale: 1;
+  --hx: 0px;
+  --hy: 0px;
+  --hr: 0deg;
+  --hs: 1;
+  transform: translate(var(--hx), var(--hy)) rotate(var(--hr)) scale(var(--hs));
   transition:
-    translate var(--a-spring),
-    rotate var(--a-spring),
-    scale var(--a-spring),
+    --hx var(--a-spring),
+    --hy var(--a-spring),
+    --hr var(--a-spring),
+    --hs var(--a-spring),
     box-shadow var(--a-smooth),
     background-color 200ms ease !important;
 }
@@ -414,8 +436,8 @@
   [data-layout-demo='a'] .header-github-btn:hover > .header-github-btn-face,
   [data-layout-demo='a'] .header-actions .ui-hitbox:hover > .ui-face,
   [data-layout-demo='a'] .header-actions .sticker-hitbox:hover > .sticker-face {
-    translate: 0 -3px;
-    rotate: -1.5deg;
+    --hy: -3px;
+    --hr: -1.5deg;
     box-shadow: var(--a-pill-shadow-hover) !important;
   }
 
@@ -423,8 +445,8 @@
   [data-layout-demo='a'] .header-github-btn:active > .header-github-btn-face,
   [data-layout-demo='a'] .header-actions .ui-hitbox:active > .ui-face,
   [data-layout-demo='a'] .header-actions .sticker-hitbox:active > .sticker-face {
-    translate: 0 1px;
-    scale: 0.96;
+    --hy: 1px;
+    --hs: 0.96;
   }
 }
 
@@ -457,6 +479,7 @@
   border-radius: 999px;
   box-shadow: var(--a-sticker-shadow);
   animation: layoutAIdleFloat 4.2s ease-in-out infinite;
+  will-change: transform;
   pointer-events: none;
   cursor: default;
 }
@@ -485,14 +508,15 @@
     0 2px 4px color-mix(in srgb, var(--hue-strawberry) 8%, transparent) !important;
   padding: 2.1rem 2.15rem 1.85rem !important;
   overflow: hidden;
-  translate: 0 0;
-  rotate: 0deg;
+  --hx: 0px;
+  --hy: 0px;
+  --hr: 0deg;
 }
 
 /* Primary Search Note card stays lively when empty, and anchors once user pastes a link */
 @media (hover: hover) and (pointer: fine) {
   [data-layout-demo='a'] .search-note-section:not(.has-input):hover .sticky-note-card {
-    translate: 0 -5px;
+    --hy: -5px;
     box-shadow:
       0 0 0 1px color-mix(in srgb, var(--hue-taro) 42%, transparent),
       0 20px 38px -10px color-mix(in srgb, var(--hue-strawberry) 22%, transparent),
@@ -505,11 +529,13 @@
   position: absolute;
   top: 0;
   left: 0;
-  right: 0;
+  width: 220%;
+  right: auto;
   height: 7px;
   background: linear-gradient(90deg, var(--tint-strawberry-bg), var(--tint-peach-bg), var(--tint-mint-bg), var(--tint-taro-bg), var(--tint-strawberry-bg));
-  background-size: 220% 100%;
+  background-size: 100% 100%;
   animation: layoutAShimmerRibbon 9s ease-in-out infinite;
+  will-change: transform;
   opacity: 0.92;
   pointer-events: none;
 }
@@ -525,9 +551,10 @@
 
 [data-layout-demo='a'] .search-note-section form > div:first-child > .font-handwriting {
   display: inline-block;
-  translate: 0 0;
-  rotate: 0deg;
-  transition: translate var(--a-spring), rotate var(--a-spring), color 220ms ease;
+  --hy: 0px;
+  --hr: 0deg;
+  transform: translateY(var(--hy)) rotate(var(--hr));
+  transition: --hy var(--a-spring), --hr var(--a-spring), color 220ms ease;
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -557,12 +584,13 @@
   border: 1.5px solid color-mix(in srgb, var(--shadow-color) 50%, transparent) !important;
   box-shadow: inset 0 2px 5px color-mix(in srgb, var(--shadow-color) 8%, transparent) !important;
   padding: 0.22rem 0.85rem 0.22rem 1.15rem !important;
-  translate: 0 0;
+  --hy: 0px;
+  transform: translateY(var(--hy));
   transition:
     background-color 220ms ease,
     border-color 220ms ease,
     box-shadow 220ms ease,
-    translate var(--a-spring) !important;
+    --hy var(--a-spring) !important;
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -575,7 +603,7 @@
   background-color: var(--bg-surface) !important;
   border-color: var(--btn-primary-bg) !important;
   box-shadow: 0 0 0 4px color-mix(in srgb, var(--hue-taro) 18%, transparent) !important;
-  translate: 0 -1px;
+  --hy: -1px;
 }
 
 [data-layout-demo='a'] .search-input-wrapper .paper-input-field {
@@ -602,15 +630,16 @@
     inset 0 1px 0 color-mix(in srgb, var(--gloss) 44%, transparent),
     0 2.5px 0 color-mix(in srgb, var(--hue-taro) 34%, transparent),
     0 6px 16px -4px color-mix(in srgb, var(--shadow-color) 38%, transparent) !important;
-  translate: 0 0;
-  scale: 1;
-  transition: translate var(--a-spring), scale var(--a-spring), box-shadow var(--a-smooth) !important;
+  --hx: 0px;
+  --hy: 0px;
+  --hs: 1;
+  transition: --hx var(--a-spring), --hy var(--a-spring), --hr var(--a-spring), --hs var(--a-spring), box-shadow var(--a-smooth) !important;
 }
 
 @media (hover: hover) and (pointer: fine) {
   [data-layout-demo='a'] .search-input-row .marker-button:hover:not(:disabled) > .marker-button-face {
-    translate: 0 -3px;
-    scale: 1.04;
+    --hy: -3px;
+    --hs: 1.04;
     box-shadow:
       inset 0 1px 0 color-mix(in srgb, var(--gloss) 48%, transparent),
       0 3.5px 0 color-mix(in srgb, var(--hue-taro) 36%, transparent),
@@ -618,8 +647,8 @@
   }
 
   [data-layout-demo='a'] .search-input-row .marker-button:active:not(:disabled) > .marker-button-face {
-    translate: 0 1px;
-    scale: 0.97;
+    --hy: 1px;
+    --hs: 0.97;
   }
 }
 
@@ -647,30 +676,33 @@
   font-size: 1.02rem !important;
   font-weight: 600 !important;
   color: var(--text) !important;
-  translate: 0 0;
-  rotate: 0deg;
-  scale: 1;
+  --hx: 0px;
+  --hy: 0px;
+  --hr: 0deg;
+  --hs: 1;
+  transform: translate(var(--hx), var(--hy)) rotate(var(--hr)) scale(var(--hs));
   transition:
-    translate var(--a-spring),
-    rotate var(--a-spring),
-    scale var(--a-spring),
+    --hx var(--a-spring),
+    --hy var(--a-spring),
+    --hr var(--a-spring),
+    --hs var(--a-spring),
     box-shadow var(--a-smooth) !important;
 }
 
 @media (hover: hover) and (pointer: fine) {
   [data-layout-demo='a'] .search-platforms-row .sticker-hitbox:nth-child(odd):hover > .sticker-face,
   [data-layout-demo='a'] .search-sample-row .sticker-hitbox:nth-child(odd):hover > .sticker-face {
-    translate: 0 -4px;
-    rotate: -2.5deg;
-    scale: 1.06;
+    --hy: -4px;
+    --hr: -2.5deg;
+    --hs: 1.06;
     box-shadow: 0 8px 14px -4px color-mix(in srgb, var(--hue-strawberry) 24%, transparent), 0 0 0 1px color-mix(in srgb, var(--hue-taro) 30%, transparent) !important;
   }
 
   [data-layout-demo='a'] .search-platforms-row .sticker-hitbox:nth-child(even):hover > .sticker-face,
   [data-layout-demo='a'] .search-sample-row .sticker-hitbox:nth-child(even):hover > .sticker-face {
-    translate: 0 -4px;
-    rotate: 2.5deg;
-    scale: 1.06;
+    --hy: -4px;
+    --hr: 2.5deg;
+    --hs: 1.06;
     box-shadow: 0 8px 14px -4px color-mix(in srgb, var(--hue-strawberry) 24%, transparent), 0 0 0 1px color-mix(in srgb, var(--hue-taro) 30%, transparent) !important;
   }
 }
@@ -686,15 +718,15 @@
   font-size: 1.02rem !important;
   font-weight: 600 !important;
   color: var(--text) !important;
-  translate: 0 0;
-  scale: 1;
-  transition: translate var(--a-spring), scale var(--a-spring), background-color 200ms ease !important;
+  --hy: 0px;
+  --hs: 1;
+  transition: --hy var(--a-spring), --hs var(--a-spring), background-color 200ms ease !important;
 }
 
 @media (hover: hover) and (pointer: fine) {
   [data-layout-demo='a'] .quick-samples-toggle:hover > .quick-samples-toggle-face {
-    translate: 0 -2px;
-    scale: 1.03;
+    --hy: -2px;
+    --hs: 1.03;
     background-color: var(--tint-strawberry-bg) !important;
   }
 }
@@ -720,16 +752,18 @@
     inset 0 1px 0 color-mix(in srgb, var(--gloss) 72%, transparent),
     0 2px 0 color-mix(in srgb, var(--shadow-color) 20%, transparent),
     0 4px 10px -4px color-mix(in srgb, var(--shadow-color) 14%, transparent) !important;
-  translate: 0 0;
-  rotate: 0deg;
-  transition: translate var(--a-spring), rotate var(--a-spring), box-shadow var(--a-smooth) !important;
+  --hx: 0px;
+  --hy: 0px;
+  --hr: 0deg;
+  transform: translate(var(--hx), var(--hy)) rotate(var(--hr)) scale(var(--hs));
+  transition: --hx var(--a-spring), --hy var(--a-spring), --hr var(--a-spring), box-shadow var(--a-smooth) !important;
 }
 
 @media (hover: hover) and (pointer: fine) {
   [data-layout-demo='a'] .result-paper-card .marker-button:hover > .marker-button-face,
   [data-layout-demo='a'] .user-playlists-paper .marker-button:hover > .marker-button-face {
-    translate: 0 -3px;
-    rotate: -1deg;
+    --hy: -3px;
+    --hr: -1deg;
     box-shadow: var(--a-pill-shadow-hover) !important;
   }
 }
@@ -774,6 +808,7 @@
 
 [data-layout-demo='a'] .layout-a-aside-doodle {
   animation: layoutAIdleFloat 4.6s ease-in-out infinite;
+  will-change: transform;
   scale: 1;
   rotate: 0deg;
   transition: scale var(--a-spring), rotate var(--a-spring);
@@ -786,14 +821,14 @@
 
 @media (hover: hover) and (pointer: fine) {
   [data-layout-demo='a'] .layout-a-aside-hit:hover > .layout-a-aside {
-    translate: 0 -5px;
-    rotate: -1deg;
+    --hy: -5px;
+    --hr: -1deg;
     box-shadow: var(--a-sticker-shadow-hover);
   }
 
   [data-layout-demo='a'] .layout-a-aside-hit:hover > .layout-a-aside-right {
-    translate: 0 -5px;
-    rotate: 1deg;
+    --hy: -5px;
+    --hr: 1deg;
   }
 
   [data-layout-demo='a'] .layout-a-aside-hit:hover .layout-a-aside::after {
@@ -801,8 +836,8 @@
   }
 
   [data-layout-demo='a'] .layout-a-aside-hit:hover .layout-a-step-pill {
-    translate: 0 -2px;
-    scale: 1.05;
+    --hy: -2px;
+    --hs: 1.05;
   }
 
   [data-layout-demo='a'] .layout-a-aside-hit:hover .layout-a-aside-doodle {
@@ -824,11 +859,11 @@
   }
 
   [data-layout-demo='a'] .layout-a-aside-hit:hover .layout-a-arrow {
-    translate: 6px 0;
+    --hx: 6px;
   }
 
   [data-layout-demo='a'] .layout-a-aside-hit:hover > .layout-a-aside-right .layout-a-arrow {
-    translate: -6px 0;
+    --hx: -6px;
   }
 }
 
@@ -844,8 +879,7 @@
   border: 5px solid var(--bg-surface) !important;
   box-shadow: var(--a-sticker-shadow) !important;
   padding: 1.85rem 1.85rem 1.95rem !important;
-  translate: 0 0;
-  transition: translate var(--a-spring), box-shadow var(--a-smooth) !important;
+  transition: box-shadow var(--a-smooth) !important;
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -861,22 +895,23 @@
   background-image: var(--a-washi-fiber) !important;
   box-shadow: 0 0 0 3px var(--bg-surface), 0 4px 12px -3px color-mix(in srgb, var(--hue-taro) 28%, transparent) !important;
   padding: 0.55rem 1rem !important;
-  translate: 0 0;
-  rotate: 0deg;
-  scale: 1;
+  --hy: 0px;
+  --hr: 0deg;
+  --hs: 1;
+  transform: translateY(var(--hy)) rotate(var(--hr)) scale(var(--hs));
   transition:
-    translate var(--a-spring),
-    rotate var(--a-spring),
-    scale var(--a-spring),
+    --hy var(--a-spring),
+    --hr var(--a-spring),
+    --hs var(--a-spring),
     box-shadow var(--a-smooth) !important;
   cursor: default;
 }
 
 @media (hover: hover) and (pointer: fine) {
   [data-layout-demo='a'] .plugin-supported-count-reveal:hover > .plugin-supported-count {
-    translate: 0 -4px;
-    rotate: 4deg;
-    scale: 1.07;
+    --hy: -4px;
+    --hr: 4deg;
+    --hs: 1.07;
     box-shadow: 0 0 0 3px var(--bg-surface), 0 10px 20px -4px color-mix(in srgb, var(--hue-taro) 38%, transparent) !important;
   }
 }
@@ -908,11 +943,13 @@
   box-shadow: var(--a-sticker-shadow) !important;
   padding: 1.35rem 1.2rem 1.15rem !important;
   overflow: hidden;
-  translate: 0 0;
-  rotate: 0deg;
+  --hx: 0px;
+  --hy: 0px;
+  --hr: 0deg;
   transition:
-    translate var(--a-spring),
-    rotate var(--a-spring),
+    --hx var(--a-spring),
+    --hy var(--a-spring),
+    --hr var(--a-spring),
     box-shadow var(--a-smooth) !important;
 }
 
@@ -956,8 +993,9 @@
 @media (hover: hover) and (pointer: fine) {
   /* Outer .plugin-ecosystem-panel stays stationary; individual player sub-cards inside keep lively lift */
   [data-layout-demo='a'] .plugin-app-grid > [data-reveal-item]:hover > .plugin-app-card {
-    translate: 0 -5px;
-    rotate: -0.6deg;
+    --hx: 0px;
+    --hy: -5px;
+    --hr: -0.6deg;
     box-shadow: var(--a-sticker-shadow-hover) !important;
   }
 
@@ -995,16 +1033,17 @@
     0 2px 0 color-mix(in srgb, var(--shadow-color) 20%, transparent),
     0 4px 10px -4px color-mix(in srgb, var(--shadow-color) 14%, transparent) !important;
   font-size: 0.88rem !important;
-  translate: 0 0;
-  scale: 1;
-  transition: translate var(--a-spring), scale var(--a-spring), box-shadow var(--a-smooth) !important;
+  --hx: 0px;
+  --hy: 0px;
+  --hs: 1;
+  transition: --hx var(--a-spring), --hy var(--a-spring), --hr var(--a-spring), --hs var(--a-spring), box-shadow var(--a-smooth) !important;
 }
 
 @media (hover: hover) and (pointer: fine) {
   [data-layout-demo='a'] .plugin-app-primary-buttons .marker-button:hover > .marker-button-face,
   [data-layout-demo='a'] .plugin-copy-button:hover > .marker-button-face {
-    translate: 0 -2px;
-    scale: 1.03;
+    --hy: -2px;
+    --hs: 1.03;
     box-shadow:
       inset 0 1px 0 color-mix(in srgb, var(--gloss) 76%, transparent),
       0 3px 0 color-mix(in srgb, var(--shadow-color) 24%, transparent),
@@ -1061,8 +1100,8 @@
   padding: 2.15rem 1.6rem 1.6rem !important;
   overflow: hidden;
   height: 100%;
-  translate: 0 0;
-  rotate: 0deg;
+  --hy: 0px;
+  --hr: 0deg;
 }
 
 [data-layout-demo='a'] .info-notes-grid > :nth-child(1) .journal-paper::before {
@@ -1090,9 +1129,10 @@
   border: 1.5px dashed color-mix(in srgb, var(--hue-taro) 65%, transparent);
   border-radius: 8px;
   padding: 0.16rem 0.4rem;
-  rotate: 6deg;
-  scale: 1;
-  transition: rotate var(--a-spring), scale var(--a-spring);
+  --hr: 6deg;
+  --hs: 1;
+  transform: rotate(var(--hr)) scale(var(--hs));
+  transition: --hr var(--a-spring), --hs var(--a-spring);
 }
 
 [data-layout-demo='a'] .info-notes-grid > :nth-child(2) .journal-paper {
@@ -1107,8 +1147,8 @@
   box-shadow: var(--a-sticker-shadow) !important;
   padding: 1.7rem 1.75rem !important;
   height: 100%;
-  translate: 0 0;
-  rotate: 0deg;
+  --hy: 0px;
+  --hr: 0deg;
 }
 
 [data-layout-demo='a'] .info-notes-grid > :nth-child(2) .journal-paper::before,
@@ -1146,30 +1186,30 @@
   outline-offset: -11px;
   box-shadow: var(--a-sticker-shadow) !important;
   padding: 1.65rem 1.95rem !important;
-  translate: 0 0;
-  scale: 1;
+  --hy: 0px;
+  --hs: 1;
 }
 
 @media (hover: hover) and (pointer: fine) {
   [data-layout-demo='a'] .info-notes-grid > .reveal:nth-child(1):hover > .journal-paper {
-    translate: 0 -5px;
-    rotate: -1.2deg;
+    --hy: -5px;
+    --hr: -1.2deg;
     box-shadow: var(--a-sticker-shadow-hover) !important;
   }
 
   [data-layout-demo='a'] .info-notes-grid > .reveal:nth-child(1):hover > .journal-paper::after {
-    rotate: 14deg;
-    scale: 1.1;
+    --hr: 14deg;
+    --hs: 1.1;
   }
 
   [data-layout-demo='a'] .info-notes-grid > .reveal:nth-child(2):hover > .journal-paper {
-    translate: 0 -5px;
-    rotate: 1.2deg;
+    --hy: -5px;
+    --hr: 1.2deg;
     box-shadow: var(--a-sticker-shadow-hover) !important;
   }
 
   [data-layout-demo='a'] .info-notes-grid > .reveal:nth-child(3):hover > .journal-paper {
-    translate: 0 -5px;
+    --hy: -5px;
     box-shadow: var(--a-sticker-shadow-hover) !important;
   }
 }
@@ -1210,22 +1250,23 @@
   padding: 0.9rem 1.2rem !important;
   max-width: 100%;
   box-sizing: border-box;
-  translate: 0 0;
-  rotate: 0deg;
-  scale: 1;
+  --hy: 0px;
+  --hr: 0deg;
+  --hs: 1;
+  transform: translateY(var(--hy)) rotate(var(--hr)) scale(var(--hs));
   transition:
-    translate var(--a-spring),
-    rotate var(--a-spring),
-    scale var(--a-spring),
+    --hy var(--a-spring),
+    --hr var(--a-spring),
+    --hs var(--a-spring),
     box-shadow var(--a-smooth);
   cursor: default;
 }
 
 @media (hover: hover) and (pointer: fine) {
   [data-layout-demo='a'] .running-days-stamp:hover {
-    translate: 0 -5px;
-    rotate: 3.5deg;
-    scale: 1.05;
+    --hy: -5px;
+    --hr: 3.5deg;
+    --hs: 1.05;
     box-shadow: 0 12px 24px -6px color-mix(in srgb, var(--hue-taro) 42%, transparent) !important;
   }
 }
@@ -1274,14 +1315,13 @@
   border: 4.5px solid var(--bg-surface) !important;
   box-shadow: var(--a-sticker-shadow) !important;
   padding: 1.5rem 1.55rem !important;
-  translate: 0 0;
-  rotate: 0deg;
 }
 
 [data-layout-demo='a'] .stats-main-grid .journal-paper .font-num {
   display: inline-block;
-  scale: 1;
-  transition: scale var(--a-spring), color 220ms ease;
+  --hs: 1;
+  transform: scale(var(--hs));
+  transition: --hs var(--a-spring), color 220ms ease;
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -1291,7 +1331,7 @@
   }
 
   [data-layout-demo='a'] .stats-main-grid > .reveal:hover .font-num {
-    scale: 1.05;
+    --hs: 1.05;
     color: var(--tint-strawberry-fg);
   }
 }
@@ -1369,8 +1409,7 @@
   box-shadow: var(--a-sticker-shadow) !important;
   padding: 1.85rem 1.75rem 1.6rem !important;
   position: relative;
-  translate: 0 0;
-  transition: translate var(--a-spring), box-shadow var(--a-smooth) !important;
+  transition: box-shadow var(--a-smooth) !important;
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -1410,32 +1449,35 @@
   border: 3px solid var(--bg-surface) !important;
   box-shadow: var(--a-sticker-shadow) !important;
   padding: 1.15rem 1.2rem !important;
-  translate: 0 0;
-  rotate: 0deg;
+  --hx: 0px;
+  --hy: 0px;
+  --hr: 0deg;
   transition:
-    translate var(--a-spring),
-    rotate var(--a-spring),
+    --hx var(--a-spring),
+    --hy var(--a-spring),
+    --hr var(--a-spring),
     box-shadow var(--a-smooth) !important;
 }
 
 [data-layout-demo='a'] .developer-method-mark {
   border-radius: 10px !important;
-  rotate: 0deg;
-  scale: 1;
-  transition: rotate var(--a-spring), scale var(--a-spring);
+  --hr: 0deg;
+  --hs: 1;
+  transform: rotate(var(--hr)) scale(var(--hs));
+  transition: --hr var(--a-spring), --hs var(--a-spring);
 }
 
 @media (hover: hover) and (pointer: fine) {
   /* Outer .developer-panel stays stationary; 4 smaller method sub-cards keep lively lift */
   [data-layout-demo='a'] .developer-method-slot:hover > .developer-method {
-    translate: 0 -5px;
-    rotate: -0.9deg;
+    --hy: -5px;
+    --hr: -0.9deg;
     box-shadow: var(--a-sticker-shadow-hover) !important;
   }
 
   [data-layout-demo='a'] .developer-method-slot:hover .developer-method-mark {
-    rotate: -10deg;
-    scale: 1.16;
+    --hr: -10deg;
+    --hs: 1.16;
   }
 }
 
@@ -1507,6 +1549,7 @@
 
 [data-layout-demo='a'] .journal-footer {
   margin-top: 3rem !important;
+  contain: style;
 }
 
 [data-layout-demo='a'] .journal-footer .sticker-hitbox > .footer-pill-face {
@@ -1514,21 +1557,24 @@
   border: 2.5px solid var(--bg-surface) !important;
   background-image: var(--a-washi-fiber) !important;
   box-shadow: var(--a-pill-shadow) !important;
-  translate: 0 0;
-  rotate: 0deg;
-  scale: 1;
+  --hx: 0px;
+  --hy: 0px;
+  --hr: 0deg;
+  --hs: 1;
+  transform: translate(var(--hx), var(--hy)) rotate(var(--hr)) scale(var(--hs));
   transition:
-    translate var(--a-spring),
-    rotate var(--a-spring),
-    scale var(--a-spring),
+    --hx var(--a-spring),
+    --hy var(--a-spring),
+    --hr var(--a-spring),
+    --hs var(--a-spring),
     box-shadow var(--a-smooth) !important;
 }
 
 @media (hover: hover) and (pointer: fine) {
   [data-layout-demo='a'] .journal-footer .sticker-hitbox:hover > .footer-pill-face {
-    translate: 0 -4px;
-    rotate: -1.8deg;
-    scale: 1.05;
+    --hy: -4px;
+    --hr: -1.8deg;
+    --hs: 1.05;
     box-shadow: var(--a-pill-shadow-hover) !important;
   }
 }

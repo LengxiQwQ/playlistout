@@ -5,6 +5,34 @@
  * Supports Light Mode (default) and Dark Mode (Midnight Journal).
  */
 
+/* Registered 2D hover transform properties.
+ * Transitioning registered custom properties keeps all original translate/rotate/scale
+ * and spring curves intact while running via Skia's direct vector paint path instead of
+ * freezing a 1x GPU compositor bitmap texture during hover animations. */
+@property --hx {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --hy {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --hr {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 0deg;
+}
+
+@property --hs {
+  syntax: '<number>';
+  inherits: false;
+  initial-value: 1;
+}
+
 /* ① Light Mode (Default): Raw hues + neutral semantic tokens + theme intensity + non-color tokens */
 :root {
   color-scheme: light;
