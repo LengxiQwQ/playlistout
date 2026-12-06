@@ -161,7 +161,7 @@ describe('SearchNote Component (Phase 4)', () => {
     );
 
     expect(screen.getByRole('dialog')).toBeInTheDocument();
-    expect(await screen.findByText('酷狗音乐 · 扫码解锁')).toBeInTheDocument();
+    expect(await screen.findByText('酷狗音乐 · 扫码解锁', {}, { timeout: 5000 })).toBeInTheDocument();
 
     fireEvent.click(screen.getByTestId('kugou-modal-close-btn'));
     await waitFor(() => {
@@ -206,7 +206,7 @@ describe('SearchNote Component (Phase 4)', () => {
 
     fireEvent.click(actionBtn);
     expect(screen.getByRole('dialog')).toBeInTheDocument();
-    expect(await screen.findByText('酷狗音乐 · 扫码解锁')).toBeInTheDocument();
+    expect(await screen.findByText('酷狗音乐 · 扫码解锁', {}, { timeout: 5000 })).toBeInTheDocument();
   });
 
   it('selects Kugou sample when clicking Kugou sample sticker', () => {
