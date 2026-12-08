@@ -363,6 +363,10 @@
     "2026-12-06": {
       "count": 58,
       "uniques": 40
+    },
+    "2026-12-07": {
+      "count": 54,
+      "uniques": 29
     }
   },
   "clones": {
@@ -729,6 +733,10 @@
     "2026-12-06": {
       "count": 26,
       "uniques": 13
+    },
+    "2026-12-07": {
+      "count": 28,
+      "uniques": 16
     }
   },
   "referrer_snapshots": [
@@ -4419,6 +4427,61 @@
           "referrer": "chatgpt.com",
           "count": 1,
           "uniques": 1
+        },
+        {
+          "referrer": "doubao.com",
+          "count": 1,
+          "uniques": 1
+        },
+        {
+          "referrer": "m.sogou.com",
+          "count": 1,
+          "uniques": 1
+        },
+        {
+          "referrer": "playlistout.lengxiqwq.com",
+          "count": 1,
+          "uniques": 1
+        }
+      ]
+    },
+    {
+      "fetched_at": "2026-12-08T13:09:33Z",
+      "referrers": [
+        {
+          "referrer": "github.com",
+          "count": 63,
+          "uniques": 47
+        },
+        {
+          "referrer": "Google",
+          "count": 50,
+          "uniques": 47
+        },
+        {
+          "referrer": "Bing",
+          "count": 38,
+          "uniques": 34
+        },
+        {
+          "referrer": "Baidu",
+          "count": 20,
+          "uniques": 17
+        },
+        {
+          "referrer": "lengxiqwq.com",
+          "count": 19,
+          "uniques": 10
+        },
+        {
+          "referrer": "chatgpt.com",
+          "count": 3,
+          "uniques": 2
+        },
+        {
+          "referrer": "packages.ecosyste.ms",
+          "count": 2,
+          "uniques": 2
         },
         {
           "referrer": "doubao.com",
@@ -10353,6 +10416,71 @@
           "uniques": 6
         }
       ]
+    },
+    {
+      "fetched_at": "2026-12-08T13:09:33Z",
+      "paths": [
+        {
+          "path": "/LengxiQwQ/playlistout",
+          "title": "Overview",
+          "count": 331,
+          "uniques": 259
+        },
+        {
+          "path": "/LengxiQwQ/playlistout/releases/tag/v3.0.0",
+          "title": "/releases/tag/v3.0.0",
+          "count": 107,
+          "uniques": 85
+        },
+        {
+          "path": "/LengxiQwQ/playlistout/blob/main/docs/JSON-SCHEMA.md",
+          "title": "/blob/main/docs/JSON-SCHEMA.md",
+          "count": 29,
+          "uniques": 27
+        },
+        {
+          "path": "/LengxiQwQ/playlistout/blob/main/plugins/musicfree/README.md",
+          "title": "/blob/main/plugins/musicfree/README.md",
+          "count": 26,
+          "uniques": 20
+        },
+        {
+          "path": "/LengxiQwQ/playlistout/tree/main/plugins/musicfree",
+          "title": "/tree/main/plugins/musicfree",
+          "count": 25,
+          "uniques": 18
+        },
+        {
+          "path": "/LengxiQwQ/playlistout/issues",
+          "title": "/issues",
+          "count": 17,
+          "uniques": 13
+        },
+        {
+          "path": "/LengxiQwQ/playlistout/releases",
+          "title": "/releases",
+          "count": 15,
+          "uniques": 12
+        },
+        {
+          "path": "/LengxiQwQ/playlistout/blob/main/cli/README.md",
+          "title": "/blob/main/cli/README.md",
+          "count": 7,
+          "uniques": 7
+        },
+        {
+          "path": "/LengxiQwQ/playlistout/blob/main/README.md",
+          "title": "/blob/main/README.md",
+          "count": 6,
+          "uniques": 5
+        },
+        {
+          "path": "/LengxiQwQ/playlistout/commits/main",
+          "title": "/commits/main",
+          "count": 6,
+          "uniques": 3
+        }
+      ]
     }
   ],
   "repo_meta_snapshots": [
@@ -11174,6 +11302,15 @@
       "open_issues": 1,
       "network": 7,
       "pushed_at": "2026-12-06T14:40:11Z"
+    },
+    {
+      "fetched_at": "2026-12-08T13:09:33Z",
+      "stars": 141,
+      "forks": 7,
+      "watchers": 1,
+      "open_issues": 1,
+      "network": 7,
+      "pushed_at": "2026-12-07T11:29:44Z"
     }
   ],
   "website_snapshots": [
@@ -12999,50 +13136,72 @@
         "m3u8": 898,
         "markdown": 154
       }
+    },
+    {
+      "fetched_at": "2026-12-08T13:09:33Z",
+      "cumulative_daily_visitors": 8856,
+      "total_visitors": 8856,
+      "visitors_today": 156,
+      "total_page_views": 10605,
+      "page_views_today": 159,
+      "total_playlists_parsed": 30675,
+      "playlists_parsed_today": 296,
+      "total_tracks_processed": 6645071,
+      "tracks_processed_today": 66965,
+      "total_exports": 12134,
+      "exports_today": 147,
+      "export_formats_breakdown": {
+        "txt": 2782,
+        "csv": 1225,
+        "xlsx": 4036,
+        "json": 3013,
+        "m3u8": 909,
+        "markdown": 169
+      }
     }
   ],
-  "updated_at": "2026-12-07T11:29:42Z",
+  "updated_at": "2026-12-08T13:09:33Z",
   "website_latest": {
     "launchedAt": "2026-09-12",
-    "cumulativeDailyVisitors": 8561,
-    "totalVisitors": 8561,
-    "visitorsToday": 145,
-    "totalPageViews": 10287,
-    "pageViewsToday": 125,
-    "totalPlaylistsParsed": 30256,
-    "playlistsParsedToday": 221,
-    "totalTracksProcessed": 6501480,
-    "tracksProcessedToday": 57974,
-    "totalExports": 11832,
-    "exportsToday": 235,
+    "cumulativeDailyVisitors": 8856,
+    "totalVisitors": 8856,
+    "visitorsToday": 156,
+    "totalPageViews": 10605,
+    "pageViewsToday": 159,
+    "totalPlaylistsParsed": 30675,
+    "playlistsParsedToday": 296,
+    "totalTracksProcessed": 6645071,
+    "tracksProcessedToday": 66965,
+    "totalExports": 12134,
+    "exportsToday": 147,
     "exportFormatsBreakdown": {
-      "txt": 2707,
-      "csv": 1190,
-      "xlsx": 3961,
-      "json": 2922,
-      "m3u8": 898,
-      "markdown": 154
+      "txt": 2782,
+      "csv": 1225,
+      "xlsx": 4036,
+      "json": 3013,
+      "m3u8": 909,
+      "markdown": 169
     },
     "byPlatform": {
       "qqmusic": {
-        "totalSuccess": 16777,
-        "todaySuccess": 98
+        "totalSuccess": 16969,
+        "todaySuccess": 144
       },
       "netease": {
-        "totalSuccess": 8415,
-        "todaySuccess": 98
+        "totalSuccess": 8518,
+        "todaySuccess": 47
       },
       "kugou": {
-        "totalSuccess": 3703,
-        "todaySuccess": 7
+        "totalSuccess": 3799,
+        "todaySuccess": 84
       },
       "qishui": {
-        "totalSuccess": 868,
-        "todaySuccess": 11
+        "totalSuccess": 891,
+        "todaySuccess": 17
       },
       "kuwo": {
-        "totalSuccess": 308,
-        "todaySuccess": 6
+        "totalSuccess": 310,
+        "todaySuccess": 2
       },
       "migu": {
         "totalSuccess": 12,
@@ -13053,20 +13212,26 @@
         "todaySuccess": 0
       },
       "applemusic": {
-        "totalSuccess": 55,
-        "todaySuccess": 1
+        "totalSuccess": 57,
+        "todaySuccess": 2
       },
       "ytmusic": {
-        "totalSuccess": 9,
+        "totalSuccess": 10,
         "todaySuccess": 0
       }
     },
     "recentDays": [
       {
+        "date": "2026-12-08",
+        "parses": 296,
+        "tracks": 66965,
+        "exports": 147
+      },
+      {
         "date": "2026-12-07",
-        "parses": 221,
-        "tracks": 57974,
-        "exports": 235
+        "parses": 344,
+        "tracks": 134600,
+        "exports": 390
       },
       {
         "date": "2026-12-06",
@@ -13235,14 +13400,8 @@
         "parses": 922,
         "tracks": 175101,
         "exports": 536
-      },
-      {
-        "date": "2026-11-08",
-        "parses": 618,
-        "tracks": 166269,
-        "exports": 266
       }
     ],
-    "generatedAt": "2026-12-07T11:29:42.528Z"
+    "generatedAt": "2026-12-08T13:09:33.671Z"
   }
 }
