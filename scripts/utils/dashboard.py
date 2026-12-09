@@ -2079,8 +2079,8 @@ HTML = r'''<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>PlaylistOut Analytics · 数据与审查控制台</title>
-<link rel="icon" type="image/svg+xml" href="/favicon.svg">
-<link rel="alternate icon" href="/favicon.ico">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg?v=3.1.0">
+<link rel="alternate icon" href="/favicon.ico?v=3.1.0">
 <style>
 :root{
   --bg:#f4f6fa;--p:#ffffff;--t:#1e293b;--m:#64748b;--l:#e2e8f0;--a:#206bc4;
@@ -2281,7 +2281,7 @@ tbody tr:hover{background:color-mix(in srgb,var(--p) 90%,var(--a))}
 <header class="top"><div class="wrap">
   <div class="head">
     <a href="https://playlistout.lengxiqwq.com/" target="_blank" rel="noopener noreferrer" class="brand" title="访问 Playlist Out 官方网站 ↗">
-      <img src="/logo-64.png" width="32" height="32" class="logo-img" alt="Playlist Out" onerror="this.onerror=null;this.src='/favicon.svg'">
+      <img src="/logo-64.png?v=3.1.0" width="32" height="32" class="logo-img" alt="Playlist Out" onerror="this.onerror=null;this.src='/favicon.svg?v=3.1.0'">
       <div class="brand-info">
         <h1>Playlist Out</h1>
         <span class="badge-tag">Analytics</span>

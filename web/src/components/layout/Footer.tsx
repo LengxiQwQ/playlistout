@@ -171,10 +171,10 @@ export const Footer: React.FC<FooterProps> = React.memo(({ onOpenPrivacy }) => {
             }}
           >
             <picture>
-              <source srcSet="/logo-104.webp 1x, /logo-256.webp 2x" type="image/webp" />
+              <source srcSet="/logo-104.webp?v=3.1.0 1x, /logo-256.webp?v=3.1.0 2x" type="image/webp" />
               <img
-                src="/logo-128.png"
-                srcSet="/logo-128.png 1x, /logo-256.png 2x"
+                src="/logo-128.png?v=3.1.0"
+                srcSet="/logo-128.png?v=3.1.0 1x, /logo-256.png?v=3.1.0 2x"
                 alt="Playlist Out Logo"
                 width={38}
                 height={38}

@@ -1023,7 +1023,7 @@ export class DashboardApp {
     this.container.innerHTML = `
       <div class="login-card-wrap">
         <div class="login-card" style="text-align:center">
-          <img src="/logo-64.png" data-fallback-src="/favicon.svg" class="login-logo" alt="PlaylistOut">
+          <img src="/logo-64.png?v=3.1.0" data-fallback-src="/favicon.svg?v=3.1.0" class="login-logo" alt="PlaylistOut">
           <div style="font-weight:700;font-size:15px;margin-bottom:8px">PlaylistOut Analytics</div>
           <div class="muted">${esc(msg)}</div>
         </div>
@@ -1037,7 +1037,7 @@ export class DashboardApp {
       <div class="login-card-wrap">
         <div class="login-card">
           <div class="login-header">
-            <img src="/logo-64.png" data-fallback-src="/favicon.svg" class="login-logo" alt="PlaylistOut">
+            <img src="/logo-64.png?v=3.1.0" data-fallback-src="/favicon.svg?v=3.1.0" class="login-logo" alt="PlaylistOut">
             <h2 class="login-title">PlaylistOut Maintainer</h2>
             <p class="login-subtitle">数据与审查控制台 · 身份认证</p>
           </div>
@@ -1109,7 +1109,7 @@ export class DashboardApp {
         <div class="wrap">
           <div class="head">
             <a href="https://playlistout.lengxiqwq.com/" target="_blank" rel="noopener noreferrer" class="brand" title="访问 Playlist Out 官方主页 ↗">
-              <img src="/logo-64.png" data-fallback-src="/favicon.svg" width="32" height="32" class="logo-img" alt="Playlist Out">
+              <img src="/logo-64.png?v=3.1.0" data-fallback-src="/favicon.svg?v=3.1.0" width="32" height="32" class="logo-img" alt="Playlist Out">
               <div class="brand-info">
                 <h1>Playlist Out</h1>
                 <span class="badge-tag">Analytics</span>
