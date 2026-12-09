@@ -355,7 +355,6 @@
 
 [data-layout-demo='a'] .header-logo-img {
   box-shadow: none;
-  rotate: -7deg;
   scale: 1;
   transition: none;
 }

@@ -182,13 +182,11 @@
   border-radius: 14px;
   border: 2px solid #ffffff;
   box-shadow: 3px 3px 0 rgba(164, 204, 240, 0.55);
-  rotate: 0deg;
   scale: 1;
-  transition: rotate var(--d-spring), scale var(--d-spring);
+  transition: scale var(--d-spring);
 }
 
 [data-layout-demo='d'] .header-brand-container:hover .header-logo-img {
-  rotate: -10deg;
   scale: 1.1;
 }
 

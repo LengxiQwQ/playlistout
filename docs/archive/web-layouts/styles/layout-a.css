@@ -225,14 +225,12 @@
 [data-layout-demo='a'] .header-logo-img {
   border-radius: 14px;
   box-shadow: 0 3px 8px -2px rgba(136, 102, 88, 0.2);
-  rotate: 0deg;
   scale: 1;
-  transition: rotate var(--a-spring), scale var(--a-spring), box-shadow var(--a-smooth);
+  transition: scale var(--a-spring), box-shadow var(--a-smooth);
 }
 
 [data-layout-demo='a'] .header-logo-link:hover .header-logo-img,
 [data-layout-demo='a'] .header-brand-container:hover .header-logo-img {
-  rotate: -10deg;
   scale: 1.09;
   box-shadow: 0 8px 16px -4px rgba(232, 120, 154, 0.36);
 }

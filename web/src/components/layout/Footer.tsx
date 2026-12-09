@@ -184,7 +184,6 @@ export const Footer: React.FC<FooterProps> = React.memo(({ onOpenPrivacy }) => {
                   width: '2.35rem',
                   height: '2.35rem',
                   objectFit: 'contain',
-                  transform: 'rotate(-7deg)',
                   userSelect: 'none',
                   flexShrink: 0,
                   display: 'block',

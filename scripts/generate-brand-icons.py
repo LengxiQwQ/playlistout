@@ -3,8 +3,9 @@
 
 from __future__ import annotations
 
-import io
+import base64
 import hashlib
+import io
 from pathlib import Path
 
 from PIL import Image
@@ -18,6 +19,7 @@ CLI_DIR = ROOT / "cli" / "packaging"
 PNG_SIZES = (16, 32, 48, 64, 128, 180, 256, 512)
 WEBP_SIZES = (104, 128, 256, 512)
 ICO_SIZES = ((16, 16), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256))
+ICON_TILT_DEGREES = 7  # Pillow uses counterclockwise angles, matching the site's former CSS -7deg.
 MANIFEST = SOURCE_DIR / ".generated-logo-master.sha256"
 
 
@@ -47,7 +49,10 @@ def main() -> None:
     if not SOURCE.is_file():
         raise FileNotFoundError(f"Canonical PlaylistOut icon is missing: {SOURCE}")
 
-    source_hash = hashlib.sha256(SOURCE.read_bytes()).hexdigest()
+    # Changes to the generator also invalidate the committed variants.
+    source_hash = hashlib.sha256(SOURCE.read_bytes())
+    source_hash.update(Path(__file__).read_text(encoding="utf-8").encode("utf-8"))
+    generation_hash = source_hash.hexdigest()
     generated_paths = [
         directory / f"logo-{size}.png"
         for directory in (SOURCE_DIR, PUBLIC_DIR)
@@ -63,16 +68,20 @@ def main() -> None:
         SOURCE_DIR / "logo-1024.png",
         SOURCE_DIR / "favicon.ico",
         PUBLIC_DIR / "favicon.ico",
+        PUBLIC_DIR / "favicon.svg",
         CLI_DIR / "icon.ico",
         CLI_DIR / "icon.png",
     ))
-    if MANIFEST.is_file() and MANIFEST.read_text(encoding="ascii").strip() == source_hash:
+    if MANIFEST.is_file() and MANIFEST.read_text(encoding="ascii").strip() == generation_hash:
         if all(path.is_file() for path in generated_paths):
             print("Project icon variants already match logo-master.png")
             return
 
     with Image.open(SOURCE) as opened:
-        master = opened.convert("RGBA")
+        tilted = opened.convert("RGBA").rotate(
+            ICON_TILT_DEGREES, resample=Image.Resampling.BICUBIC, expand=True
+        )
+    master = tilted.crop(tilted.getbbox())
 
     png_assets = {size: encode_png(render_square(master, size)) for size in PNG_SIZES}
     webp_assets = {}
@@ -109,8 +118,16 @@ def main() -> None:
     ):
         path.write_bytes(ico_data)
 
+    favicon_png = base64.b64encode(png_assets[64]).decode("ascii")
+    (PUBLIC_DIR / "favicon.svg").write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">'
+        f'<image href="data:image/png;base64,{favicon_png}" width="64" height="64"/>'
+        '</svg>\n',
+        encoding="ascii",
+        newline="\n",
+    )
     (CLI_DIR / "icon.png").write_bytes(png_assets[256])
-    MANIFEST.write_text(f"{source_hash}\n", encoding="ascii")
+    MANIFEST.write_text(f"{generation_hash}\n", encoding="ascii", newline="\n")
     print(f"Generated web and CLI icon assets from {SOURCE.relative_to(ROOT)}")
 
 

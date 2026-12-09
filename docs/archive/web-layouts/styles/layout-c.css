@@ -215,13 +215,11 @@
 
 [data-layout-demo='c'] .layout-c-brand-card img {
   border-radius: 10px;
-  rotate: 0deg;
   scale: 1;
-  transition: rotate var(--c-spring), scale var(--c-spring);
+  transition: scale var(--c-spring);
 }
 
 [data-layout-demo='c'] .layout-c-brand-card:hover img {
-  rotate: -8deg;
   scale: 1.08;
 }
 

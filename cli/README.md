@@ -313,3 +313,5 @@ cli/
   产物将输出在 `dist/cli/artifacts/` 目录下，临时构建文件限制在 `.build/cli/` 中，不会污染根目录。
 - **CI 自动化全平台发行**：
   推送版本标签（如 `git tag v3.1.0 && git push origin v3.1.0`）会自动触发 `.github/workflows/release-cli.yml`，在 4 种系统 Runner（Windows x64、Linux x64、macOS Apple Silicon、macOS Intel）上执行全套测试、打包可执行文件、计算 SHA-256 校验和并创建 Draft Release。
+- **Release 正文**：
+  创建草稿时优先使用 `docs/releases/v<版本号>.md`（例如 [v3.1.0 正文](../docs/releases/v3.1.0.md)）。没有独立正文时，工作流会从 `CHANGELOG.md` 提取对应版本并附上资产列表。已有草稿的正文由维护者在 GitHub 上审核和修改。

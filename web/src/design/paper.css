@@ -1121,7 +1121,7 @@ button.sticker:disabled,
 }
 
 .header-brand-container .header-logo-img {
-  transition: rotate 180ms cubic-bezier(0.16, 1, 0.3, 1), scale 180ms cubic-bezier(0.16, 1, 0.3, 1) !important;
+  transition: scale 180ms cubic-bezier(0.16, 1, 0.3, 1) !important;
 }
 
 .header-brand-container .brand-wordmark-frame {
@@ -1133,7 +1133,6 @@ button.sticker:disabled,
 @media (hover: hover) and (pointer: fine) {
   .header-brand-container:hover .header-logo-img,
   .header-brand-container:focus-within .header-logo-img {
-    rotate: -10deg;
     scale: 1.08;
   }
 
@@ -1151,7 +1150,6 @@ button.sticker:disabled,
 
   .header-brand-container:hover .header-logo-img,
   .header-brand-container:focus-within .header-logo-img {
-    rotate: -7deg;
     scale: 1;
   }
 

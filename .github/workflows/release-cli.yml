@@ -411,36 +411,28 @@ jobs:
           path: dist/release-assets/*
           retention-days: 14
 
-      - name: Publish to GitHub Release (Draft Release)
-        if: needs.preflight.outputs.dry_run != 'true'
+      - name: Prepare GitHub Release Notes
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_VERSION: ${{ needs.preflight.outputs.version }}
         run: |
-          VERSION="${{ needs.preflight.outputs.version }}"
-          TAG_NAME="v$VERSION"
-          
-          DRAFT_FLAG=""
-          if [ "${{ needs.preflight.outputs.draft }}" = "true" ]; then
-            DRAFT_FLAG="--draft"
-          fi
-          
-          PRERELEASE_FLAG=""
-          if [ "${{ needs.preflight.outputs.prerelease }}" = "true" ]; then
-            PRERELEASE_FLAG="--prerelease"
-          fi
-          
-          cd dist/release-assets
-          
           python - << 'EOF'
           import os
           import re
           from pathlib import Path
           import textwrap
 
-          version = "${{ needs.preflight.outputs.version }}"
+          version = os.environ["RELEASE_VERSION"]
           tag = f"v{version}"
+          notes_output = Path("dist/release-notes.md")
+          article_path = Path("docs/releases") / f"{tag}.md"
+          if article_path.exists():
+              article = article_path.read_text(encoding="utf-8").strip()
+              if not article:
+                  raise SystemExit(f"{article_path} is empty")
+              notes_output.write_text(f"{article}\n", encoding="utf-8")
+              raise SystemExit(0)
 
-          changelog_path = Path(os.environ["GITHUB_WORKSPACE"]) / "CHANGELOG.md"
+          changelog_path = Path("CHANGELOG.md")
           changelog = changelog_path.read_text(encoding="utf-8")
           heading = re.search(rf"(?m)^## \[v?{re.escape(version)}\]\s*-.*$", changelog)
           if not heading:
@@ -465,9 +457,29 @@ jobs:
             **完整变更记录 / Full Changelog**：[CHANGELOG.md](https://github.com/LengxiQwQ/playlistout/blob/main/CHANGELOG.md)
           """)
           notes = f"{release_notes}\n\n---\n\n{assets}"
-          Path("release_notes.md").write_text(notes, encoding="utf-8")
+          notes_output.write_text(notes, encoding="utf-8")
           EOF
-          
+
+      - name: Publish to GitHub Release (Draft Release)
+        if: needs.preflight.outputs.dry_run != 'true'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VERSION="${{ needs.preflight.outputs.version }}"
+          TAG_NAME="v$VERSION"
+
+          DRAFT_FLAG=""
+          if [ "${{ needs.preflight.outputs.draft }}" = "true" ]; then
+            DRAFT_FLAG="--draft"
+          fi
+
+          PRERELEASE_FLAG=""
+          if [ "${{ needs.preflight.outputs.prerelease }}" = "true" ]; then
+            PRERELEASE_FLAG="--prerelease"
+          fi
+
+          cd dist/release-assets
+
           if gh release view "$TAG_NAME" >/dev/null 2>&1; then
             IS_DRAFT=$(gh release view "$TAG_NAME" --json isDraft --jq '.isDraft')
             if [ "$IS_DRAFT" != "true" ]; then
@@ -483,7 +495,7 @@ jobs:
             gh release create "$TAG_NAME" \
               --target "$TARGET_COMMIT" \
               --title "$TAG_NAME" \
-              --notes-file release_notes.md \
+              --notes-file ../release-notes.md \
               $DRAFT_FLAG \
               $PRERELEASE_FLAG \
               *
