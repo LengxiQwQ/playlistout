@@ -23,16 +23,11 @@ describe('Header Component', () => {
     expect(title).toBeInTheDocument();
     expect(title).toHaveClass('font-marker');
 
-    const tagline = screen.getByText('粘贴 · 解析 · 导出');
-    expect(tagline).toBeInTheDocument();
-    expect(tagline).toHaveClass('header-brand-tagline');
-    expect(tagline).toHaveClass('font-handwriting');
-
     fireEvent.click(title);
     expect(handleBrandClick).toHaveBeenCalled();
   });
 
-  it('renders brand tagline with font-handwriting in English', () => {
+  it('renders brand title in English', () => {
     render(
       <LanguageProvider defaultLanguage="en-US">
         <Header />
@@ -42,11 +37,6 @@ describe('Header Component', () => {
     const title = screen.getByRole('heading', { level: 1, name: 'Playlist Out' });
     expect(title).toBeInTheDocument();
     expect(title).toHaveClass('font-marker');
-
-    const tagline = screen.getByText('Paste. Parse. Export.');
-    expect(tagline).toBeInTheDocument();
-    expect(tagline).toHaveClass('header-brand-tagline');
-    expect(tagline).toHaveClass('font-handwriting');
   });
 
   it('renders logo link, github star button, and switchers', () => {
@@ -109,7 +99,7 @@ describe('Header Component', () => {
     expect(mobileLink).toHaveTextContent('下载');
   });
 
-  it('switches brand wordmark asset between light and dark themes', () => {
+  it('switches brand wordmark SVG between light and dark themes', () => {
     const { unmount } = render(
       <ThemeProvider defaultTheme="light">
         <LanguageProvider defaultLanguage="zh-CN">
@@ -119,10 +109,8 @@ describe('Header Component', () => {
     );
 
     const lightImg = document.querySelector('.header-brand-wordmark') as HTMLImageElement | null;
-    const lightWebp = lightImg?.parentElement?.querySelector('source[type="image/webp"]') as HTMLSourceElement | null;
     expect(lightImg).not.toBeNull();
-    expect(lightImg).toHaveAttribute('src', '/brand-wordmark-light.png');
-    expect(lightWebp).toHaveAttribute('srcSet', '/brand-wordmark-light.webp');
+    expect(lightImg).toHaveAttribute('src', '/brand-wordmark-light.svg');
 
     unmount();
 
@@ -135,9 +123,7 @@ describe('Header Component', () => {
     );
 
     const darkImg = document.querySelector('.header-brand-wordmark') as HTMLImageElement | null;
-    const darkWebp = darkImg?.parentElement?.querySelector('source[type="image/webp"]') as HTMLSourceElement | null;
     expect(darkImg).not.toBeNull();
-    expect(darkImg).toHaveAttribute('src', '/brand-wordmark-dark.png');
-    expect(darkWebp).toHaveAttribute('srcSet', '/brand-wordmark-dark.webp');
+    expect(darkImg).toHaveAttribute('src', '/brand-wordmark-dark.svg');
   });
 });

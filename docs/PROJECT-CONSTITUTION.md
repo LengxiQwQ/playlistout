@@ -1,6 +1,6 @@
 # PlaylistOut Project Constitution
 
-> This document defines the non-negotiable product, architecture, privacy, security, and implementation rules for PlaylistOut. All future roadmap items, AI-generated changes, pull requests, and refactors must follow it unless this document is explicitly revised first.
+> This document defines the non-negotiable product, architecture, privacy, security, and implementation rules for PlaylistOut. All future product proposals, AI-generated changes, pull requests, and refactors must follow it unless this document is explicitly revised first.
 
 ## 1. Project Identity
 
@@ -46,7 +46,7 @@ The product principle remains:
 
 ### Explicit non-goals & boundaries
 
-Do not add any of the following unless a later roadmap phase explicitly approves it:
+Do not add any of the following without explicit maintainer approval for a scoped change:
 
 - PlaylistOut user registration, passwords, or user databases
 - server-side persistence of music-platform credentials or auth tokens
@@ -70,7 +70,7 @@ Third-party platform authentication is allowed only when required to access cont
 - media URLs are validated against a fixed host allowlist; unknown or fabricated source hosts are never returned;
 - no download, export, or offline-media features are added on this boundary.
 
-This deliberately restores (and upgrades) the client-side fallback capability that plugin v2.0.0 had temporarily removed, and supersedes the blanket reading of the "music streaming/playback" and "lyrics scraping" bullets **for this client-side plugin lane only**. Roadmap sync: [`docs/ROADMAP.md`](./ROADMAP.md) §3.
+This deliberately restores (and upgrades) the client-side fallback capability that plugin v2.0.0 had temporarily removed, and supersedes the blanket reading of the "music streaming/playback" and "lyrics scraping" bullets **for this client-side plugin lane only**.
 
 ---
 
@@ -336,7 +336,7 @@ playlistout/
 │   └── kugou/            # standalone Python exporter
 ├── plugins/
 │   └── musicfree/        # MusicFree integration
-├── docs/                 # API/data contracts/governance/roadmap
+├── docs/                 # API/data contracts/governance and implementation guides
 ├── insights/             # public-safe repository traffic snapshots only; never raw D1 dumps
 ├── scripts/              # build, CI, D1, dashboard, maintenance tools
 ├── .github/workflows/    # CI, Pages, Worker, repository insights
@@ -443,7 +443,7 @@ Specifically avoid without demonstrated need:
 - account/auth frameworks
 - heavyweight backend frameworks
 
-Prefer the smallest architecture that correctly solves the current roadmap phase.
+Prefer the smallest architecture that correctly solves the approved task scope.
 
 ---
 
@@ -451,9 +451,9 @@ Prefer the smallest architecture that correctly solves the current roadmap phase
 
 Any AI agent or contributor working on PlaylistOut must:
 
-1. Read this constitution and `ROADMAP.md` before changing production code.
+1. Read this constitution and the relevant subsystem documentation before changing production code.
 2. Inspect existing implementation before proposing replacements.
-3. Stay within the current roadmap phase.
+3. Stay within the approved scope of the task.
 4. Avoid adding unrequested features.
 5. Preserve existing working functionality unless the phase explicitly replaces it.
 6. Never claim a phase complete without evidence matching its acceptance criteria.
@@ -468,6 +468,6 @@ Any AI agent or contributor working on PlaylistOut must:
 
 If future requirements conflict with this constitution, do not work around it implicitly.
 
-First revise this document deliberately, record why the architecture/product boundary changed, and then update the roadmap.
+First revise this document deliberately, record why the architecture/product boundary changed, and then update the affected implementation and explanatory documents.
 
 Until then, this document is the source of truth for PlaylistOut's product and architectural direction.

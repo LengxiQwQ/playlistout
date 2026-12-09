@@ -157,7 +157,7 @@ jobs:
             binary_name: PlaylistOut
             asset_pattern: PlaylistOut-CLI-*-linux-x64.tar.gz
           - target: macos-arm64
-            os: macos-14
+            os: macos-15
             binary_name: PlaylistOut
             asset_pattern: PlaylistOut-CLI-*-macos-arm64.tar.gz
           - target: macos-x64
@@ -214,6 +214,93 @@ jobs:
           else
             ./dist/cli/staging/PlaylistOut --help
           fi
+
+      - name: Verify Linux desktop icon package
+        if: matrix.target == 'linux-x64'
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERIFY_ROOT="$(mktemp -d "$RUNNER_TEMP/playlistout-linux-icon.XXXXXX")"
+          trap 'rm -rf "$VERIFY_ROOT"' EXIT
+          ARCHIVE=$(find dist/cli/artifacts -maxdepth 1 -name 'PlaylistOut-CLI-*-linux-x64.tar.gz' -print -quit)
+          test -n "$ARCHIVE"
+          tar -xzf "$ARCHIVE" -C "$VERIFY_ROOT"
+          bash -n "$VERIFY_ROOT/install-desktop.sh"
+          test -s "$VERIFY_ROOT/playlistout.png"
+
+          VERIFY_HOME="$VERIFY_ROOT/home"
+          VERIFY_DATA="$VERIFY_ROOT/data"
+          mkdir -p "$VERIFY_HOME"
+          HOME="$VERIFY_HOME" XDG_DATA_HOME="$VERIFY_DATA" "$VERIFY_ROOT/install-desktop.sh"
+
+          INSTALLED_BINARY="$VERIFY_HOME/.local/bin/PlaylistOut"
+          DESKTOP_FILE="$VERIFY_DATA/applications/playlistout.desktop"
+          INSTALLED_ICON="$VERIFY_DATA/icons/hicolor/256x256/apps/playlistout.png"
+          test -x "$INSTALLED_BINARY"
+          test -s "$INSTALLED_ICON"
+          grep -Fx "Exec=\"$INSTALLED_BINARY\" --help" "$DESKTOP_FILE"
+          grep -Fx 'Icon=playlistout' "$DESKTOP_FILE"
+          grep -Fx 'Terminal=true' "$DESKTOP_FILE"
+          "$INSTALLED_BINARY" --version
+          sudo apt-get update
+          sudo apt-get install -y imagemagick rofi xvfb hicolor-icon-theme
+          export HOME="$VERIFY_HOME"
+          export XDG_DATA_HOME="$VERIFY_DATA"
+          export XDG_DATA_DIRS="$VERIFY_DATA:/usr/local/share:/usr/share"
+          xvfb-run -a -s '-screen 0 1280x800x24' bash -c '
+            set -euo pipefail
+            rofi -no-config -show drun -show-icons -filter "Playlist Out CLI" &
+            rofi_pid=$!
+            sleep 3
+            import -window root "$RUNNER_TEMP/linux-app-menu.png"
+            kill "$rofi_pid" 2>/dev/null || true
+          '
+          test -s "$RUNNER_TEMP/linux-app-menu.png"
+          cp "$RUNNER_TEMP/linux-app-menu.png" dist/cli/artifacts/linux-desktop-entry-screenshot.png
+          echo "Captured Rofi's application launcher rendering the installed desktop entry and its hicolor icon."
+
+      - name: Verify macOS app bundle icon
+        if: startsWith(matrix.target, 'macos-')
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERIFY_ROOT="$(mktemp -d "$RUNNER_TEMP/playlistout-macos-icon.XXXXXX")"
+          trap 'rm -rf "$VERIFY_ROOT"' EXIT
+          ARCHIVE=$(find dist/cli/artifacts -maxdepth 1 -name 'PlaylistOut-CLI-*-${{ matrix.target }}.tar.gz' -print -quit)
+          test -n "$ARCHIVE"
+          tar -xzf "$ARCHIVE" -C "$VERIFY_ROOT"
+          APP="$VERIFY_ROOT/PlaylistOut.app"
+          INFO="$APP/Contents/Info.plist"
+          ICON="$APP/Contents/Resources/PlaylistOut.icns"
+          plutil -lint "$INFO"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIconFile' "$INFO")" = 'PlaylistOut.icns'
+          APP_EXECUTABLE=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$INFO")
+          test -x "$APP/Contents/MacOS/$APP_EXECUTABLE"
+          test -x "$APP/Contents/MacOS/PlaylistOut"
+          file "$APP/Contents/MacOS/$APP_EXECUTABLE" | grep -q 'Mach-O'
+          file "$ICON"
+          iconutil -c iconset -o "$VERIFY_ROOT/PlaylistOut.iconset" "$ICON"
+          test -s "$VERIFY_ROOT/PlaylistOut.iconset/icon_512x512.png"
+          bash -n "$APP/Contents/Resources/PlaylistOut.command"
+          "$VERIFY_ROOT/PlaylistOut" --version
+          rm -r "$VERIFY_ROOT/PlaylistOut.iconset"
+          osascript - "$VERIFY_ROOT" <<'APPLESCRIPT'
+          on run argv
+              set folderPath to item 1 of argv
+              tell application "Finder"
+                  activate
+                  open (POSIX file folderPath as alias)
+                  delay 2
+                  set current view of front Finder window to icon view
+                  set bounds of front Finder window to {80, 80, 1000, 680}
+              end tell
+          end run
+          APPLESCRIPT
+          sleep 2
+          screencapture -x -t png "$RUNNER_TEMP/${{ matrix.target }}-finder-app-file.png"
+          test -s "$RUNNER_TEMP/${{ matrix.target }}-finder-app-file.png"
+          cp "$RUNNER_TEMP/${{ matrix.target }}-finder-app-file.png" "dist/cli/artifacts/${{ matrix.target }}-finder-app-file-screenshot.png"
+          echo "Captured Finder showing PlaylistOut.app from the extracted release archive; its Info.plist references $ICON."
 
       - name: Verify release asset created
         shell: bash
@@ -346,33 +433,38 @@ jobs:
           
           python - << 'EOF'
           import os
+          import re
           from pathlib import Path
           import textwrap
 
           version = "${{ needs.preflight.outputs.version }}"
           tag = f"v{version}"
 
-          notes = textwrap.dedent(f"""\
-            # Playlist Out
+          changelog_path = Path(os.environ["GITHUB_WORKSPACE"]) / "CHANGELOG.md"
+          changelog = changelog_path.read_text(encoding="utf-8")
+          heading = re.search(rf"(?m)^## \[v?{re.escape(version)}\]\s*-.*$", changelog)
+          if not heading:
+              raise SystemExit(f"CHANGELOG.md has no section for {tag}")
+          next_heading = re.search(r"(?m)^## \[", changelog[heading.end():])
+          section_end = heading.end() + next_heading.start() if next_heading else len(changelog)
+          release_notes = changelog[heading.end():section_end].strip()
+          if not release_notes:
+              raise SystemExit(f"CHANGELOG.md section for {tag} is empty")
 
-            <!-- 在此处填入本次版本的中文介绍文字 / Enter Chinese highlights here -->
-
-            <!-- 在此处填入本次版本的英文介绍文字 / Enter English highlights here -->
-
-            ---
-
+          assets = textwrap.dedent(f"""\
             ### 📦 包含全平台资产 / Assets Included
 
             - **Windows x64**: `PlaylistOut-CLI-{tag}-windows-x64.exe` (双击即用，内置终端常驻退出保护)
-            - **Linux x64**: `PlaylistOut-CLI-{tag}-linux-x64.tar.gz` (独立可执行文件，解压后运行 `./PlaylistOut`)
-            - **macOS Apple Silicon**: `PlaylistOut-CLI-{tag}-macos-arm64.tar.gz` (Apple 芯片原生构建，内附双击启动器)
-            - **macOS Intel**: `PlaylistOut-CLI-{tag}-macos-x64.tar.gz` (Intel 芯片原生构建，内附双击启动器)
+            - **Linux x64**: `PlaylistOut-CLI-{tag}-linux-x64.tar.gz` (含应用菜单图标；解压后运行 `./install-desktop.sh` 可安装菜单入口，也可直接运行 `./PlaylistOut`)
+            - **macOS Apple Silicon**: `PlaylistOut-CLI-{tag}-macos-arm64.tar.gz` (Apple 芯片原生构建，内含带 Playlist Out 图标的 `PlaylistOut.app` 与终端启动器)
+            - **macOS Intel**: `PlaylistOut-CLI-{tag}-macos-x64.tar.gz` (Intel 原生构建，内含带 Playlist Out 图标的 `PlaylistOut.app` 与终端启动器)
             - **SHA-256 校验和**: `CLI-SHA256SUMS.txt`
 
             ---
 
             **完整变更记录 / Full Changelog**：[CHANGELOG.md](https://github.com/LengxiQwQ/playlistout/blob/main/CHANGELOG.md)
           """)
+          notes = f"{release_notes}\n\n---\n\n{assets}"
           Path("release_notes.md").write_text(notes, encoding="utf-8")
           EOF
           

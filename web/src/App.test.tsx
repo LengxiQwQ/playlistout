@@ -571,7 +571,7 @@ describe('App Frontend Parse Flow (Phase 3)', () => {
     await waitFor(() => expect(parseSpy).toHaveBeenCalledTimes(1));
 
     // 2. Reset via the Header brand link while the request is still pending.
-    fireEvent.click(screen.getByRole('link', { name: /Playlist Out.*粘贴/ }));
+    fireEvent.click(screen.getByRole('link', { name: 'Playlist Out' }));
 
     // 3. The aborted fetch now rejects with AbortError.
     await act(async () => {
@@ -606,7 +606,7 @@ describe('App Frontend Parse Flow (Phase 3)', () => {
     fireEvent.click(screen.getByRole('button', { name: '解析' }));
     await waitFor(() => expect(parseSpy).toHaveBeenCalledTimes(1));
 
-    fireEvent.click(screen.getByRole('link', { name: /Playlist Out.*粘贴/ }));
+    fireEvent.click(screen.getByRole('link', { name: 'Playlist Out' }));
     await act(async () => {
       rejectParse(makeAbortError());
     });

@@ -54,7 +54,7 @@ def test_frozen_version_reads_meipass(tmp_path, monkeypatch):
 
 
 def test_cli_icon_parity_with_web():
-    """Verify that cli/packaging icons match web public icons (web as source of truth)."""
+    """Verify generated CLI icons match web assets sourced from logo-master.png."""
     import hashlib
     repo_root = Path(__file__).resolve().parents[2]
 

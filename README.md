@@ -17,7 +17,7 @@
 
 </div>
 
-> v3.1.0 新增 Spotify、Apple Music 与 YouTube Music 公开歌单支持，详见 [接入与用量说明](docs/INTERNATIONAL-PLATFORMS.md)。
+> 支持 Spotify、Apple Music 与 YouTube Music 公开歌单，并改进歌单排序、解析回退与 CLI 桌面发行包，详见 [更新日志](CHANGELOG.md) 和 [国际平台接入说明](docs/INTERNATIONAL-PLATFORMS.md)。
 
 ---
 
@@ -248,10 +248,9 @@ Windows、Linux、macOS Apple Silicon 和 macOS Intel 的完整发行包由 GitH
 | [JSON Schema](docs/JSON-SCHEMA.md) | Playlist Out 标准 JSON 数据协议 |
 | [导出格式](docs/EXPORT-FORMATS.md) | Excel、JSON、CSV、TXT、M3U8 格式规范 |
 | [MusicFree 插件](plugins/musicfree/README.md) | 插件安装、使用、配置与开发 |
-| [生态接入计划](docs/ECOSYSTEM-INTEGRATION.md) | 第三方播放器、插件和其他音乐工具接入 |
+| [生态接入说明](docs/ECOSYSTEM-INTEGRATION.md) | 第三方播放器、插件和其他音乐工具接入 |
 | [新平台接入](docs/PROVIDER-ONBOARDING.md) | 新音乐平台 Provider 接入流程 |
 | [项目规范](docs/PROJECT-CONSTITUTION.md) | 项目架构、安全、隐私与产品边界 |
-| [Roadmap](docs/ROADMAP.md) | 当前进度与后续方向 |
 | [部署与运维](docs/MANUAL-SETUP.md) | Web、Worker、D1 与生产环境维护 |
 
 ---

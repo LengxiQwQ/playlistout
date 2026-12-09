@@ -30,15 +30,15 @@ Playlist Out 本地命令行版本，支持在 Windows、macOS 与 Linux 本地�
 | 操作系统 | 下载文件 | 运行方式 |
 |---|---|---|
 | **Windows x64** | `PlaylistOut-CLI-v{version}-windows-x64.exe` | 直接双击运行，或在终端中运行 |
-| **macOS Apple Silicon (M系列)** | `PlaylistOut-CLI-v{version}-macos-arm64.tar.gz` | 解压后双击 `PlaylistOut.command`，或在终端执行 `./PlaylistOut` |
-| **macOS Intel (x86_64)** | `PlaylistOut-CLI-v{version}-macos-x64.tar.gz` | 解压后双击 `PlaylistOut.command`，或在终端执行 `./PlaylistOut` |
-| **Linux x64** | `PlaylistOut-CLI-v{version}-linux-x64.tar.gz` | 终端执行 `tar -xzf PlaylistOut-CLI-*.tar.gz && ./PlaylistOut` |
+| **macOS Apple Silicon (M系列)** | `PlaylistOut-CLI-v{version}-macos-arm64.tar.gz` | 解压后双击带图标的 `PlaylistOut.app` 或 `PlaylistOut.command`；终端执行 `./PlaylistOut` |
+| **macOS Intel (x86_64)** | `PlaylistOut-CLI-v{version}-macos-x64.tar.gz` | 解压后双击带图标的 `PlaylistOut.app` 或 `PlaylistOut.command`；终端执行 `./PlaylistOut` |
+| **Linux x64** | `PlaylistOut-CLI-v{version}-linux-x64.tar.gz` | 解压后运行 `./install-desktop.sh` 安装应用菜单图标；终端也可直接运行 `./PlaylistOut` |
 
 > 💡 **macOS 首次运行提示**：由于发行包由开源社区构建、未向 Apple 购买开发者证书，首次打开如遇系统提示「无法打开，因为无法验证开发者」或「已损坏」，可通过以下任一方式解决：
 > 1. 打开系统的「系统设置 → 隐私与安全性」，滑到底部安全性区域，点击「仍要打开」；
 > 2. 或在解压目录打开终端，执行以下命令移除系统的隔离标记：
 >    ```bash
->    xattr -d com.apple.quarantine PlaylistOut PlaylistOut.command
+>    xattr -d com.apple.quarantine PlaylistOut.app PlaylistOut PlaylistOut.command
 >    ```
 
 ---

@@ -28,11 +28,11 @@ excludes = [
     "scripts.utils.test_insights_authenticity",
 ]
 
-# Windows executable icon and version resource (prefer web favicon as single source of truth)
-icon_path = os.path.join(REPO_ROOT, "web", "public", "favicon.ico")
-if not os.path.isfile(icon_path):
-    icon_path = os.path.join(SPEC_DIR, "icon.ico")
-if not (sys.platform == "win32" and os.path.isfile(icon_path)):
+# Windows executable icon is generated from web/src/assets/logo/logo-master.png.
+icon_path = os.path.join(SPEC_DIR, "icon.ico")
+if sys.platform == "win32" and not os.path.isfile(icon_path):
+    raise FileNotFoundError("Generated CLI icon missing; run scripts/generate-brand-icons.py first")
+if sys.platform != "win32":
     icon_path = None
 
 version_file = os.path.join(REPO_ROOT, ".build", "cli", "version_info.txt")

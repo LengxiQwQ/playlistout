@@ -22,6 +22,7 @@ import argparse
 import json
 import os
 import platform
+import plistlib
 import shutil
 import subprocess
 import sys
@@ -126,6 +127,96 @@ def clean_cli_build_dirs(work_dir: Path, dist_dir: Path, staging_dir: Path, arti
         path.mkdir(parents=True, exist_ok=True)
 
 
+def _run_packaging_tool(command: list[str]) -> None:
+    """Run a native packaging utility and surface its output on failure."""
+    subprocess.run(command, check=True)
+
+
+def build_macos_app_bundle(staged_binary: Path, staging_dir: Path, version: str) -> Path:
+    """Wrap the CLI in a Finder app bundle using the canonical project icon."""
+    if sys.platform != "darwin":
+        raise RuntimeError("macOS app icon packaging must run on a macOS GitHub Actions runner")
+
+    source_icon = REPO_ROOT / "web" / "src" / "assets" / "logo" / "logo-1024.png"
+    if not source_icon.is_file():
+        raise FileNotFoundError(f"macOS app icon source missing: {source_icon}")
+
+    app_bundle = staging_dir / "PlaylistOut.app"
+    iconset_dir = staging_dir / "PlaylistOut.iconset"
+    iconset_dir.mkdir(parents=True, exist_ok=True)
+
+    # Apple iconsets require paired 1x/2x images through 512 points.
+    icon_sizes = (
+        ("icon_16x16.png", 16),
+        ("icon_16x16@2x.png", 32),
+        ("icon_32x32.png", 32),
+        ("icon_32x32@2x.png", 64),
+        ("icon_128x128.png", 128),
+        ("icon_128x128@2x.png", 256),
+        ("icon_256x256.png", 256),
+        ("icon_256x256@2x.png", 512),
+        ("icon_512x512.png", 512),
+        ("icon_512x512@2x.png", 1024),
+    )
+    for filename, pixels in icon_sizes:
+        output = iconset_dir / filename
+        _run_packaging_tool([
+            "sips", "-z", str(pixels), str(pixels), str(source_icon), "--out", str(output)
+        ])
+
+    # Compile a real macOS applet so Finder launches a native app with a Finder icon.
+    applescript = staging_dir / "PlaylistOut.applescript"
+    applescript.write_text(
+        "on run\n"
+        "    set bundlePath to POSIX path of (path to me)\n"
+        '    set commandPath to bundlePath & "Contents/Resources/PlaylistOut.command"\n'
+        '    do shell script "/usr/bin/open -a Terminal " & quoted form of commandPath\n'
+        "end run\n",
+        encoding="utf-8",
+    )
+    _run_packaging_tool(["osacompile", "-o", str(app_bundle), str(applescript)])
+
+    contents_dir = app_bundle / "Contents"
+    macos_dir = contents_dir / "MacOS"
+    app_resources_dir = contents_dir / "Resources"
+    icns_path = app_resources_dir / "PlaylistOut.icns"
+    _run_packaging_tool(["iconutil", "-c", "icns", "-o", str(icns_path), str(iconset_dir)])
+
+    app_binary = macos_dir / "PlaylistOut"
+    shutil.copy2(staged_binary, app_binary)
+    os.chmod(app_binary, 0o755)
+
+    command_script = app_resources_dir / "PlaylistOut.command"
+    command_script.write_text(
+        "#!/bin/sh\n"
+        'DIR="$(cd "$(dirname "$0")/../MacOS" && pwd)"\n'
+        'exec "$DIR/PlaylistOut" "$@"\n',
+        encoding="utf-8",
+    )
+    os.chmod(command_script, 0o755)
+
+    info_path = contents_dir / "Info.plist"
+    with info_path.open("rb") as plist_file:
+        info = plistlib.load(plist_file)
+    info.update({
+        "CFBundleDisplayName": "Playlist Out",
+        "CFBundleIconFile": "PlaylistOut.icns",
+        "CFBundleIdentifier": "com.lengxiqwq.playlistout.cli",
+        "CFBundleName": "Playlist Out",
+        "CFBundlePackageType": "APPL",
+        "CFBundleShortVersionString": version,
+        "CFBundleVersion": version,
+        "LSApplicationCategoryType": "public.app-category.utilities",
+        "NSHighResolutionCapable": True,
+    })
+    with info_path.open("wb") as plist_file:
+        plistlib.dump(info, plist_file, sort_keys=True)
+    pkg_info = contents_dir / "PkgInfo"
+    if not pkg_info.exists():
+        pkg_info.write_text("APPL????", encoding="ascii")
+    return app_bundle
+
+
 def build_cli(target: str, expected_version: str = None) -> Path:
     host_target = detect_host_target()
     if target != host_target:
@@ -139,6 +230,11 @@ def build_cli(target: str, expected_version: str = None) -> Path:
         raise RuntimeError(
             f"Version mismatch: requested '{expected_version}' but package.json is '{version}'"
         )
+
+    icon_generator = REPO_ROOT / "scripts" / "generate-brand-icons.py"
+    if not icon_generator.is_file():
+        raise FileNotFoundError(f"Icon generator missing at: {icon_generator}")
+    subprocess.run([sys.executable, str(icon_generator)], cwd=str(REPO_ROOT), check=True)
 
     print("=" * 64)
     print(f"[*] Building Playlist Out CLI")
@@ -204,17 +300,38 @@ def build_cli(target: str, expected_version: str = None) -> Path:
     elif target == "linux-x64":
         asset_name = f"PlaylistOut-CLI-v{version}-linux-x64.tar.gz"
         final_asset = artifacts_dir / asset_name
+        linux_installer = REPO_ROOT / "cli" / "packaging" / "linux" / "install-desktop.sh"
+        if not linux_installer.is_file():
+            raise FileNotFoundError(f"Linux desktop installer missing at: {linux_installer}")
+        staged_installer = staging_dir / "install-desktop.sh"
+        staged_icon = staging_dir / "playlistout.png"
+        shutil.copy2(linux_installer, staged_installer)
+        shutil.copy2(REPO_ROOT / "web" / "public" / "logo-256.png", staged_icon)
+        os.chmod(staged_installer, 0o755)
         with tarfile.open(final_asset, "w:gz") as tar:
             tar.add(staged_binary, arcname="PlaylistOut")
+            tar.add(staged_icon, arcname="playlistout.png")
+            tar.add(staged_installer, arcname="install-desktop.sh")
         print(f"[✓] Linux tar.gz archive created: {final_asset}")
 
     elif target in ("macos-arm64", "macos-x64"):
-        # Create double-clickable .command launcher for macOS
+        app_bundle = build_macos_app_bundle(staged_binary, staging_dir, version)
+
+        # Preserve terminal workflows while making the Finder app bundle the icon-bearing entry point.
+        cli_launcher = staging_dir / "PlaylistOut"
+        cli_launcher.write_text(
+            "#!/bin/sh\n"
+            'DIR="$(cd "$(dirname "$0")" && pwd)"\n'
+            'exec "$DIR/PlaylistOut.app/Contents/MacOS/PlaylistOut" "$@"\n',
+            encoding="utf-8",
+        )
+        os.chmod(cli_launcher, 0o755)
+
         command_script = staging_dir / "PlaylistOut.command"
         command_content = (
             "#!/bin/sh\n"
             'DIR="$(cd "$(dirname "$0")" && pwd)"\n'
-            'exec "$DIR/PlaylistOut" "$@"\n'
+            'exec "$DIR/PlaylistOut.app/Contents/MacOS/PlaylistOut" "$@"\n'
         )
         command_script.write_text(command_content, encoding="utf-8")
         os.chmod(command_script, 0o755)
@@ -222,9 +339,10 @@ def build_cli(target: str, expected_version: str = None) -> Path:
         asset_name = f"PlaylistOut-CLI-v{version}-{target}.tar.gz"
         final_asset = artifacts_dir / asset_name
         with tarfile.open(final_asset, "w:gz") as tar:
-            tar.add(staged_binary, arcname="PlaylistOut")
+            tar.add(app_bundle, arcname="PlaylistOut.app")
+            tar.add(cli_launcher, arcname="PlaylistOut")
             tar.add(command_script, arcname="PlaylistOut.command")
-        print(f"[✓] macOS archive created (with .command launcher): {final_asset}")
+        print(f"[✓] macOS archive created (with icon-bearing .app bundle): {final_asset}")
 
     else:
         raise ValueError(f"Unknown target: {target}")

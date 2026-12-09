@@ -165,23 +165,11 @@
 }
 
 [data-layout-demo='b'] .header-logo-img {
-  border-radius: 12px;
-  rotate: -3deg;
+  border-radius: 0;
+  rotate: -7deg;
   scale: 1;
-  box-shadow: 0 3px 10px -3px color-mix(in srgb, var(--shadow-color) 24%, transparent);
-  transition: rotate var(--b-spring), scale var(--b-spring);
-}
-
-@media (min-width: 769px) and (hover: hover) and (pointer: fine) {
-  [data-layout-demo='b'] .header-brand-container:hover .header-logo-img {
-    rotate: 8deg;
-    scale: 1.1;
-  }
-
-  [data-layout-demo='b'] .header-brand-container:hover .header-brand-title {
-    --hx: 3px;
-    color: var(--tint-strawberry-fg);
-  }
+  box-shadow: none;
+  transition: none;
 }
 
 /* Tactile Matte Paper-Cardstock Rounded-Rectangle Buttons in Header */
@@ -266,7 +254,7 @@
   line-height: 1.32 !important;
 }
 
-/* Translucent striped masking-tape eyebrow strip */
+/* Wavy-underlined eyebrow workflow */
 [data-layout-demo='b'] .hero-doodle-right {
   position: static !important;
   display: flex !important;
@@ -275,19 +263,19 @@
   flex-wrap: wrap;
   justify-content: center;
   text-align: center;
+  align-items: center;
   margin: 0 auto 0.75rem auto !important;
-  padding: 0.25rem 1.25rem;
-  font-size: 0.98rem !important;
-  color: var(--text-faint) !important;
-  background:
-    repeating-linear-gradient(
-      -45deg,
-      color-mix(in srgb, var(--shadow-color) 55%, transparent) 0 8px,
-      color-mix(in srgb, var(--shadow-color) 72%, transparent) 8px 16px
-    );
-  border: 1px dashed color-mix(in srgb, var(--hue-lemon) 52%, transparent);
-  border-radius: 4px;
-  box-shadow: 0 3px 10px -4px color-mix(in srgb, var(--shadow-color) 22%, transparent);
+  padding: 0 0.35rem;
+  font-size: 1.05rem !important;
+  color: var(--text-muted, var(--text)) !important;
+  background: transparent !important;
+  background-image: none !important;
+  text-decoration: underline wavy color-mix(in srgb, var(--tint-peach-line) 72%, transparent);
+  text-underline-offset: 6px;
+  text-decoration-thickness: 1.8px;
+  border: none !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
   animation: none !important;
   --hr: -1.4deg;
   --hs: 1;
@@ -1399,7 +1387,6 @@
   }
 
   /* Straighten all panels, cards, stamps and interactive elements on mobile */
-  [data-layout-demo='b'] .header-logo-img,
   [data-layout-demo='b'] .header-brand-title,
   [data-layout-demo='b'] .hero-doodle-right,
   [data-layout-demo='b'] .plugin-app-card,
@@ -1411,8 +1398,6 @@
   }
 
   /* Disable all hover/tap positional drift on mobile */
-  [data-layout-demo='b'] .header-brand-container:hover .header-logo-img,
-  [data-layout-demo='b'] .header-brand-container:hover .header-brand-title,
   [data-layout-demo='b'] .header-desktop-btn:hover > .header-desktop-btn-face,
   [data-layout-demo='b'] .header-desktop-btn:active > .header-desktop-btn-face,
   [data-layout-demo='b'] .header-github-btn:hover > .header-github-btn-face,

@@ -51,14 +51,30 @@
 
 .header-brand-title picture,
 .footer-brand-title picture {
+  position: relative;
   display: block;
   line-height: 0;
 }
 
+.header-brand-title .brand-wordmark-frame::after {
+  content: '';
+  position: absolute;
+  left: 2%;
+  bottom: -12px;
+  width: 96%;
+  height: 14px;
+  background: color-mix(in oklch, var(--tint-peach-line) 82%, var(--bg-surface));
+  transform: rotate(-0.3deg);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 640 64'%3E%3Cpath d='M18 38 C150 34 245 32 340 34 C435 36 510 38 590 34' fill='none' stroke='currentColor' stroke-width='12' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 640 64'%3E%3Cpath d='M18 38 C150 34 245 32 340 34 C435 36 510 38 590 34' fill='none' stroke='currentColor' stroke-width='12' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
+  pointer-events: none;
+}
+
 .header-brand-wordmark {
   display: block;
-  height: 2.75rem;
-  width: auto;
+  width: 10.3rem;
+  height: auto;
+  max-height: 3.6rem;
   max-width: 100%;
   object-fit: contain;
   user-select: none;
@@ -346,7 +362,7 @@
   .header-logo-img {
     width: 2.2rem !important;
     height: 2.2rem !important;
-    rotate: 0deg !important;
+    rotate: -7deg !important;
     transform: none !important;
   }
 
@@ -359,7 +375,7 @@
   }
 
   .header-brand-wordmark {
-    height: 1.85rem !important;
+    height: 2.35rem !important;
     width: auto !important;
     max-width: 44vw;
   }
@@ -417,8 +433,6 @@
   }
 
   /* Mobile touch stabilization: eliminate hover tilt / scale / jitter on touch */
-  .header-brand-container:hover .header-logo-img,
-  .header-brand-container:hover .header-brand-title,
   .header-brand-container:hover .header-brand-tagline,
   .header-logo-link:hover > .header-logo-face,
   .header-actions button:hover,
@@ -432,9 +446,6 @@
   .header-github-btn:hover,
   .header-github-btn:hover > .header-github-btn-face,
   .header-github-btn:active > .header-github-btn-face,
-  .header-brand-text:hover,
-  .header-brand-text:hover > .header-brand-text-face,
-  .header-brand-text:hover .font-marker,
   .header-brand-text:hover .header-brand-tagline {
     --hx: 0px !important;
     --hy: 0px !important;
@@ -653,7 +664,6 @@
   .plugin-copy-button-secondary,
   .plugin-action-link,
   .quick-samples-toggle,
-  .header-logo-img,
   .header-brand-title,
   .header-brand-tagline,
   .hero-doodle-right,
@@ -735,7 +745,6 @@
   [data-layout-demo] .layout-b-stamp-box,
   [data-layout-demo] .running-days-stamp,
   [data-layout-demo] .running-days-stamp-wrap,
-  [data-layout-demo] .header-logo-img,
   [data-layout-demo] .header-brand-title,
   [data-layout-demo] .header-brand-tagline,
   [data-layout-demo] .hero-doodle-right,

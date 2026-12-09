@@ -5,7 +5,9 @@
   "license": "MIT",
   "type": "module",
   "scripts": {
+    "predev": "python ../scripts/generate-brand-icons.py",
     "dev": "vite",
+    "prebuild": "python ../scripts/generate-brand-icons.py",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",

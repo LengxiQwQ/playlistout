@@ -21,7 +21,7 @@ export const Hero: React.FC = React.memo(() => {
     >
       {/* Desktop version: original position and size in top right */}
       <div
-        className="font-note hero-doodle-right mc-splash desktop-only"
+        className="font-note hero-doodle-right desktop-only"
         aria-hidden="true"
       >
         {t.hero.noLoginDoodle}
@@ -43,7 +43,7 @@ export const Hero: React.FC = React.memo(() => {
           {t.hero.titleHighlight}
           {/* Mobile version: anchored to the top-right of the last character */}
           <span
-            className="font-note hero-doodle-mobile mc-splash mobile-only"
+            className="font-note hero-doodle-mobile mobile-only"
             aria-hidden="true"
           >
             {t.hero.noLoginDoodle}

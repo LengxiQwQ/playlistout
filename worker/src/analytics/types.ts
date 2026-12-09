@@ -1,7 +1,7 @@
 /**
  * Analytics Type Definitions
- * Governed by docs/PROJECT-CONSTITUTION.md Section 7 & 9
- * and docs/ROADMAP.md Section 2 (Analytics Foundation).
+ * Governed by the aggregate-only privacy boundary in
+ * docs/PROJECT-CONSTITUTION.md Sections 7 & 9.
  */
 
 // ── Public Stats Response (served via GET /api/stats) ──

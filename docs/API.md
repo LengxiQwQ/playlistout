@@ -3,7 +3,7 @@
 > v3.1.0 新增 Spotify（`spotify`）、Apple Music（`applemusic`）与 YouTube Music（`ytmusic`）公开歌单支持；新增状态 `unknown`，未知 VIP/可用性保持缺失。输入、字段、格式兼容性和免费额度说明见 [国际平台接入说明](./INTERNATIONAL-PLATFORMS.md)。
 
 
-> Governed by `docs/PROJECT-CONSTITUTION.md` and `docs/ROADMAP.md`.
+> Governed by `docs/PROJECT-CONSTITUTION.md`; international platform behavior is detailed in `docs/INTERNATIONAL-PLATFORMS.md`.
 
 ## 1. Overview
 
@@ -849,7 +849,7 @@ if __name__ == "__main__":
 
 ## 10. Product Statistics & Maintainer Analytics Specification
 
-Governed by `docs/PROJECT-CONSTITUTION.md` Section 7 & 9 and `docs/ROADMAP.md` Milestone R6.
+Governed by `docs/PROJECT-CONSTITUTION.md` Sections 7 & 9.
 
 PlaylistOut enforces a strict separation between **Public Product Statistics** (intended for public transparency, the open web frontend, and GitHub README stats) and **Private Maintainer Analytics** (intended strictly for operational engineering diagnostics and capacity planning).
 

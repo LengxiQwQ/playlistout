@@ -258,6 +258,8 @@ function validateRepositoryRiskBoundaries() {
 // ── 3. Python Compilation & Pytest ─────────────────────────────────────
 function validatePython() {
   logStep(4, TOTAL_STEPS, 'Validating Python CLI & Authenticity Test Suite');
+  runCommand('python', ['scripts/generate-brand-icons.py']);
+  logPass('Web and CLI icon variants generated from the canonical project icon');
   runCommand('python', ['-m', 'compileall', '-q', 'cli/', 'scripts/']);
   logPass('Python compilation passed (0 syntax errors)');
 

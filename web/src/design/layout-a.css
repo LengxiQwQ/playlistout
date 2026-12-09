@@ -354,26 +354,10 @@
 }
 
 [data-layout-demo='a'] .header-logo-img {
-  border-radius: 14px;
-  box-shadow: 0 3px 8px -2px color-mix(in srgb, var(--shadow-color) 20%, transparent);
-  rotate: 0deg;
+  box-shadow: none;
+  rotate: -7deg;
   scale: 1;
-  transition: rotate var(--a-spring), scale var(--a-spring), box-shadow var(--a-smooth);
-}
-
-@media (hover: hover) and (pointer: fine) {
-  [data-layout-demo='a'] .header-logo-link:hover .header-logo-img,
-  [data-layout-demo='a'] .header-brand-container:hover .header-logo-img {
-    rotate: -10deg;
-    scale: 1.09;
-    box-shadow: 0 8px 16px -4px color-mix(in srgb, var(--shadow-color) 36%, transparent);
-  }
-
-  [data-layout-demo='a'] .header-brand-container:hover .header-brand-title {
-    --hy: -2px;
-    --hs: 1.03;
-    color: var(--tint-strawberry-fg);
-  }
+  transition: none;
 }
 
 [data-layout-demo='a'] .header-desktop-btn > .header-desktop-btn-face,
@@ -460,18 +444,19 @@
   align-items: center;
   justify-content: center;
   gap: 0.35rem;
-  padding: 0.28rem 1rem;
-  font-size: 1rem !important;
-  background-color: var(--tint-strawberry-bg-soft);
-  background-image:
-    var(--a-washi-fiber),
-    linear-gradient(90deg, var(--tint-strawberry-bg) 0%, var(--tint-lemon-bg) 52%, var(--tint-mint-bg) 100%);
-  color: var(--tint-strawberry-fg) !important;
-  border: 2.5px solid var(--bg-surface);
-  border-radius: 999px;
-  box-shadow: var(--a-sticker-shadow);
-  animation: layoutAIdleFloat 4.2s ease-in-out infinite;
-  will-change: transform;
+  padding: 0 0.35rem;
+  font-size: 1.05rem !important;
+  background: transparent !important;
+  background-image: none !important;
+  color: var(--text-muted, var(--text)) !important;
+  text-decoration: underline wavy color-mix(in srgb, var(--tint-peach-line) 72%, transparent);
+  text-underline-offset: 6px;
+  text-decoration-thickness: 1.8px;
+  border: none !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  rotate: -1.2deg;
+  animation: none !important;
   pointer-events: none;
   cursor: default;
 }

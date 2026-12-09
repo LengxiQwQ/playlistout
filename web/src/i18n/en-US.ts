@@ -20,7 +20,7 @@ export const enUS: Translations = {
   hero: {
     tagline: 'Paste. Parse. Export.',
     pasteDoodle: '♪ Paste. Parse. Export.',
-    noLoginDoodle: 'No PlaylistOut account needed :)',
+    noLoginDoodle: 'Paste → Parse → Export',
     subtitle: 'A tiny notebook for taking your playlists with you.',
     titlePrefix: 'Let your ',
     titleHighlight: 'playlist out.',

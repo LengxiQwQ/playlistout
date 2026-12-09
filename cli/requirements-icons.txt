@@ -1,0 +1,2 @@
+# Pinned image conversion library used to generate project icon variants.
+Pillow==13.0.0

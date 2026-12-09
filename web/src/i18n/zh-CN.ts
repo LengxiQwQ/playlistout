@@ -20,7 +20,7 @@ export const zhCN: Translations = {
   hero: {
     tagline: '粘贴 · 解析 · 导出',
     pasteDoodle: '♪ 粘贴 · 解析 · 导出',
-    noLoginDoodle: '无需注册 · 干净清爽 :)',
+    noLoginDoodle: '粘贴 → 解析 → 导出',
     subtitle: '一本把你喜爱的歌单轻松带走的数字音乐手账。',
     titlePrefix: '把你的 ',
     titleHighlight: '歌单带走',

@@ -15,8 +15,7 @@ export interface FooterProps {
 export const Footer: React.FC<FooterProps> = React.memo(({ onOpenPrivacy }) => {
   const { t } = useTranslation();
   const { resolvedTheme } = useTheme();
-  const wordmarkWebpSrc = resolvedTheme === 'dark' ? '/brand-wordmark-dark.webp' : '/brand-wordmark-light.webp';
-  const wordmarkPngSrc = resolvedTheme === 'dark' ? '/brand-wordmark-dark.png' : '/brand-wordmark-light.png';
+  const wordmarkSrc = resolvedTheme === 'dark' ? '/brand-wordmark-dark.svg' : '/brand-wordmark-light.svg';
   const [isAuthorOpen, setIsAuthorOpen] = useState(false);
   const authorContainerRef = useRef<HTMLDivElement>(null);
   const avatarPreloadedRef = useRef(false);
@@ -185,7 +184,7 @@ export const Footer: React.FC<FooterProps> = React.memo(({ onOpenPrivacy }) => {
                   width: '2.35rem',
                   height: '2.35rem',
                   objectFit: 'contain',
-                  borderRadius: '8px',
+                  transform: 'rotate(-7deg)',
                   userSelect: 'none',
                   flexShrink: 0,
                   display: 'block',
@@ -201,15 +200,14 @@ export const Footer: React.FC<FooterProps> = React.memo(({ onOpenPrivacy }) => {
                 color: 'var(--text)',
               }}
             >
-              <picture>
-                <source srcSet={wordmarkWebpSrc} type="image/webp" />
+              <picture className="brand-wordmark-frame">
                 <img
-                  src={wordmarkPngSrc}
+                  src={wordmarkSrc}
                   alt=""
                   aria-hidden="true"
                   className="footer-brand-wordmark"
-                  width={360}
-                  height={131}
+                  width={960}
+                  height={218}
                   loading="lazy"
                   decoding="async"
                 />

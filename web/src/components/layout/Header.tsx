@@ -44,8 +44,7 @@ const DownloadIcon: React.FC<{ size?: number }> = ({ size = 18 }) => (
 export const Header: React.FC<HeaderProps> = React.memo(({ onBrandClick }) => {
   const { t } = useTranslation();
   const { resolvedTheme } = useTheme();
-  const wordmarkWebpSrc = resolvedTheme === 'dark' ? '/brand-wordmark-dark.webp' : '/brand-wordmark-light.webp';
-  const wordmarkPngSrc = resolvedTheme === 'dark' ? '/brand-wordmark-dark.png' : '/brand-wordmark-light.png';
+  const wordmarkSrc = resolvedTheme === 'dark' ? '/brand-wordmark-dark.svg' : '/brand-wordmark-light.svg';
 
   return (
     <header
@@ -64,7 +63,7 @@ export const Header: React.FC<HeaderProps> = React.memo(({ onBrandClick }) => {
         style={{
           display: 'flex',
           alignItems: 'center',
-          gap: '0.85rem',
+          gap: '0.72rem',
         }}
       >
         <a
@@ -132,23 +131,19 @@ export const Header: React.FC<HeaderProps> = React.memo(({ onBrandClick }) => {
             }}
           >
             <h1 className="font-marker header-brand-title">
-              <picture>
-                <source srcSet={wordmarkWebpSrc} type="image/webp" />
+              <picture className="brand-wordmark-frame">
                 <img
-                  src={wordmarkPngSrc}
+                  src={wordmarkSrc}
                   alt=""
                   aria-hidden="true"
                   className="header-brand-wordmark"
-                  width={360}
-                  height={131}
+                  width={960}
+                  height={218}
                   decoding="async"
                 />
               </picture>
               <span className="sr-only">Playlist Out</span>
             </h1>
-            <div className="header-brand-tagline font-handwriting">
-              {t.header.brandTagline}
-            </div>
           </span>
         </a>
       </div>

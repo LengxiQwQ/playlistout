@@ -1,7 +1,7 @@
-# 🎵 PlaylistOut 开源生态接入与第三方播放器集成战略规划 (Ecosystem Integration Plan)
+# 🎵 PlaylistOut 开源生态与第三方播放器接入说明
 
-> **文档状态**：规划与实施中 (Active Planning & Execution)  
-> **核心目标**：将 PlaylistOut 沉淀的国内主流音乐平台（QQ 音乐、网易云音乐、酷狗音乐、酷我音乐、汽水音乐、咪咕音乐）歌单全量解析能力，以**“插件扩展（即发即用）”**与**“主程序轻量适配 PR（纯本地无依赖）”**双轨模式，全面赋能主流开源音乐播放器生态。
+> **文档状态**：接入方式与数据规范说明
+> **核心目标**：说明 PlaylistOut 的歌单数据如何通过插件扩展或主程序适配接入开源音乐播放器。当前歌单解析覆盖 9 个平台；具体播放器的导入、音源路由与兜底能力分别说明。
 
 ---
 
@@ -78,7 +78,7 @@ playlistout/
 - 不再规定所有播放器都必须叫 `把你的歌单带走-PlaylistOut.js`，也不再规定所有播放器都必须有 `plugins.json`；这些属于播放器自身规范。
 - 有 npm 依赖的插件使用插件自己的 lockfile，干净 CI 环境会自动执行确定性的 `npm ci`。
 - `web/public/plugins/index.json` 自动生成；网页“已支持播放器”卡片直接读取该清单，因此新增一个真实插件不需要再给前端写播放器专属分支。
-- “已提案 / 计划中”但还没有插件实现的播放器，才继续保留在前端静态 Roadmap 列表中。
+- “已提案 / 计划中”但还没有插件目录的播放器，才展示在前端的“待接入”名单中。
 
 **统一寻址只约束命名空间，不约束文件格式**：
 
@@ -359,7 +359,7 @@ function getPluginHeaders() {
 
 在与各开源项目作者沟通与提 PR 时，必须严格恪守以下原则：
 
-1. **绝对不碰音源（零侵权风险）**：
+1. **不处理音源文件**：
    - PlaylistOut 仅解析和传递公开歌单的**文字元数据（歌名、歌手、专辑）**，绝不提取、存储或代理任何未授权音频流文件。
    - 所有播放音源均由目标播放器自身的音源插件或用户自建源完成匹配。
 2. **零隐私追踪**：
@@ -367,24 +367,3 @@ function getPluginHeaders() {
    - Public API 采用纯无状态设计，绝不存储任何用户歌单与曲目历史。
 3. **高可用保障**：
    - 生产 API 全链路部署于 Cloudflare 边缘计算节点，内置单 IP 30次/分钟的防刷限频，免费计划支持每日 100,000 次请求，具备充足的冗余度。
-
----
-
-## 7. 实施路线图与执行排期 (Action Plan)
-
-- [x] **Phase 1: MusicFree 官方插件研发与交付（已完成）**
-  - 在 [`plugins/musicfree`](../plugins/musicfree/README.md) 中完整实现 `musicfree-plugin-playlistout`，通过 12 项全绿自动化测试套件。
-  - 聚焦**双核心入口**（云端 API 在线万能解析 + 本地 .json 文件路径直接极速导入），彻底移除单曲冗余逻辑并拦截直接粘贴长文本，专注歌单迁移基础设施。
-  - 构建产物同步托管至官方分发节点：`https://playlistout.lengxiqwq.com/plugins/musicfree/把你的歌单带走-PlaylistOut.js`，国内用户一键极速安装。
-- [x] **Phase 2: 洛雪音乐 (LX Music)、BBPlayer 与 Listen 1 官方 Issue 正式发起（已完成）**
-  - **洛雪音乐 (LX Music)**: 已提交 [#3001](https://github.com/lyswhut/lx-music-desktop/issues/3001) - 建议在“导入列表”中支持自动兼容通用歌单 JSON 结构（附轻量 PR 方案）。
-  - **BBPlayer**: 已提交 PR [#340](https://github.com/bbplayer-app/BBPlayer/issues/340)，完成主程序内置 PlaylistOut API + 本地/在线 JSON 双通道接入代码；目前等待上游作者审核合并中（未发版支持）。
-  - **Listen 1**: 已提交 [#1413](https://github.com/listen1/listen1_desktop/issues/1413) - 建议在歌单导入/恢复功能中向下兼容通用歌单 JSON 格式（附 PR 意向）。
-- [x] **Phase 3: 洛雪音乐 (LX Music) 与 Listen 1 私有格式反向适配（已完成）**
-  - 不依赖上游合并 PR，网页端增加专属开源播放器导出区。
-  - 原生实现 `lx-music` 专用 `playList` JSON 导出插件，支持在洛雪「我的列表」右键一键还原。
-  - 原生实现 `listen1` 专用 `myplaylist_` 恢复格式导出插件，支持在 Listen 1「从本地文件恢复」一键导入。
-- [ ] **Phase 4: Moosync 扩展接入**
-  - 为 Moosync 基于官方 Extension SDK 编写并上架导入扩展。
-- [ ] **Phase 5: 建立跨生态兼容性持续集成验证**
-  - 在 CI 流程中建立对标准 JSON 格式向前兼容的自动化断言，确保导出的 JSON 永远满足生态导入规范。
