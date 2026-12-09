@@ -17,8 +17,6 @@
 
 </div>
 
-> 支持 Spotify、Apple Music 与 YouTube Music 公开歌单，并改进歌单排序、解析回退与 CLI 桌面发行包，详见 [更新日志](CHANGELOG.md) 和 [国际平台接入说明](docs/INTERNATIONAL-PLATFORMS.md)。
-
 ---
 
 ## 🚀 快速使用
