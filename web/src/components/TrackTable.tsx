@@ -407,6 +407,8 @@ const TrackTableGrid: React.FC<TrackTableGridProps> = ({
 }) => {
   const { t } = useTranslation();
   const isDesktopLayout = useViewportLayout() === 'a';
+  // Spanning hidden columns would reserve empty space on the right in compact mode.
+  const visibleColumnCount = isDesktopLayout || isFullscreen ? 8 : 4;
   const {
     isVirtualized,
     startIndex,
@@ -570,7 +572,7 @@ const TrackTableGrid: React.FC<TrackTableGridProps> = ({
       <tbody>
         {isVirtualized && topSpacerHeight > 0 && (
           <tr aria-hidden="true" className="virtual-spacer-row">
-            <td colSpan={8} style={{ height: `${topSpacerHeight}px`, padding: 0, border: 'none' }} />
+            <td colSpan={visibleColumnCount} style={{ height: `${topSpacerHeight}px`, padding: 0, border: 'none' }} />
           </tr>
         )}
         {visibleTracks.map((track, localIdx) => {
@@ -593,7 +595,7 @@ const TrackTableGrid: React.FC<TrackTableGridProps> = ({
         })}
         {isVirtualized && bottomSpacerHeight > 0 && (
           <tr aria-hidden="true" className="virtual-spacer-row">
-            <td colSpan={8} style={{ height: `${bottomSpacerHeight}px`, padding: 0, border: 'none' }} />
+            <td colSpan={visibleColumnCount} style={{ height: `${bottomSpacerHeight}px`, padding: 0, border: 'none' }} />
           </tr>
         )}
       </tbody>
