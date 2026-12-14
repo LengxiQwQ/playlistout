@@ -39,6 +39,14 @@ describe('input-noise telemetry & auto-feedback guards', () => {
     expect(isReportableAutoFeedback('https://www.kugou.com/yy/html/special.html?id=78803491', 'INVALID_INPUT')).toBe(false);
     expect(isReportableAutoFeedback('https://i.y.qq.com/n2/m/share/listen_together/index.html?songid=123', 'INVALID_INPUT')).toBe(false);
     expect(isReportableAutoFeedback('https://i.y.qq.com/n2/m/share/details/album.html?albumId=63442', 'INVALID_INPUT')).toBe(false);
+    expect(isReportableAutoFeedback('http://www.kuwo.cn/yinyue/204740760', 'INVALID_INPUT')).toBe(false);
+    expect(isReportableAutoFeedback('https://h5app.kuwo.cn/m/bodian/collection.html?uid=20931810&playlistId=59292698', 'INVALID_INPUT')).toBe(false);
+    expect(isReportableAutoFeedback('https://doubanfm.kuwo.cn/m/playlist.html?id=8590588821', 'INVALID_INPUT')).toBe(false);
+    expect(
+      isReportableAutoFeedback('https://163cn.tv/bm1PyWLG', 'INVALID_INPUT', {
+        isNonPlaylistResource: true,
+      }),
+    ).toBe(false);
     // Short links remain reportable if they fail unexpectedly
     expect(isKnownNonPlaylistMusicUrl('https://t.kuwo.cn/abcde')).toBe(false);
     expect(isKnownNonPlaylistMusicUrl('https://v.douyin.com/abcde/')).toBe(false);

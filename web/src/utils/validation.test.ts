@@ -437,6 +437,23 @@ describe('Share Text URL Auto-Cleaning (extractCleanUrlOrInput)', () => {
     expect(activityRes.valid).toBe(false);
     expect(activityRes.reason).toBe('non_playlist_url');
 
+    const kuwoSongRes = validatePlaylistInput('http://www.kuwo.cn/yinyue/204740760');
+    expect(kuwoSongRes.valid).toBe(false);
+    expect(kuwoSongRes.reason).toBe('non_playlist_url');
+
+    const bodianRes = validatePlaylistInput('https://h5app.kuwo.cn/m/bodian/collection.html?uid=20931810&playlistId=59292698');
+    expect(bodianRes.valid).toBe(false);
+    expect(bodianRes.reason).toBe('non_playlist_url');
+
+    const doubanfmRes = validatePlaylistInput('https://doubanfm.kuwo.cn/m/playlist.html?id=8590588821');
+    expect(doubanfmRes.valid).toBe(false);
+    expect(doubanfmRes.reason).toBe('non_playlist_url');
+
+    const kuwoShortRes = validatePlaylistInput('https://t.kuwo.cn/abc123');
+    expect(kuwoShortRes.valid).toBe(true);
+    expect(kuwoShortRes.kind).toBe('short_link');
+    expect(kuwoShortRes.platform).toBe('kuwo');
+
     const plainTextRes = validatePlaylistInput('我为仙帝');
     expect(plainTextRes.valid).toBe(false);
     expect(plainTextRes.reason).toBe('invalid_text');

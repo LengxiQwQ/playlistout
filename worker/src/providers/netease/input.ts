@@ -95,13 +95,22 @@ export async function extractNeteasePlaylistId(input: string): Promise<string> {
     if (
       parsed.pathname.includes('/user') ||
       parsed.pathname.includes('/m/user') ||
-      parsed.pathname.includes('/home') ||
-      NETEASE_NON_PLAYLIST_PATH_REGEX.test(parsed.pathname)
+      parsed.pathname.includes('/home')
     ) {
       throw new ProviderError(
         'INVALID_INPUT',
-        `The provided NetEase URL is not a playlist: "${input}".`,
+        '当前链接为网易云音乐用户主页，请使用「用户歌单」导入模式，或粘贴具体歌单链接。',
         400,
+        { reason: 'non_playlist_resource', resourceType: 'user_profile' },
+      );
+    }
+
+    if (NETEASE_NON_PLAYLIST_PATH_REGEX.test(parsed.pathname)) {
+      throw new ProviderError(
+        'INVALID_INPUT',
+        '当前链接为网易云音乐单曲、专辑、歌手或电台页面，暂不支持解析，请粘贴歌单分享链接。',
+        400,
+        { reason: 'non_playlist_resource' },
       );
     }
 

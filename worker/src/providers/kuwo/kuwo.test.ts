@@ -35,6 +35,16 @@ describe('Kuwo Music Provider — Input Matching & ID Extraction', () => {
     expect(kuwoProvider.extractId('invalid-url-without-id')).toBeNull();
   });
 
+  it('rejects Kuwo single songs, Bodian Music, and Douban FM URLs as non-playlist resources', () => {
+    expect(() => extractKuwoPlaylistId('http://www.kuwo.cn/yinyue/204740760')).toThrowError(ProviderError);
+    expect(() =>
+      extractKuwoPlaylistId('https://h5app.kuwo.cn/m/bodian/collection.html?uid=20931810&playlistId=59292698'),
+    ).toThrowError(ProviderError);
+    expect(() =>
+      extractKuwoPlaylistId('https://doubanfm.kuwo.cn/m/playlist.html?id=8590588821'),
+    ).toThrowError(ProviderError);
+  });
+
   it('recognizes and resolves t.kuwo.cn short links', async () => {
     expect(isKuwoShortLink('https://t.kuwo.cn/abc123')).toBe(true);
     expect(kuwoProvider.isShortLink?.('https://t.kuwo.cn/abc123')).toBe(true);

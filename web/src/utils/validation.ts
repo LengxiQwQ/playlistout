@@ -256,7 +256,13 @@ export const VALIDATION_RULES: ValidationRule[] = [
     kind: 'single_playlist_url',
     match: (input) => /(?:qishui\.douyin\.com|music\.douyin\.com|(?:[a-zA-Z0-9-]+\.)*qishui\.com)/i.test(input),
   },
-  // 14. Kuwo Music URL
+  // 14. Kuwo Music short link (t.kuwo.cn)
+  {
+    platform: 'kuwo',
+    kind: 'short_link',
+    match: (input) => /t\.kuwo\.cn/i.test(input),
+  },
+  // 15. Kuwo Music URL
   {
     platform: 'kuwo',
     kind: 'single_playlist_url',
@@ -339,9 +345,19 @@ function detectNonPlaylistUrl(trimmed: string): ValidationResult | null {
     };
   }
 
+  // Kuwo sub-brand pages (Douban FM, Bodian Music)
+  if (host === 'doubanfm.kuwo.cn' || (host.endsWith('kuwo.cn') && /\/m\/bodian(?:\/|$)/i.test(parsed.pathname))) {
+    return {
+      valid: false,
+      code: 'INVALID_INPUT',
+      reason: 'non_playlist_url',
+      error: '暂不支持波点音乐或豆瓣 FM 链接，请粘贴酷我音乐歌单链接。',
+    };
+  }
+
   // Allow shortlinks and explicit playlist/profile indicators through
   if (
-    /(?:fcgi-bin\/u|\b__=|163cn\.tv|t\d?\.kugou\.com|\/s\/|c\.migu\.cn|\/share\/sina\/)/i.test(trimmed) ||
+    /(?:fcgi-bin\/u|\b__=|163cn\.tv|t\d?\.kugou\.com|t\.kuwo\.cn|\/s\/|c\.migu\.cn|\/share\/sina\/)/i.test(trimmed) ||
     /(?:playlist|songlist|taoge|playsquare|special\/single|global_specialid=|gcid_|src_cid=|listid=|\/profile|\/user|\/portal\/profile)/i.test(
       pathAndQuery,
     ) ||
@@ -363,7 +379,7 @@ function detectNonPlaylistUrl(trimmed: string): ValidationResult | null {
 
   // Explicit single-track, album, artist, MV, or activity non-playlist pages
   if (
-    /^(?:\/(?:[a-z]{2}|intl-[a-z-]+))?\/(?:song|songdetail|album|albumdetail|artist|singer|mv|dj|program|track|episode|show|mixsong|play_detail|album_detail|singer_detail)(?:\/|$)/i.test(
+    /^(?:\/(?:[a-z]{2}|intl-[a-z-]+))?\/(?:song|songdetail|album|albumdetail|artist|singer|mv|dj|program|track|episode|show|mixsong|play_detail|album_detail|singer_detail|yinyue)(?:\/|$)/i.test(
       parsed.pathname,
     ) ||
     /\/share\/track(?:\/|$)/i.test(parsed.pathname)

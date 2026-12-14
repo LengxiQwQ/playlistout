@@ -146,6 +146,7 @@ export function extractQQPlaylistId(rawInput: string): string {
       'INVALID_INPUT',
       '当前链接为 QQ 音乐单曲/一起听分享，暂不支持单曲解析，请粘贴歌单分享链接。',
       400,
+      { reason: 'non_playlist_resource' },
     );
   }
 
@@ -154,6 +155,7 @@ export function extractQQPlaylistId(rawInput: string): string {
       'INVALID_INPUT',
       '当前链接为 QQ 音乐专辑链接，暂不支持专辑解析，请粘贴歌单分享链接。',
       400,
+      { reason: 'non_playlist_resource' },
     );
   }
 

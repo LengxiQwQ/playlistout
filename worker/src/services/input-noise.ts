@@ -91,6 +91,17 @@ export function isKnownNonPlaylistMusicUrl(rawInput: string): boolean {
       }
     }
 
+    // Kuwo sub-brand / non-playlist pages (Bodian Music, Douban FM, /yinyue/ single tracks)
+    if (host.endsWith('kuwo.cn')) {
+      if (
+        host === 'doubanfm.kuwo.cn' ||
+        /\/m\/bodian(?:\/|$)/i.test(parsed.pathname) ||
+        /^\/yinyue(?:\/|$)/i.test(parsed.pathname)
+      ) {
+        return true;
+      }
+    }
+
     if (
       /(?:fcgi-bin\/u|\b__=|163cn\.tv|t\d?\.kugou\.com|t\.kuwo\.cn|v\.douyin\.com|\/s\/|c\.migu\.cn)/i.test(candidate) ||
       /(?:playlist|songlist|taoge|playsquare|special\/single|global_specialid=|gcid_|src_cid=|listid=|\/profile|\/user|\/portal\/profile)/i.test(
@@ -104,7 +115,7 @@ export function isKnownNonPlaylistMusicUrl(rawInput: string): boolean {
 
     if (parsed.pathname === '/' || parsed.pathname === '') return true;
     if (
-      /^(?:\/(?:[a-z]{2}|intl-[a-z-]+))?\/(?:song|songdetail|album|albumdetail|artist|singer|mv|dj|program|track|episode|show|mixsong|play_detail|album_detail|singer_detail)(?:\/|$)/i.test(
+      /^(?:\/(?:[a-z]{2}|intl-[a-z-]+))?\/(?:song|songdetail|album|albumdetail|artist|singer|mv|dj|program|track|episode|show|mixsong|play_detail|album_detail|singer_detail|yinyue)(?:\/|$)/i.test(
         parsed.pathname,
       ) ||
       /\/share\/track(?:\/|$)/i.test(parsed.pathname)
@@ -130,6 +141,7 @@ export function isReportableAutoFeedback(
     requestedType?: string;
     isUserProfileConflict?: boolean;
     isMissingPlaylistId?: boolean;
+    isNonPlaylistResource?: boolean;
     failureClass?: string;
     errorMessage?: string;
   },
@@ -161,7 +173,9 @@ export function isReportableAutoFeedback(
   }
 
   if (rawCode === 'INVALID_INPUT') {
-    if (options?.isUserProfileConflict || options?.isMissingPlaylistId) return false;
+    if (options?.isUserProfileConflict || options?.isMissingPlaylistId || options?.isNonPlaylistResource) {
+      return false;
+    }
     if (isKnownNonPlaylistMusicUrl(trimmed)) return false;
   }
 

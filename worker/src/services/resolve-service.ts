@@ -270,11 +270,12 @@ function recordResolveFailure(
 
     // Auto-record diagnosable format/parsing failures into feedback registry for developer debugging & repair
     const requestCtx = createAnalyticsRequestContextV2(request);
-    const isMissingPlaylistId =
-      err instanceof ProviderError &&
-      typeof err.details === 'object' &&
-      err.details !== null &&
-      (err.details as Record<string, unknown>).reason === 'missing_playlist_id';
+    const errDetails =
+      err instanceof ProviderError && typeof err.details === 'object' && err.details !== null
+        ? (err.details as Record<string, unknown>)
+        : null;
+    const isMissingPlaylistId = errDetails?.reason === 'missing_playlist_id';
+    const isNonPlaylistResource = errDetails?.reason === 'non_playlist_resource';
     const errMessage = err instanceof Error ? err.message : String(err || '');
     if (
       !requestCtx.isAutomated &&
@@ -282,6 +283,7 @@ function recordResolveFailure(
         requestedType: tracking.requestedType,
         isUserProfileConflict: tracking.isUserProfileConflict,
         isMissingPlaylistId,
+        isNonPlaylistResource,
         failureClass,
         errorMessage: errMessage,
       })
