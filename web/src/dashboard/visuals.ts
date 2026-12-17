@@ -8,6 +8,13 @@ export const formatNumber = (value: number) => numberFormatter.format(value);
 const DAY = 86_400_000;
 const count = (row: Record<string, string | number>, metric: string) => Number(row[metric] || 0);
 
+export function webTraffic(slice: AnalyticsSlice): { page_view: number; visitor_unique: number } {
+  return (slice.webTimeseries || []).reduce<{ page_view: number; visitor_unique: number }>((totals, day) => ({
+    page_view: totals.page_view + count(day, 'page_view'),
+    visitor_unique: totals.visitor_unique + count(day, 'visitor_unique'),
+  }), { page_view: 0, visitor_unique: 0 });
+}
+
 export function countDelta(current: number, previous?: number): string {
   if (previous === undefined) return '—';
   if (current === previous) return '持平';

@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DashboardApp } from '../main';
+import { ClassicDashboardApp } from '../historical';
+import { readDashboardRoute, readLayout, saveLayout } from '../view-state';
 import { buildAnalyticsSlice, buildQuarantineSlice } from '../engine';
 import { countDelta, describeCell, rateDelta, snapshotStatus, trendPoints } from '../visuals';
 import type { AnalyticsSnapshot, FeedbackRow } from '../types';
@@ -72,10 +74,12 @@ beforeEach(() => {
   mock.verify.mockResolvedValue(true);
   vi.stubGlobal('confirm', () => true);
   vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
 });
 afterEach(() => {
   document.getElementById('logoutBtn')?.click();
   document.body.replaceChildren();
+  document.getElementById('dashboard-injected-styles')?.remove();
   history.replaceState(null, '', '/');
   vi.unstubAllGlobals();
   vi.useRealTimers();
@@ -151,47 +155,74 @@ describe('dashboard charts and filters', () => {
     expect(el.querySelector('.viz-quality')?.textContent).toContain('独立百分比轴');
   });
 
-  it('uses a real classic arrangement, preserves filters and pending actions, and remembers the layout', async () => {
+  it('hands off the same authorized snapshot to the historical DOM without a second snapshot request', async () => {
     history.replaceState(null, '', '#web?country=CN&from=2026-12-10&to=2026-12-16');
-    await run();
-    const route = location.hash;
-    expect(document.querySelector('.insights-shell')?.getAttribute('data-layout')).toBe('notebook');
-    click('#layoutToggle');
-    expect(document.querySelector('.insights-shell')?.getAttribute('data-layout')).toBe('classic');
-    expect(location.hash).toBe(route);
+    const app = await run();
+    const oldStyles = document.getElementById('dashboard-injected-styles');
+    const shared = app.handoff();
+    const root = document.getElementById('app')!;
+    app.detach();
+    expect(oldStyles?.isConnected).toBe(false);
+
+    const classic = new ClassicDashboardApp(root);
+    await classic.start(shared);
+    expect(document.querySelector('.insights-shell')).toBeNull();
+    expect(document.querySelector('header.top .tab-icon')?.textContent).toBe('📊');
+    expect(document.querySelector('main .filter-card .date-tools')).not.toBeNull();
+    expect(document.querySelector('#webTrendCanvas')).toBeInstanceOf(HTMLCanvasElement);
+    expect(document.querySelector('.page.active')?.id).toBe('page-web');
     expect((document.getElementById('filterCountry') as HTMLSelectElement).value).toBe('CN');
+    expect((document.getElementById('fromDateInput') as HTMLInputElement).value).toBe('2026-12-10');
+    expect(location.hash).toContain('to=2026-12-16');
     expect(mock.snapshot).toHaveBeenCalledTimes(1);
-    expect(document.querySelector('#classicBrowser')?.textContent).toContain('Chrome');
-    expect(document.querySelector('#classicBrowser')?.textContent).not.toContain('Safari');
+    expect(mock.verify).not.toHaveBeenCalled();
+    expect(document.getElementById('browserBars')?.textContent).toContain('Chrome');
+    expect(document.getElementById('browserBars')?.textContent).not.toContain('Safari');
+    click('[data-target="webCountry"] [data-view="table"]');
+    expect(document.querySelector('#webCountryBars table')?.textContent).toContain('累计人次');
+    click('#webCountryBars [data-name="CN"]');
+    expect(document.getElementById('webGeoRegionContainer')?.style.display).not.toBe('none');
+    expect(document.getElementById('webRegionBars')?.textContent).toContain('BJ');
+    expect(document.getElementById('webRegionBars')?.textContent).not.toContain('贝宁');
+
+    click('[data-page="overview"]');
+    expect(document.querySelectorAll('#overviewKpis .card.kpi-card')).toHaveLength(6);
+    expect(document.getElementById('trendCanvas')).toBeInstanceOf(HTMLCanvasElement);
+    click('[data-target="platform"] [data-view="donut"]');
+    expect(document.querySelector('#platformBars .donut-slice')).not.toBeNull();
+
+    click('[data-page="feedback"]');
+    click('.status-btn[data-status="resolved"]');
+    await vi.waitFor(() => expect(document.getElementById('fbCountResolved')?.textContent).toBe('1'));
+    const edited = classic.handoff();
+    classic.detach();
+    expect(edited?.snapshot).toBe(shared?.snapshot);
+    const notebook = new DashboardApp(root);
+    await notebook.start(edited);
+    expect(document.querySelector('.insights-shell')?.getAttribute('data-layout')).toBe('notebook');
+    expect(document.querySelector('.page.active')?.id).toBe('page-feedback');
+    expect(document.getElementById('fbCountResolved')?.textContent).toBe('1');
+    expect(mock.snapshot).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the local mode preference separate from valid shared date and filter links', () => {
+    expect(readLayout()).toBe('notebook');
+    saveLayout('classic');
+    expect(readLayout()).toBe('classic');
+    expect(readDashboardRoute('#usage?from=2026-12-10&to=2026-12-16&channel=cli&compare=0', '2026-12-17'))
+      .toMatchObject({ page: 'usage', preset: '', filters: { channel: 'cli', from: '2026-12-10' }, compare: false });
+    expect(readDashboardRoute('#web?from=2026-02-29&to=2026-03-01', '2026-12-17', 'all').preset).toBe('all');
+  });
+
+  it('keeps flags in notebook rankings and separates countries from province codes', async () => {
+    history.replaceState(null, '', '#web?country=CN');
+    await run();
     expect(document.querySelector('#webGeoBars [data-flag="cn"]')).not.toBeNull();
     click('[data-choice="webGeoView"] [data-key="table"]');
     expect(document.querySelector('#webGeoBars tr [data-flag="cn"]')).not.toBeNull();
     click('[data-choice="webGeo"] [data-key="region"]');
     expect(document.querySelector('#webGeoBars [data-flag="bj"]')).toBeNull();
     expect(document.querySelector('#webGeoBars .geo-fallback')).not.toBeNull();
-
-    click('[data-page="overview"]');
-    expect(document.querySelectorAll('#overviewKpis .kpi-card')).toHaveLength(6);
-    expect(document.querySelector('#classicPlatforms .ring-chart')).not.toBeNull();
-    expect(document.querySelector('#resolveMatrix')).toBeNull();
-    click('[data-choice="classicTrend"] [data-key="line"]');
-    expect(document.querySelector('#overviewTrend .viz-diverging .viz-line-primary')).not.toBeNull();
-
-    click('[data-page="feedback"]');
-    click('.status-btn[data-status="resolved"]');
-    await vi.waitFor(() => expect(mock.updateStatus).toHaveBeenCalledTimes(1));
-    await vi.waitFor(() => expect(document.getElementById('fbCountResolved')?.textContent).toBe('1'));
-    click('#layoutToggle');
-    expect(document.querySelector('.insights-shell')?.getAttribute('data-layout')).toBe('notebook');
-    expect(document.querySelector('.page.active')?.id).toBe('page-feedback');
-    expect(document.getElementById('fbCountResolved')?.textContent).toBe('1');
-    click('#layoutToggle');
-    expect(localStorage.getItem('playlistout_insights_layout')).toBe('classic');
-    // A fresh mount replaces only the local UI; authentication and snapshot remain the normal path.
-    click('#logoutBtn');
-    document.body.replaceChildren();
-    await run();
-    expect(document.querySelector('.insights-shell')?.getAttribute('data-layout')).toBe('classic');
   });
 
   it('keeps feedback writes and quarantine paging scoped to the authorized dashboard', async () => {

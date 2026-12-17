@@ -1,4 +1,5 @@
 import { text as esc } from './visuals';
+import type { PageId } from './view-state';
 
 const paths = {
   overview: 'M3 12h4l3-7 4 14 3-7h4',
@@ -25,12 +26,6 @@ export const PAGES = {
   security: ['限流与隔离', '429 与隔离分开看，正常插件和 API 调用不算风控事件。', '运营'],
 } as const;
 
-export type PageId = keyof typeof PAGES;
-
-export function isPage(value: string): value is PageId {
-  return Object.prototype.hasOwnProperty.call(PAGES, value);
-}
-
 function icon(key: keyof typeof paths) {
   return `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[key]}"></path></svg>`;
 }
@@ -39,36 +34,18 @@ function field(id: string, dimension: string, label: string, defaultOption: stri
   return `<div class="field" data-filter="${dimension}"><label for="${id}">${label}</label><select id="${id}"><option value="">${defaultOption}</option></select></div>`;
 }
 
-export type DashboardLayout = 'notebook' | 'classic';
-const layoutPreference = 'playlistout_insights_layout';
-export function readLayout(): DashboardLayout {
-  try { return localStorage.getItem(layoutPreference) === 'classic' ? 'classic' : 'notebook'; }
-  catch { return 'notebook'; }
-}
-export function saveLayout(layout: DashboardLayout): void {
-  try { localStorage.setItem(layoutPreference, layout); } catch { /* working without persistent storage */ }
-}
-
 const groupOrder = ['总览', '使用', '受众', '技术', '运营'];
-const classicName: Record<PageId, [string, string]> = {
-  overview: ['业务总览', 'Overview'], usage: ['使用偏好', 'Usage'], web: ['官网流量', 'Web'],
-  reliability: ['系统稳定', 'Reliability'], integrations: ['生态集成', 'Integrations'],
-  feedback: ['待审反馈', 'Feedback'], security: ['安全风控', 'Security'], dau: ['活跃趋势', 'Activity'],
-};
-const classicOrder: PageId[] = ['overview','usage','web','reliability','integrations','feedback','security','dau'];
 
-export function shellStart(layout: DashboardLayout) {
-  const classic = layout === 'classic';
-  const tab = (id: PageId, title: string, subtitle?: string) =>
+export function shellStart() {
+  const tab = (id: PageId, title: string) =>
     `<a href="#${id}" class="tab" data-page="${id}">${icon(id)}
-      <span>${title}${subtitle ? '<small>' + subtitle + '</small>' : ''}</span>${id === 'feedback' ? '<span class="nav-pending" id="navPendingBadge" hidden></span>' : ''}
+      <span>${title}</span>${id === 'feedback' ? '<span class="nav-pending" id="navPendingBadge" hidden></span>' : ''}
     </a>`;
-  const navigation = classic ? classicOrder.map((id) => tab(id, ...classicName[id])).join('') :
-    groupOrder.map((group) => `<div class="nav-group"><div class="nav-group-title">${group}</div>
+  const navigation = groupOrder.map((group) => `<div class="nav-group"><div class="nav-group-title">${group}</div>
       ${Object.entries(PAGES).filter(([, v]) => v[2] === group).map(([id, v]) => tab(id as PageId, v[0])).join('')}
     </div>`).join('');
   return `
-    <div class="insights-shell" data-layout="${layout}">
+    <div class="insights-shell" data-layout="notebook">
       <aside class="insights-side" id="insightsNav" aria-label="洞察导航">
         <a href="/" class="brand insights-brand" aria-label="Playlist Out 官网">
           <img src="/logo-64.png?v=3.1.0" data-fallback-src="/favicon.svg?v=3.1.0" class="logo-img" width="35" height="35" alt="">
@@ -90,11 +67,8 @@ export function shellStart(layout: DashboardLayout) {
               </div>
             </div>
             <div class="insights-tools" aria-label="日期和数据筛选">
-              ${classic ? '<span class="classic-filter-label">日期筛选</span>' : ''}
               <div class="range" aria-label="快捷日期">
-                ${classic ? '<button type="button" data-range="today">今天</button><button type="button" data-range="yesterday">昨天</button><button type="button" data-range="daybefore">前天</button><button type="button" data-range="day3">大前天</button>' : ''}
                 <button type="button" data-range="7">近 7 天</button><button type="button" data-range="30">近 30 天</button>
-                ${classic ? '<button type="button" data-range="all">全部历史</button>' : ''}
               </div>
               <details class="insights-popover" id="dateMenu">
                 <summary class="mini" id="dateMenuBtn">日期</summary>
@@ -130,7 +104,7 @@ export function shellStart(layout: DashboardLayout) {
                   <div class="popup-actions"><button id="resetFiltersBtn" class="mini" type="button">重置维度</button><button id="finishFiltersBtn" class="mini active" type="button">完成</button></div>
                 </div>
               </details>
-              <button type="button" class="mini layout-toggle" id="layoutToggle" aria-label="切换到${classic ? '手账版' : '经典版'}" title="只切换展示，保留当前页面、日期与筛选">${classic ? '手账版' : '经典版'} ↔</button>
+              <button type="button" class="mini layout-toggle" id="layoutToggle" aria-label="切换到经典版" title="只切换展示，保留当前页面、日期与筛选">经典版 ↔</button>
               <details class="insights-popover" id="dataMenu">
                 <summary class="icon-btn snapshot-control" id="snapshotBadge" aria-label="数据状态、刷新和退出" title="数据状态、刷新和退出"><i class="snapshot-dot"></i><span class="tool-text" id="snapshotLabel">数据状态</span>${icon('more')}</summary>
                 <div class="popup">

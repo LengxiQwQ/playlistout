@@ -1,0 +1,33 @@
+/* Keep the historic header inline; scroll only the tab strip if it cannot all fit. */
+@media (min-width: 1361px) {
+  .head .tabs { flex-shrink: 1; min-width: 0; overflow-x: auto; }
+}
+@media (min-width: 1361px) and (max-width: 1480px) {
+  .head .tab { padding-inline: 7px; }
+}
+@media (min-width: 1241px) and (max-width: 1360px) {
+  .head { flex-wrap: wrap; padding: 6px 0; gap: 8px; }
+  .head .tabs { order: 3; width: 100%; margin: 4px 0 0; overflow-x: auto; }
+}
+@media (max-width: 760px) {
+  html { scrollbar-gutter: auto; }
+  .headright { min-width: 0; max-width: 100%; flex: 1 1 100%; flex-wrap: wrap; gap: 6px; margin: 0; }
+  .headright .ghost { white-space: nowrap; }
+  .headright .toggle-switch { padding-inline: 0; }
+  .tabs { min-width: 0; }
+  .filter-card-head, .panel-head, .section { flex-wrap: wrap; gap: 7px; }
+  .filter-card-head > *, .panel-head > *, .section > *, .filters > *, .kpis > * { min-width: 0; max-width: 100%; }
+  .filter-card-head > :last-child { flex-wrap: wrap; }
+  .filters, .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .filters input, .filters select { min-width: 0; max-width: 100%; }
+  .range { max-width: 100%; }
+  .filter-card-head .chips, #overviewAlerts .card { max-width: 100%; flex-wrap: wrap; }
+  .date-group input { width: 125px; }
+  .kpi-card, .scope-note { overflow-wrap: anywhere; }
+  .trend-legend { flex-wrap: wrap; }
+}
+@media (max-width: 390px) {
+  .wrap { padding-inline: 14px; }
+  .filter-card { padding-inline: 10px; }
+  .date-group input { width: 115px; }
+}

@@ -25,929 +25,22 @@ import type {
   FilterParams,
 } from './types';
 import { PAGE_FILTER_CAPABILITIES } from './types';
-import { isPage, panel, PAGES, shellStart, readLayout, saveLayout, type PageId } from './layout';
-import { classicOverview, classicUsage, classicWeb, classicReliability, classicMigration } from './classic';
+import { panel, PAGES, shellStart } from './layout';
+import { DIMENSIONS, isPage, readDashboardRoute, writeDashboardRoute, type DashboardHandoff, type DashboardRenderer, type PageId } from './view-state';
 import { geoMarker } from './geo';
-import { countDelta, rateDelta, columnsForBuckets, describeCell, LOW_SAMPLE, platformMovers, securityPoints, snapshotStatus, text as esc, trendPoints, type PlotPoint } from './visuals';
+import { countDelta, rateDelta, columnsForBuckets, describeCell, LOW_SAMPLE, platformMovers, securityPoints, snapshotStatus, text as esc, trendPoints, webTraffic, type PlotPoint } from './visuals';
 import { renderPlot } from './plot';
 import theme from './theme.css?inline';
-import classicTheme from './classic.css?inline';
+import base from './base.css?inline';
 import journalTokens from '../design/tokens.css?inline';
 
-export function safeHttpUrl(raw: unknown): string | null {
-  const trimmed = String(raw ?? '').trim();
-  if (!trimmed) return null;
-  try {
-    const parsed = new URL(trimmed);
-    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
-      return parsed.toString();
-    }
-  } catch {
-    return null;
-  }
-  return null;
-}
+import { safeHttpUrl, attachLogoFallback, fmt, pct, countNamed, COUNTRY_META, PROVINCE_NAMES, getBrandColor, formatHumanLabel, formatBrowserLabel, formatDeviceLabel, formatOsLabel, formatReferrerLabel } from './labels';
+export { safeHttpUrl, getBrandColor, formatHumanLabel } from './labels';
 
-function attachLogoFallback(root: HTMLElement): void {
-  root.querySelectorAll<HTMLImageElement>('img[data-fallback-src]').forEach((img) => {
-    if (img.dataset.fallbackBound === '1') return;
-    img.dataset.fallbackBound = '1';
-    img.addEventListener('error', () => {
-      const fallback = img.dataset.fallbackSrc;
-      if (fallback && img.getAttribute('src') !== fallback) {
-        img.setAttribute('src', fallback);
-      }
-    });
-  });
-}
-
-const DIMENSIONS: FilterDimension[] = ['channel', 'client', 'platform', 'country', 'region'];
 const PAGE_SIZE = 25;
 const channelLabel = (channel: string): string => ['unknown', 'none'].includes(channel) ? '未识别渠道' : formatHumanLabel(channel);
 
-const fmt = (n: unknown): string => Number(n || 0).toLocaleString();
-const pct = (n: unknown): string => Number(n || 0).toFixed(1) + '%';
-const countNamed = (arr: CountItem[] | undefined, name: string): number => Number(arr?.find((x) => x.name === name)?.count || 0);
-
-const COUNTRY_META: Record<string, { name: string; color: string }> = {
-  "CN": { name: "中国", color: "#de2910" },
-  "HK": { name: "中国香港", color: "#e11d48" },
-  "TW": { name: "中国台湾", color: "#0284c7" },
-  "MO": { name: "中国澳门", color: "#059669" },
-  "US": { name: "美国", color: "#1e40af" },
-  "JP": { name: "日本", color: "#dc2626" },
-  "SG": { name: "新加坡", color: "#e11d48" },
-  "MY": { name: "马来西亚", color: "#f59e0b" },
-  "GB": { name: "英国", color: "#1d4ed8" },
-  "DE": { name: "德国", color: "#d97706" },
-  "FR": { name: "法国", color: "#2563eb" },
-  "CA": { name: "加拿大", color: "#dc2626" },
-  "AU": { name: "澳大利亚", color: "#059669" },
-  "KR": { name: "韩国", color: "#2563eb" },
-  "RU": { name: "俄罗斯", color: "#0284c7" },
-  "NL": { name: "荷兰", color: "#ea580c" },
-  "IN": { name: "印度", color: "#ea580c" },
-  "VN": { name: "越南", color: "#dc2626" },
-  "TH": { name: "泰国", color: "#4f46e5" },
-  "ID": { name: "印度尼西亚", color: "#dc2626" },
-  "PH": { name: "菲律宾", color: "#2563eb" },
-  "BR": { name: "巴西", color: "#16a34a" },
-  "IT": { name: "意大利", color: "#15803d" },
-  "ES": { name: "西班牙", color: "#eab308" },
-  "SE": { name: "瑞典", color: "#0284c7" },
-  "CH": { name: "瑞士", color: "#dc2626" },
-  "PL": { name: "波兰", color: "#dc2626" },
-  "UA": { name: "乌克兰", color: "#0284c7" },
-  "IE": { name: "爱尔兰", color: "#16a34a" },
-  "NZ": { name: "新西兰", color: "#1e40af" },
-  "MX": { name: "墨西哥", color: "#16a34a" },
-  "ZA": { name: "南非", color: "#059669" },
-  "AR": { name: "阿根廷", color: "#38bdf8" },
-  "TR": { name: "土耳其", color: "#dc2626" },
-  "BE": { name: "比利时", color: "#d97706" },
-  "AT": { name: "奥地利", color: "#dc2626" },
-  "NO": { name: "挪威", color: "#dc2626" },
-  "DK": { name: "丹麦", color: "#dc2626" },
-  "FI": { name: "芬兰", color: "#1e40af" },
-  "PT": { name: "葡萄牙", color: "#16a34a" },
-  "CZ": { name: "捷克", color: "#1e40af" },
-  "RO": { name: "罗马尼亚", color: "#1e40af" },
-  "HU": { name: "匈牙利", color: "#16a34a" },
-  "GR": { name: "希腊", color: "#1e40af" },
-  "IL": { name: "以色列", color: "#0284c7" },
-  "AE": { name: "阿联酋", color: "#16a34a" },
-  "SA": { name: "沙特阿拉伯", color: "#16a34a" },
-  "EG": { name: "埃及", color: "#d97706" },
-  "CL": { name: "智利", color: "#dc2626" },
-  "CO": { name: "哥伦比亚", color: "#eab308" },
-  "PE": { name: "秘鲁", color: "#dc2626" },
-  "PK": { name: "巴基斯坦", color: "#16a34a" },
-  "BD": { name: "孟加拉国", color: "#16a34a" },
-  "NG": { name: "尼日利亚", color: "#16a34a" },
-  "KE": { name: "肯尼亚", color: "#dc2626" },
-  "AD": { name: "安道尔", color: "#2563eb" },
-  "AF": { name: "阿富汗", color: "#15803d" },
-  "AG": { name: "安提瓜和巴布达", color: "#dc2626" },
-  "AI": { name: "安圭拉", color: "#1e40af" },
-  "AL": { name: "阿尔巴尼亚", color: "#dc2626" },
-  "AM": { name: "亚美尼亚", color: "#d97706" },
-  "AO": { name: "安哥拉", color: "#dc2626" },
-  "AQ": { name: "南极洲", color: "#0284c7" },
-  "AS": { name: "美属萨摩亚", color: "#1e40af" },
-  "AW": { name: "阿鲁巴", color: "#0284c7" },
-  "AX": { name: "奥兰群岛", color: "#1e40af" },
-  "AZ": { name: "阿塞拜疆", color: "#0284c7" },
-  "BA": { name: "波黑", color: "#1e40af" },
-  "BB": { name: "巴巴多斯", color: "#1e40af" },
-  "BF": { name: "布基纳法索", color: "#dc2626" },
-  "BG": { name: "保加利亚", color: "#16a34a" },
-  "BH": { name: "巴林", color: "#dc2626" },
-  "BI": { name: "布隆迪", color: "#dc2626" },
-  "BJ": { name: "贝宁", color: "#16a34a" },
-  "BL": { name: "圣巴泰勒米", color: "#1e40af" },
-  "BM": { name: "百慕大", color: "#dc2626" },
-  "BN": { name: "文莱", color: "#eab308" },
-  "BO": { name: "玻利维亚", color: "#dc2626" },
-  "BQ": { name: "荷兰加勒比", color: "#1e40af" },
-  "BS": { name: "巴哈马", color: "#0284c7" },
-  "BT": { name: "不丹", color: "#ea580c" },
-  "BV": { name: "布韦岛", color: "#1e40af" },
-  "BW": { name: "博茨瓦纳", color: "#0284c7" },
-  "BY": { name: "白俄罗斯", color: "#dc2626" },
-  "BZ": { name: "伯利兹", color: "#1e40af" },
-  "CC": { name: "科科斯群岛", color: "#16a34a" },
-  "CD": { name: "刚果(金)", color: "#0284c7" },
-  "CF": { name: "中非", color: "#16a34a" },
-  "CG": { name: "刚果(布)", color: "#16a34a" },
-  "CI": { name: "科特迪瓦", color: "#ea580c" },
-  "CK": { name: "库克群岛", color: "#1e40af" },
-  "CM": { name: "喀麦隆", color: "#16a34a" },
-  "CR": { name: "哥斯达黎加", color: "#1e40af" },
-  "CU": { name: "古巴", color: "#dc2626" },
-  "CV": { name: "佛得角", color: "#1e40af" },
-  "CW": { name: "库拉索", color: "#1e40af" },
-  "CX": { name: "圣诞岛", color: "#16a34a" },
-  "CY": { name: "塞浦路斯", color: "#ea580c" },
-  "DJ": { name: "吉布提", color: "#0284c7" },
-  "DM": { name: "多米尼克", color: "#16a34a" },
-  "DO": { name: "多米尼加", color: "#1e40af" },
-  "DZ": { name: "阿尔及利亚", color: "#16a34a" },
-  "EC": { name: "厄瓜多尔", color: "#eab308" },
-  "EE": { name: "爱沙尼亚", color: "#0284c7" },
-  "EH": { name: "西撒哈拉", color: "#16a34a" },
-  "ER": { name: "厄立特里亚", color: "#dc2626" },
-  "ET": { name: "埃塞俄比亚", color: "#16a34a" },
-  "FJ": { name: "斐济", color: "#0284c7" },
-  "FK": { name: "马尔维纳斯群岛", color: "#1e40af" },
-  "FM": { name: "密克罗尼西亚", color: "#0284c7" },
-  "FO": { name: "法罗群岛", color: "#1e40af" },
-  "GA": { name: "加蓬", color: "#16a34a" },
-  "GD": { name: "格林纳达", color: "#dc2626" },
-  "GE": { name: "格鲁吉亚", color: "#dc2626" },
-  "GF": { name: "法属圭亚那", color: "#16a34a" },
-  "GG": { name: "根西岛", color: "#1e40af" },
-  "GH": { name: "加纳", color: "#dc2626" },
-  "GI": { name: "直布罗陀", color: "#dc2626" },
-  "GL": { name: "格陵兰", color: "#dc2626" },
-  "GM": { name: "冈比亚", color: "#1e40af" },
-  "GN": { name: "几内亚", color: "#dc2626" },
-  "GP": { name: "瓜德罗普", color: "#1e40af" },
-  "GQ": { name: "赤道几内亚", color: "#16a34a" },
-  "GS": { name: "南乔治亚", color: "#1e40af" },
-  "GT": { name: "危地马拉", color: "#0284c7" },
-  "GU": { name: "关岛", color: "#1e40af" },
-  "GW": { name: "几内亚比绍", color: "#dc2626" },
-  "GY": { name: "圭亚那", color: "#16a34a" },
-  "HM": { name: "赫德岛", color: "#1e40af" },
-  "HN": { name: "洪都拉斯", color: "#0284c7" },
-  "HR": { name: "克罗地亚", color: "#dc2626" },
-  "HT": { name: "海地", color: "#1e40af" },
-  "IM": { name: "马恩岛", color: "#dc2626" },
-  "IO": { name: "英属印度洋领地", color: "#1e40af" },
-  "IQ": { name: "伊拉克", color: "#dc2626" },
-  "IR": { name: "伊朗", color: "#16a34a" },
-  "IS": { name: "冰岛", color: "#1e40af" },
-  "JE": { name: "泽西岛", color: "#dc2626" },
-  "JM": { name: "牙买加", color: "#16a34a" },
-  "JO": { name: "约旦", color: "#dc2626" },
-  "KG": { name: "吉尔吉斯斯坦", color: "#dc2626" },
-  "KH": { name: "柬埔寨", color: "#1e40af" },
-  "KI": { name: "基里巴斯", color: "#dc2626" },
-  "KM": { name: "科摩罗", color: "#16a34a" },
-  "KN": { name: "圣基茨和尼维斯", color: "#16a34a" },
-  "KP": { name: "朝鲜", color: "#dc2626" },
-  "KW": { name: "科威特", color: "#16a34a" },
-  "KY": { name: "开曼群岛", color: "#1e40af" },
-  "KZ": { name: "哈萨克斯坦", color: "#0284c7" },
-  "LA": { name: "老挝", color: "#dc2626" },
-  "LB": { name: "黎巴嫩", color: "#dc2626" },
-  "LC": { name: "圣卢西亚", color: "#0284c7" },
-  "LI": { name: "列支敦士登", color: "#1e40af" },
-  "LK": { name: "斯里兰卡", color: "#ea580c" },
-  "LR": { name: "利比里亚", color: "#dc2626" },
-  "LS": { name: "莱索托", color: "#1e40af" },
-  "LT": { name: "立陶宛", color: "#eab308" },
-  "LU": { name: "卢森堡", color: "#0284c7" },
-  "LV": { name: "拉脱维亚", color: "#991b1b" },
-  "LY": { name: "利比亚", color: "#16a34a" },
-  "MA": { name: "摩洛哥", color: "#dc2626" },
-  "MC": { name: "摩纳哥", color: "#dc2626" },
-  "MD": { name: "摩尔多瓦", color: "#1e40af" },
-  "ME": { name: "黑山", color: "#dc2626" },
-  "MF": { name: "法属圣马丁", color: "#1e40af" },
-  "MG": { name: "马达加斯加", color: "#dc2626" },
-  "MH": { name: "马绍尔群岛", color: "#1e40af" },
-  "MK": { name: "北马其顿", color: "#dc2626" },
-  "ML": { name: "马里", color: "#16a34a" },
-  "MM": { name: "缅甸", color: "#eab308" },
-  "MN": { name: "蒙古", color: "#dc2626" },
-  "MP": { name: "北马里亚纳", color: "#1e40af" },
-  "MQ": { name: "马提尼克", color: "#1e40af" },
-  "MR": { name: "毛里塔尼亚", color: "#16a34a" },
-  "MS": { name: "蒙特塞拉特", color: "#1e40af" },
-  "MT": { name: "马耳他", color: "#dc2626" },
-  "MU": { name: "毛里求斯", color: "#dc2626" },
-  "MV": { name: "马尔代夫", color: "#dc2626" },
-  "MW": { name: "马拉维", color: "#dc2626" },
-  "MZ": { name: "莫桑比克", color: "#16a34a" },
-  "NA": { name: "纳米比亚", color: "#1e40af" },
-  "NC": { name: "新喀里多尼亚", color: "#1e40af" },
-  "NE": { name: "尼日尔", color: "#ea580c" },
-  "NF": { name: "诺福克岛", color: "#16a34a" },
-  "NI": { name: "尼加拉瓜", color: "#0284c7" },
-  "NP": { name: "尼泊尔", color: "#dc2626" },
-  "NR": { name: "瑙鲁", color: "#1e40af" },
-  "NU": { name: "纽埃", color: "#eab308" },
-  "OM": { name: "阿曼", color: "#dc2626" },
-  "PA": { name: "巴拿马", color: "#1e40af" },
-  "PF": { name: "法属波利尼西亚", color: "#dc2626" },
-  "PG": { name: "巴布亚新几内亚", color: "#dc2626" },
-  "PM": { name: "圣皮埃尔和密克隆", color: "#1e40af" },
-  "PN": { name: "皮特凯恩群岛", color: "#1e40af" },
-  "PR": { name: "波多黎各", color: "#1e40af" },
-  "PS": { name: "巴勒斯坦", color: "#16a34a" },
-  "PW": { name: "帕劳", color: "#0284c7" },
-  "PY": { name: "巴拉圭", color: "#dc2626" },
-  "QA": { name: "卡塔尔", color: "#991b1b" },
-  "RE": { name: "留尼汪", color: "#1e40af" },
-  "RS": { name: "塞尔维亚", color: "#dc2626" },
-  "RW": { name: "卢旺达", color: "#0284c7" },
-  "SB": { name: "所罗门群岛", color: "#16a34a" },
-  "SC": { name: "塞舌尔", color: "#0284c7" },
-  "SD": { name: "苏丹", color: "#dc2626" },
-  "SH": { name: "圣赫勒拿", color: "#1e40af" },
-  "SI": { name: "斯洛文尼亚", color: "#1e40af" },
-  "SJ": { name: "斯瓦尔巴", color: "#dc2626" },
-  "SK": { name: "斯洛伐克", color: "#1e40af" },
-  "SL": { name: "塞拉利昂", color: "#16a34a" },
-  "SM": { name: "圣马力诺", color: "#0284c7" },
-  "SN": { name: "塞内加尔", color: "#16a34a" },
-  "SO": { name: "索马里", color: "#0284c7" },
-  "SR": { name: "苏里南", color: "#16a34a" },
-  "SS": { name: "南苏丹", color: "#dc2626" },
-  "ST": { name: "圣多美和普林西比", color: "#16a34a" },
-  "SV": { name: "萨尔瓦多", color: "#0284c7" },
-  "SX": { name: "荷属圣马丁", color: "#1e40af" },
-  "SY": { name: "叙利亚", color: "#dc2626" },
-  "SZ": { name: "斯威士兰", color: "#1e40af" },
-  "TC": { name: "特克斯和凯科斯", color: "#1e40af" },
-  "TD": { name: "乍得", color: "#1e40af" },
-  "TF": { name: "法属南部领地", color: "#1e40af" },
-  "TG": { name: "多哥", color: "#16a34a" },
-  "TJ": { name: "塔吉克斯坦", color: "#dc2626" },
-  "TK": { name: "托克劳", color: "#1e40af" },
-  "TL": { name: "东帝汶", color: "#dc2626" },
-  "TM": { name: "土库曼斯坦", color: "#16a34a" },
-  "TN": { name: "突尼斯", color: "#dc2626" },
-  "TO": { name: "汤加", color: "#dc2626" },
-  "TT": { name: "特立尼达和多巴哥", color: "#dc2626" },
-  "TV": { name: "图瓦卢", color: "#0284c7" },
-  "TZ": { name: "坦桑尼亚", color: "#16a34a" },
-  "UG": { name: "乌干达", color: "#eab308" },
-  "UM": { name: "美属边远小岛", color: "#1e40af" },
-  "UY": { name: "乌拉圭", color: "#0284c7" },
-  "UZ": { name: "乌兹别克斯坦", color: "#0284c7" },
-  "VA": { name: "梵蒂冈", color: "#eab308" },
-  "VC": { name: "圣文森特和格林纳丁斯", color: "#0284c7" },
-  "VE": { name: "委内瑞拉", color: "#eab308" },
-  "VG": { name: "英属维尔京群岛", color: "#1e40af" },
-  "VI": { name: "美属维尔京群岛", color: "#1e40af" },
-  "VU": { name: "瓦努阿图", color: "#dc2626" },
-  "WF": { name: "瓦利斯和富图纳", color: "#dc2626" },
-  "WS": { name: "萨摩亚", color: "#dc2626" },
-  "YE": { name: "也门", color: "#dc2626" },
-  "YT": { name: "马约特", color: "#1e40af" },
-  "ZM": { name: "赞比亚", color: "#16a34a" },
-  "ZW": { name: "津巴布韦", color: "#16a34a" },
-  "GLOBAL": { name: "全球网络", color: "#64748b" },
-  "UNKNOWN": { name: "未知地区", color: "#64748b" },
-};
-
-const PROVINCE_NAMES: Record<string, string> = {
-  // 国内省份与直辖市
-  Guangdong: '广东',
-  Zhejiang: '浙江',
-  Jiangsu: '江苏',
-  Beijing: '北京',
-  Shanghai: '上海',
-  Sichuan: '四川',
-  Shandong: '山东',
-  Hubei: '湖北',
-  Hunan: '湖南',
-  Fujian: '福建',
-  Henan: '河南',
-  Hebei: '河北',
-  Shaanxi: '陕西',
-  Anhui: '安徽',
-  Chongqing: '重庆',
-  Tianjin: '天津',
-  Liaoning: '辽宁',
-  Jiangxi: '江西',
-  Guangxi: '广西',
-  Yunnan: '云南',
-  Heilongjiang: '黑龙江',
-  Jilin: '吉林',
-  Shanxi: '山西',
-  Guizhou: '贵州',
-  Gansu: '甘肃',
-  Hainan: '海南',
-  'Inner Mongolia': '内蒙古',
-  Xinjiang: '新疆',
-  Ningxia: '宁夏',
-  Qinghai: '青海',
-  Tibet: '西藏',
-
-  // 常用海外热门省州 / 地区
-  Tokyo: '东京',
-  Osaka: '大阪',
-  Kyoto: '京都',
-  California: '加州',
-  Virginia: '弗吉尼亚',
-  Washington: '华盛顿州',
-  Arizona: '亚利桑那',
-  'New York': '纽约州',
-  Texas: '德克萨斯',
-  Florida: '佛罗里达',
-  Illinois: '伊利诺伊',
-  Massachusetts: '马萨诸塞',
-  Pennsylvania: '宾夕法尼亚',
-  Ohio: '俄亥俄',
-  Georgia: '佐治亚',
-  Michigan: '密歇根',
-  'North Carolina': '北卡罗来纳',
-  'New Jersey': '新泽西',
-  Colorado: '科罗拉多',
-  Oregon: '俄勒冈',
-  Taiwan: '台湾',
-  'Hong Kong': '香港',
-  Macau: '澳门',
-  Seoul: '首尔',
-  'Gyeonggi-do': '京畿道',
-  England: '英格兰',
-  Ontario: '安大略',
-  Quebec: '魁北克',
-  'British Columbia': '不列颠哥伦比亚',
-  'New South Wales': '新南威尔士',
-  Victoria: '维多利亚',
-  Bavaria: '巴伐利亚',
-  'Île-de-France': '法兰西岛',
-  Paris: '巴黎',
-  Moscow: '莫斯科',
-  'Saint Petersburg': '圣彼得堡',
-  Selangor: '雪兰莪',
-  'Kuala Lumpur': '吉隆坡',
-  Bangkok: '曼谷',
-  Singapore: '新加坡',
-};
-
-const BRAND_COLORS: Record<string, string> = {
-  qqmusic: '#10b981',
-  netease: '#ef4444',
-  kugou: '#3b82f6',
-  kuwo: '#ca8a04',
-  migu: '#db2777',
-  spotify: '#1db954',
-  applemusic: '#fa243c',
-  ytmusic: '#ff0000',
-  qishui: '#f59e0b',
-  'plugin:musicfree': '#8b5cf6',
-  musicfree: '#8b5cf6',
-  plugin: '#8b5cf6',
-  'plugin:bbplayer': '#fb7299',
-  bbplayer: '#fb7299',
-  official_web: '#0284c7',
-  web: '#0284c7',
-  official_cli: '#10b981',
-  cli: '#10b981',
-  anonymous_api: '#10b981',
-  api: '#10b981',
-  legacy_mixed: '#64748b',
-  legacy_unknown: '#64748b',
-  unknown_plugin: '#64748b',
-  internal: '#64748b',
-  desktop: '#6366f1',
-  mobile: '#8b5cf6',
-  tablet: '#06b6d4',
-  chrome: '#ea4335',
-  edge: '#0078d7',
-  safari: '#0284c7',
-  firefox: '#f97316',
-  opera: '#ff1b2d',
-  vivaldi: '#ef3939',
-  brave: '#fb542b',
-  qqbrowser: '#2563eb',
-  wechat: '#07c160',
-  arkweb: '#cf0a2c',
-  huawei_browser: '#cf0a2c',
-  miui_browser: '#ff6700',
-  vivo_browser: '#415fff',
-  oppo_browser: '#008753',
-  honor_browser: '#0066cc',
-  samsung_browser: '#1428a0',
-  quark: '#0ea5e9',
-  uc: '#ff8200',
-  ucbrowser: '#ff8200',
-  '360': '#00c458',
-  sogou: '#fb6022',
-  via: '#2c3e50',
-  xbrowser: '#1e88e5',
-  '115_browser': '#2777f8',
-  slbrowser: '#8b5cf6',
-  bot_crawler: '#64748b',
-  windows: '#0078d7',
-  android: '#22c55e',
-  ios: '#6366f1',
-  macos: '#a855f7',
-  linux: '#f59e0b',
-  harmonyos: '#cf0a2c',
-  xlsx: '#10b981',
-  csv: '#3b82f6',
-  txt: '#06b6d4',
-  json: '#f59e0b',
-  m3u8: '#8b5cf6',
-  clean_link: '#10b981',
-  markdown: '#3b82f6',
-  '<500ms': '#10b981',
-  '500-1000ms': '#06b6d4',
-  '1-3s': '#3b82f6',
-  '3-5s': '#f59e0b',
-  '5s+': '#ef4444',
-  primary: '#10b981',
-  fallback: '#f59e0b',
-  unsupported_url: '#f59e0b',
-  incomplete_playlist: '#f97316',
-  playlist_not_found: '#ef4444',
-  invalid_input: '#e11d48',
-  parse_error: '#dc2626',
-  upstream_timeout: '#b91c1c',
-  rate_limited: '#a855f7',
-  forbidden: '#be123c',
-};
-
-const AUTO_PALETTE = [
-  '#3b82f6', '#10b981', '#8b5cf6', '#f59e0b', '#06b6d4',
-  '#ec4899', '#14b8a6', '#f97316', '#6366f1', '#84cc16',
-  '#a855f7', '#0ea5e9', '#e11d48', '#d946ef', '#059669',
-  '#2563eb', '#7c3aed', '#d97706', '#4f46e5', '#0284c7',
-];
-
-export function getBrandColor(key: string | null | undefined): string {
-  const safeKey = String(key ?? '').trim();
-  if (!safeKey) return '#94a3b8';
-  const k = safeKey.toLowerCase();
-  if (BRAND_COLORS[k]) return BRAND_COLORS[k];
-  if (COUNTRY_META[safeKey]) return COUNTRY_META[safeKey].color;
-  let hash = 0;
-  for (let i = 0; i < safeKey.length; i++) {
-    hash = (hash << 5) - hash + safeKey.charCodeAt(i);
-    hash |= 0;
-  }
-  return AUTO_PALETTE[Math.abs(hash) % AUTO_PALETTE.length];
-}
-
-export function formatHumanLabel(val: string | null | undefined): string {
-  const s = String(val ?? '').trim();
-  if (!s) return '—';
-  if (COUNTRY_META[s]) return COUNTRY_META[s].name;
-  if (PROVINCE_NAMES[s]) return PROVINCE_NAMES[s];
-  const map: Record<string, string> = {
-    // 客户端 Client
-    official_web: 'Playlist Out Web',
-    official_cli: 'Playlist Out CLI',
-    anonymous_api: '公共开放 API',
-    musicfree: 'MusicFree 插件',
-    'plugin:musicfree': 'MusicFree 插件',
-    bbplayer: 'BBPlayer 播放器',
-    'plugin:bbplayer': 'BBPlayer 播放器',
-    legacy_unknown: '未标记历史端',
-    unknown_plugin: '未登记插件',
-    internal: '内部探活调度',
-
-    // 来源渠道 Channel
-    web: '网页端',
-    cli: '命令行',
-    plugin: '播放器插件',
-    api: '开放接口',
-    legacy_mixed: '未标记历史端',
-
-    // 目标音乐平台 Platform
-    qqmusic: 'QQ 音乐',
-    netease: '网易云音乐',
-    kugou: '酷狗音乐',
-    kuwo: '酷我音乐',
-    migu: '咪咕音乐',
-    spotify: 'Spotify',
-    applemusic: 'Apple Music',
-    ytmusic: 'YouTube Music',
-    qishui: '汽水音乐',
-    auto: '全自动识别',
-    unknown: '未识别平台',
-    none: '全局汇总',
-
-    // 用户输入方式 Requested Type
-    web_url: '标准网页链接',
-    mobile_share: '移动端分享口令/短链',
-    mobile_share_link: '移动端分享口令/短链',
-    raw_id: '纯歌单 ID',
-    other: '其他输入',
-
-    // 解析链路通道 Provider Path
-    primary: '主解析通道',
-    fallback: '备用重试通道',
-
-    // 耗时区间 Latency Bucket
-    '<500ms': '< 500ms 极速',
-    '500-1000ms': '500ms - 1s 良好',
-    '500ms_1s': '500ms - 1s 良好',
-    '1-3s': '1s - 3s 正常',
-    '1s_3s': '1s - 3s 正常',
-    '3-5s': '3s - 5s 迟缓',
-    '3s_5s': '3s - 5s 迟缓',
-    '5s+': '≥ 5s 超时风险',
-    '>5s': '≥ 5s 超时风险',
-
-    // 失败触发阶段 Failure Stage
-    input: '参数输入校验',
-    client: '上游网络请求',
-    normalize: '数据清洗归一',
-    upstream: '上游服务限制',
-    input_validation: '参数输入校验',
-    routing: '路由识别分发',
-    short_link_resolution: '短链重定向解析',
-    playlist_resolution: '歌单详情解析',
-    user_resolution: '用户歌单解析',
-    disambiguation_probe: '跨平台消歧探测',
-    provider_fetch: '上游平台请求',
-    finalization: '结果收尾处理',
-
-    // 失败错误代码 Failure Code
-    UNSUPPORTED_URL: '不支持的链接格式',
-    unsupported_url: '不支持的链接格式',
-    unsupported_platform: '不支持的音乐平台',
-    INCOMPLETE_PLAYLIST: '部分曲目需登录或受限',
-    incomplete_playlist: '部分曲目需登录或受限',
-    PLAYLIST_NOT_FOUND: '歌单不存在或已删除',
-    playlist_not_found: '歌单不存在或已删除',
-    user_not_found: '用户主页或歌单不存在',
-    INVALID_INPUT: '输入参数非法',
-    invalid_input: '输入参数非法',
-    PARSE_ERROR: '上游协议解析异常',
-    parse_error: '上游协议解析异常',
-    upstream_error: '上游平台响应异常',
-    UPSTREAM_TIMEOUT: '上游响应超时',
-    upstream_timeout: '上游响应超时',
-    RATE_LIMITED: '触发访问频控',
-    rate_limited: '触发访问频控',
-    FORBIDDEN: '上游访问被拒绝',
-    forbidden: '上游访问被拒绝',
-    ambiguous_input: '输入存在歧义需消歧',
-    internal_error: '服务端内部异常',
-
-    // 失败细分原因 Failure Reason
-    upstream_risk_control: '上游风控拦截',
-    private_playlist: '私密歌单限制',
-    missing_playlist_id: '残缺链接缺少歌单 ID',
-
-    // 导出文件格式 Export Format
-    xlsx: 'Excel 表格 (.xlsx)',
-    csv: 'CSV 表格 (.csv)',
-    txt: '纯文本清单 (.txt)',
-    json: 'JSON 数据 (.json)',
-    m3u8: 'M3U8 播放列表 (.m3u8)',
-    markdown: 'Markdown 表格 (.md)',
-    clean_link: '去参净链',
-
-    // 剪贴板复制模式 Clipboard Mode
-    title: '仅歌曲名',
-    title_artist: '歌名 - 歌手',
-    'title-artist': '歌名 - 歌手',
-    title_artist_album: '歌名 - 歌手 - 专辑',
-    'title-artist-album': '歌名 - 歌手 - 专辑',
-
-    // 导出歌单规模 Playlist Size
-    '1-50': '1 - 50 首',
-    '51-200': '51 - 200 首',
-    '201-500': '201 - 500 首',
-    '501-1000': '501 - 1000 首',
-    '1000+': '1000+ 首',
-
-    // 安全风控原因 Quarantine Reason
-    auto_quarantined_bot_ua: '自动化爬虫拦截',
-    crawler_script_abuse_chengdu_api: '高频脚本抓取拦截',
-    auto_quarantined_direct_api: '异常直调频控隔离',
-
-    // 终端设备类型 Device Class
-    desktop: '桌面电脑',
-    mobile: '移动手机',
-    tablet: '平板设备',
-    bot_crawler: '网络爬虫 / 机器人',
-
-    // 操作系统 OS Family
-    windows: 'Windows',
-    android: 'Android',
-    ios: 'iOS',
-    macos: 'macOS',
-    linux: 'Linux',
-    harmonyos: 'HarmonyOS (鸿蒙)',
-
-    // 浏览器族 Browser Family
-    chrome: 'Chrome',
-    edge: 'Edge',
-    safari: 'Safari',
-    firefox: 'Firefox',
-    opera: 'Opera',
-    vivaldi: 'Vivaldi',
-    brave: 'Brave',
-    arc: 'Arc',
-    yandex: 'Yandex',
-    qqbrowser: 'QQ 浏览器',
-    wechat: '微信内置浏览器',
-    arkweb: '华为浏览器',
-    huawei_browser: '华为浏览器',
-    miui_browser: '小米浏览器',
-    vivo_browser: 'Vivo 浏览器',
-    oppo_browser: 'OPPO 浏览器',
-    honor_browser: '荣耀浏览器',
-    samsung_browser: '三星浏览器',
-    quark: '夸克浏览器',
-    uc: 'UC 浏览器',
-    ucbrowser: 'UC 浏览器',
-    '360': '360 浏览器',
-    sogou: '搜狗浏览器',
-    slbrowser: '联想浏览器',
-    via: 'Via 浏览器',
-    xbrowser: 'X 浏览器',
-    '115_browser': '115 浏览器',
-    baidubrowser: '百度浏览器',
-    baidu_browser: '百度浏览器',
-  };
-  return map[s] || s;
-}
-
-function formatBrowserLabel(val: string): string {
-  const s = String(val || '').trim();
-  if (!s) return '—';
-  if (s.toLowerCase() === 'other') return '其他浏览器';
-  return formatHumanLabel(s);
-}
-
-function formatDeviceLabel(val: string): string {
-  const s = String(val || '').trim();
-  if (!s) return '—';
-  if (s.toLowerCase() === 'other') return '其他设备';
-  return formatHumanLabel(s);
-}
-
-function formatOsLabel(val: string): string {
-
-  const s = String(val || '').trim();
-  if (!s) return '—';
-  if (s.toLowerCase() === 'other') return '其他系统';
-  return formatHumanLabel(s);
-}
-
-function formatReferrerLabel(raw: string): string {
-
-  if (!raw) return '直接访问 Direct';
-  const s = String(raw).trim().toLowerCase();
-  if (s === 'direct' || s === 'none' || s === '(direct)' || s === 'unknown' || s === '') {
-    return '直接访问 Direct (书签/外链/APP)';
-  }
-  if (s.includes('github')) return 'GitHub 开源代码库 (github.com)';
-  if (s.includes('google')) return 'Google 搜索引擎 (google.com)';
-  if (s.includes('bing')) return '必应 Bing 搜索 (bing.com)';
-  if (s.includes('baidu')) return '百度搜索 (baidu.com)';
-  if (s.includes('bilibili')) return '哔哩哔哩 Bilibili (bilibili.com)';
-  if (s.includes('v2ex')) return 'V2EX 开发者社区 (v2ex.com)';
-  if (s.includes('zhihu')) return '知乎社区 (zhihu.com)';
-  if (s.includes('weibo')) return '新浪微博 (weibo.com)';
-  if (s.includes('twitter') || s.includes('t.co') || s === 'x.com') return 'X / Twitter (x.com)';
-  if (s.includes('linux.do')) return 'LINUX DO 社区 (linux.do)';
-  if (s.includes('nodeseek')) return 'NodeSeek 社区 (nodeseek.com)';
-  if (s.includes('douban')) return '豆瓣 (douban.com)';
-  if (s.startsWith('http://') || s.startsWith('https://')) {
-    try {
-      const u = new URL(raw);
-      return u.hostname;
-    } catch {
-      return raw;
-    }
-  }
-  return raw;
-}
-
-const DASHBOARD_CSS = `
-
-:root {
-  --bg: #f4f6fa; --p: #ffffff; --t: #1e293b; --m: #64748b; --l: #e2e8f0; --a: #206bc4;
-  --g: #10b981; --r: #ef4444; --w: #f59e0b; --s: 0 1px 3px rgba(0,0,0,.05); --rad: 8px;
-  --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-  --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #0f172a; --p: #1e293b; --t: #f8fafc; --m: #94a3b8; --l: #334155; --a: #3b82f6;
-    --g: #34d399; --r: #f87171; --w: #fbbf24; --s: 0 1px 3px rgba(0,0,0,.3);
-  }
-}
-* { box-sizing: border-box; }
-html { overflow-y: scroll; scrollbar-gutter: stable; }
-body { margin: 0; background: var(--bg); color: var(--t); font-family: var(--font); font-size: 13px; line-height: 1.5; }
-button, select, input { font: inherit; color: inherit; }
-.wrap { max-width: 1440px; margin: auto; padding: 14px 22px; }
-.top { position: sticky; top: 0; z-index: 20; background: color-mix(in srgb, var(--p) 96%, transparent); backdrop-filter: blur(12px); border-bottom: 1px solid var(--l); box-shadow: var(--s); }
-.head { display: flex; align-items: center; min-height: 50px; padding: 3px 0; }
-.brand { display: flex; align-items: center; gap: 9px; flex-shrink: 0; text-decoration: none; color: inherit; cursor: pointer; transition: opacity .15s; background: transparent; }
-.brand:hover { opacity: .8; }
-.logo-img { width: 32px; height: 32px; border-radius: 8px; object-fit: contain; display: block; flex-shrink: 0; background: transparent; border: 0; box-shadow: none; }
-.brand-info { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
-h1 { margin: 0; font-size: 15px; font-weight: 800; letter-spacing: -.3px; line-height: 1.15; }
-.badge-tag { font-size: 9.5px; font-weight: 700; padding: 0.5px 5px; border-radius: 4px; background: color-mix(in srgb, var(--a) 12%, transparent); color: var(--a); border: 1px solid color-mix(in srgb, var(--a) 25%, transparent); line-height: 1.2; }
-.muted { font-size: 12px; color: var(--m); }
-.headright { display: flex; align-items: center; gap: 10px; flex-shrink: 0; margin-left: auto; }
-.health-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--g); display: inline-block; flex-shrink: 0; box-shadow: 0 0 0 2px color-mix(in srgb, var(--g) 25%, transparent); cursor: help; transition: all .2s ease; }
-.health-dot.bad { background: var(--r); box-shadow: 0 0 0 2px color-mix(in srgb, var(--r) 25%, transparent); }
-.health-dot.loading { background: var(--w); box-shadow: 0 0 0 2px color-mix(in srgb, var(--w) 25%, transparent); }
-.health { padding: 4px 9px; border: 1px solid var(--l); background: var(--p); border-radius: 999px; font-size: 11px; font-weight: 600; display: inline-flex; align-items: center; gap: 6px; min-width: 92px; justify-content: center; }
-.health.good { color: var(--g); border-color: color-mix(in srgb, var(--g) 30%, transparent); background: color-mix(in srgb, var(--g) 8%, transparent); }
-.health.bad { color: var(--r); border-color: color-mix(in srgb, var(--r) 30%, transparent); background: color-mix(in srgb, var(--r) 8%, transparent); }
-.ghost { height: 30px; padding: 0 10px; border: 1px solid var(--l); border-radius: 7px; background: var(--p); cursor: pointer; font-size: 12px; font-weight: 500; box-shadow: var(--s); transition: background .15s, border-color .15s; display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
-.ghost:hover { background: color-mix(in srgb, var(--p) 85%, var(--a)); border-color: var(--a); }
-.ghost:disabled { opacity: 0.6; cursor: not-allowed; }
-.tabs { display: flex; gap: 4px; align-items: center; padding: 0; margin: 0 0 0 16px; flex-shrink: 0; }
-.tab { border: 1px solid transparent; border-radius: 8px; padding: 4px 10px; background: transparent; color: var(--m); cursor: pointer; white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; transition: background .12s, color .12s, border-color .12s; outline: none; }
-.tab:hover { color: var(--t); background: color-mix(in srgb, var(--p) 65%, transparent); border-color: var(--l); }
-.tab.active { background: var(--p); color: var(--a); border-color: color-mix(in srgb, var(--a) 35%, var(--l)); }
-.tab-icon { font-size: 14px; line-height: 1; display: flex; align-items: center; }
-.tab-text { display: flex; flex-direction: column; align-items: flex-start; line-height: 1.15; text-align: left; }
-.tab-title { font-size: 12px; font-weight: 600; color: inherit; }
-.tab-sub { font-size: 9.5px; font-weight: 600; color: var(--m); letter-spacing: .3px; text-transform: uppercase; }
-.tab.active .tab-sub { color: color-mix(in srgb, var(--a) 70%, var(--m)); }
-.tab-badge { padding: 1px 5px; border-radius: 999px; font-size: 10px; font-weight: 700; background: var(--w); color: #fff; line-height: 1.2; margin-left: 2px; }
-.filter-card { padding: 14px 16px; margin-bottom: 16px; background: var(--p); border: 1px solid var(--l); border-radius: var(--rad); box-shadow: var(--s); }
-.filter-card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; padding-bottom: 8px; border-bottom: 1px solid var(--l); min-height: 36px; }
-.filter-card-title { font-size: 12px; font-weight: 700; display: flex; align-items: center; gap: 6px; color: var(--t); white-space: nowrap; }
-.scope-note-pill { font-size: 11px; color: var(--m); background: color-mix(in srgb, var(--p) 80%, var(--bg)); padding: 2px 8px; border-radius: 6px; border: 1px solid var(--l); font-weight: 500; }
-.scope-note { padding: 8px 12px; border: 1px solid var(--l); border-radius: var(--rad); background: color-mix(in srgb, var(--p) 80%, var(--bg)); font-size: 11.5px; color: var(--m); line-height: 1.5; margin-bottom: 14px; }
-.scope-note.warn { border-color: color-mix(in srgb, var(--w) 40%, transparent); color: var(--t); }
-.toggle-switch { display: inline-flex; align-items: center; gap: 7px; cursor: pointer; user-select: none; font-size: 11.5px; font-weight: 600; padding: 2px 8px; border-radius: 6px; transition: background .15s; }
-.toggle-switch:hover { background: color-mix(in srgb, var(--p) 80%, var(--a)); }
-.toggle-switch input { position: absolute; opacity: 0; width: 0; height: 0; pointer-events: none; }
-.toggle-slider { position: relative; width: 30px; height: 17px; background: var(--l); border-radius: 999px; transition: background .2s ease; flex-shrink: 0; }
-.toggle-slider::after { content: ""; position: absolute; top: 2px; left: 2px; width: 13px; height: 13px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.25); transition: transform .2s cubic-bezier(.4,0,.2,1); }
-.toggle-switch input:checked + .toggle-slider { background: var(--g); }
-.toggle-switch input:checked + .toggle-slider::after { transform: translateX(13px); }
-.toggle-switch-text { font-size: 11.5px; font-weight: 600; color: var(--m); white-space: nowrap; }
-.toggle-switch input:checked ~ .toggle-switch-text { color: var(--t); }
-.filters { display: grid; grid-template-columns: repeat(5, minmax(130px, 1fr)) auto; gap: 8px; }
-.date-field { grid-column: 1 / -1; padding-bottom: 12px; margin-bottom: 4px; border-bottom: 1px solid color-mix(in srgb, var(--l) 70%, transparent); }
-.field label { display: block; font-size: 11px; color: var(--m); font-weight: 600; margin: 0 0 4px 2px; }
-.field select, .field input { height: 34px; width: 100%; padding: 0 8px; border: 1px solid var(--l); border-radius: 7px; background: var(--p); font-size: 12px; }
-.date-tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-.date-group { display: flex; gap: 5px; align-items: center; flex-wrap: wrap; }
-.date-group .date-label { font-size: 11px; color: var(--m); font-weight: 600; white-space: nowrap; }
-.date-group input { width: 140px; height: 32px; }
-.range { display: flex; gap: 4px; flex-wrap: wrap; }
-.range button { height: 32px; padding: 0 9px; border: 1px solid var(--l); border-radius: 7px; background: var(--p); cursor: pointer; font-size: 12px; color: var(--m); transition: all .15s; }
-.range button:hover { color: var(--t); border-color: var(--m); }
-.range button.active { background: var(--a); color: #fff; border-color: var(--a); font-weight: 600; }
-.page { display: none; min-height: calc(100vh - 220px); padding-bottom: 24px; }
-.page.active { display: block; }
-.section { display: flex; justify-content: space-between; align-items: end; margin: 16px 0 12px; }
-.section h2 { margin: 0; font-size: 16px; font-weight: 700; }
-.kpis { display: grid; grid-template-columns: repeat(6, 1fr); gap: 10px; margin-bottom: 14px; }
-.card, .panel { background: var(--p); border: 1px solid var(--l); border-radius: var(--rad); box-shadow: var(--s); }
-.kpi-card { padding: 12px 14px; display: flex; flex-direction: column; justify-content: space-between; min-height: 92px; }
-.kpi-label { font-size: 11px; font-weight: 600; color: var(--m); display: flex; justify-content: space-between; align-items: center; }
-.kpi-val { font-size: 22px; font-weight: 700; font-family: var(--mono); margin: 4px 0 2px; letter-spacing: -.5px; }
-.kpi-sub { font-size: 11px; color: var(--m); }
-.grid2 { display: grid; grid-template-columns: 2fr 1fr; gap: 12px; margin-bottom: 14px; }
-.grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 14px; }
-.grid2 > .panel, .grid3 > .panel { margin-top: 0; margin-bottom: 0; }
-.panel > .grid2:last-child, .panel > .grid3:last-child { margin-bottom: 0; }
-.panel { padding: 14px; min-width: 0; margin-bottom: 14px; }
-.panel-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; padding-bottom: 8px; border-bottom: 1px solid var(--l); }
-.panel h3 { font-size: 13px; font-weight: 700; margin: 0; display: flex; align-items: center; gap: 6px; }
-.trend-box { position: relative; height: 260px; width: 100%; }
-.trend-box canvas { width: 100% !important; height: 100% !important; display: block; cursor: crosshair; }
-.trend-legend { display: flex; gap: 12px; font-size: 11px; color: var(--m); align-items: center; }
-.legend-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; }
-.chart-tooltip { position: absolute; pointer-events: none; display: none; background: var(--p); border: 1px solid var(--l); border-radius: 7px; padding: 8px 10px; font-size: 11px; box-shadow: 0 4px 14px rgba(0,0,0,.12); z-index: 10; transform: translate(-50%, -110%); min-width: 140px; }
-.chart-tooltip-title { font-weight: 600; color: var(--m); margin-bottom: 4px; border-bottom: 1px solid var(--l); padding-bottom: 3px; }
-.chart-tooltip-row { display: flex; justify-content: space-between; gap: 8px; margin: 2px 0; }
-.bars { display: flex; flex-direction: column; gap: 8px; }
-.bar { display: grid; grid-template-columns: minmax(130px, 175px) 1fr auto; gap: 8px; align-items: center; font-size: 12px; }
-.bn { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: flex; align-items: center; gap: 6px; }
-.b-dot { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; }
-.track { height: 7px; background: var(--l); border-radius: 999px; overflow: hidden; min-width: 50px; }
-.fill { height: 100%; border-radius: 999px; transition: width .2s; }
-.num { text-align: right; color: var(--m); font-variant-numeric: tabular-nums; font-family: var(--mono); font-size: 11px; white-space: nowrap; display: inline-flex; align-items: center; justify-content: flex-end; }
-.num .val { color: var(--t); font-weight: 600; text-align: right; min-width: 48px; display: inline-block; }
-.num .pct { color: var(--m); font-weight: 500; font-size: 10.5px; text-align: right; display: inline-block; width: 44px; margin-left: 8px; flex-shrink: 0; }
-.chips { display: flex; flex-wrap: wrap; gap: 5px; }
-.chip { padding: 3px 7px; border: 1px solid var(--l); border-radius: 999px; background: var(--p); font-size: 11px; color: var(--m); }
-.table-wrap { overflow: auto; max-height: 75vh; }
-table { width: 100%; border-collapse: collapse; font-size: 12px; text-align: left; }
-th, td { padding: 8px 10px; border-bottom: 1px solid var(--l); vertical-align: middle; }
-th { color: var(--m); font-weight: 600; font-size: 11px; background: color-mix(in srgb, var(--p) 92%, var(--bg)); position: sticky; top: 0; z-index: 2; }
-tbody tr:hover { background: color-mix(in srgb, var(--p) 90%, var(--a)); }
-.url-cell { font-family: var(--mono); font-size: 11px; color: var(--a); max-width: 380px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.btn-sm { padding: 2px 7px; border: 1px solid var(--l); border-radius: 5px; background: var(--p); font-size: 11px; cursor: pointer; font-weight: 500; transition: all .15s; }
-.btn-sm:hover { background: color-mix(in srgb, var(--p) 80%, var(--a)); border-color: var(--a); }
-.btn-sm.ok { background: color-mix(in srgb, var(--g) 10%, var(--p)); color: var(--g); border-color: color-mix(in srgb, var(--g) 30%, transparent); }
-.badge { padding: 2px 6px; border-radius: 4px; font-size: 10px; font-weight: 600; display: inline-block; }
-.badge.pending { background: color-mix(in srgb, var(--w) 15%, var(--p)); color: var(--w); border: 1px solid color-mix(in srgb, var(--w) 30%, transparent); }
-.badge.resolved { background: color-mix(in srgb, var(--g) 15%, var(--p)); color: var(--g); border: 1px solid color-mix(in srgb, var(--g) 30%, transparent); }
-.footer { text-align: center; color: var(--m); font-size: 11.5px; padding: 24px 0 20px; border-top: 1px solid color-mix(in srgb, var(--l) 70%, transparent); margin-top: 12px; display: flex; flex-direction: column; gap: 6px; align-items: center; }
-.footer-line { display: flex; align-items: center; justify-content: center; gap: 8px; flex-wrap: wrap; color: var(--m); font-weight: 400; }
-.footer-line a { color: var(--m); text-decoration: none; transition: color .15s ease; font-weight: 400; }
-.footer-line a:hover { color: var(--t); text-decoration: underline; text-underline-offset: 2px; }
-.footer-sep { color: color-mix(in srgb, var(--m) 45%, transparent); user-select: none; }
-
-/* 图表视图切换按钮组 */
-.view-switch { display: inline-flex; background: var(--bg); border: 1px solid var(--l); border-radius: 6px; padding: 2px; gap: 2px; }
-.view-switch button { border: 0; background: transparent; color: var(--m); font-size: 11px; padding: 2px 8px; border-radius: 4px; cursor: pointer; transition: all .15s ease; line-height: 1.4; font-weight: 500; }
-.view-switch button:hover { color: var(--t); }
-.view-switch button.active { background: var(--p); color: var(--a); font-weight: 600; box-shadow: var(--s); }
-
-/* 环形占比图 (Donut Chart) */
-.donut-wrap { display: grid; grid-template-columns: 160px 1fr; gap: 18px; align-items: center; padding: 6px 0; }
-.donut-graphic { position: relative; width: 160px; height: 160px; margin: auto; }
-.donut-svg { width: 100%; height: 100%; transform: rotate(-90deg); }
-.donut-slice { transition: stroke-width .2s ease, opacity .2s ease; cursor: pointer; }
-.donut-slice:hover { opacity: .85; }
-.donut-center { position: absolute; top: 0; left: 0; right: 0; bottom: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; pointer-events: none; text-align: center; padding: 10px; }
-.donut-center-val { font-size: 18px; font-weight: 700; font-family: var(--mono); color: var(--t); line-height: 1.1; }
-.donut-center-lbl { font-size: 10.5px; color: var(--m); margin-top: 2px; max-width: 90px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.donut-legend { display: flex; flex-direction: column; gap: 0; max-height: 220px; overflow-y: auto; padding-right: 4px; }
-.donut-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 11.5px; padding: 4px 6px; border-radius: 4px; transition: background .15s; cursor: pointer; }
-.donut-item:hover { background: color-mix(in srgb, var(--p) 85%, var(--a)); }
-.donut-item-left { display: flex; align-items: center; gap: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.donut-item-right { display: inline-flex; align-items: center; gap: 6px; font-family: var(--mono); font-size: 11px; flex-shrink: 0; }
-.donut-item-right .val { font-weight: 600; color: var(--t); }
-.donut-item-right .pct { color: var(--m); min-width: 38px; text-align: right; }
-
-/* 直方柱状分布图 (Histogram / Column Chart) */
-.hist-wrap { padding: 8px 0 4px; }
-.hist-cols { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; align-items: end; height: 180px; }
-.hist-col { display: flex; flex-direction: column; align-items: center; height: 100%; justify-content: flex-end; }
-.hist-num { display: flex; flex-direction: column; align-items: center; margin-bottom: 6px; line-height: 1.15; }
-.hist-val { font-size: 13px; font-weight: 700; font-family: var(--mono); color: var(--t); }
-.hist-pct { font-size: 10.5px; color: var(--m); font-family: var(--mono); }
-.hist-track { width: 100%; max-width: 48px; height: 100px; background: var(--l); border-radius: 6px 6px 2px 2px; display: flex; align-items: flex-end; overflow: hidden; }
-.hist-fill { width: 100%; border-radius: 6px 6px 2px 2px; transition: height .3s cubic-bezier(.4, 0, .2, 1); }
-.hist-label { font-size: 11px; font-weight: 600; color: var(--t); margin-top: 6px; display: flex; align-items: center; gap: 4px; white-space: nowrap; }
-.hist-sub { font-size: 10px; color: var(--m); margin-top: 1px; white-space: nowrap; }
-
-/* 数据明细表 (Ranked Table) */
-.ranked-table-wrap { overflow-x: auto; border: 1px solid var(--l); border-radius: 6px; }
-.ranked-table { width: 100%; border-collapse: collapse; font-size: 11.5px; }
-.ranked-table th { background: color-mix(in srgb, var(--p) 92%, var(--bg)); position: sticky; top: 0; z-index: 1; padding: 6px 8px; font-size: 11px; font-weight: 600; color: var(--m); border-bottom: 1px solid var(--l); }
-.ranked-table td { padding: 5px 8px; border-bottom: 1px solid var(--l); vertical-align: middle; }
-.ranked-table tr:hover td { background: color-mix(in srgb, var(--p) 90%, var(--a)); }
-.rank-badge { display: inline-block; width: 18px; height: 18px; line-height: 18px; text-align: center; border-radius: 4px; font-size: 10px; font-weight: 700; background: var(--l); color: var(--m); font-family: var(--mono); }
-.rank-badge.top1 { background: #fef08a; color: #854d0e; }
-.rank-badge.top2 { background: #e2e8f0; color: #334155; }
-.rank-badge.top3 { background: #fed7aa; color: #9a3412; }
-
-/* Login Container */
-.login-card-wrap { min-height: 80vh; display: flex; align-items: center; justify-content: center; padding: 20px; }
-.login-card { background: var(--p); border: 1px solid var(--l); border-radius: 12px; box-shadow: 0 10px 25px rgba(0,0,0,.08); max-width: 440px; width: 100%; padding: 28px 24px; }
-.login-header { text-align: center; margin-bottom: 24px; }
-.login-logo { width: 48px; height: 48px; border-radius: 12px; margin: 0 auto 10px; display: block; border: 1px solid var(--l); }
-.login-title { font-size: 18px; font-weight: 700; margin: 0 0 4px; }
-.login-subtitle { font-size: 12px; color: var(--m); margin: 0; }
-.login-form-group { margin-bottom: 16px; text-align: left; }
-.login-form-group label { display: block; font-size: 12px; font-weight: 600; margin-bottom: 6px; }
-.login-input { width: 100%; height: 38px; padding: 0 10px; border: 1px solid var(--l); border-radius: 7px; background: var(--p); font-size: 13px; font-family: var(--mono); }
-.login-btn { width: 100%; height: 40px; background: var(--a); color: #fff; border: none; border-radius: 7px; font-size: 13px; font-weight: 600; cursor: pointer; transition: opacity .15s; margin-top: 8px; display: flex; align-items: center; justify-content: center; gap: 8px; }
-.login-btn:hover { opacity: .9; }
-.login-btn:disabled { opacity: .6; cursor: not-allowed; }
-.login-notice { margin-top: 18px; font-size: 11px; color: var(--m); line-height: 1.5; border-top: 1px solid var(--l); padding-top: 12px; text-align: left; }
-.alert-error { background: color-mix(in srgb, var(--r) 10%, var(--p)); border: 1px solid color-mix(in srgb, var(--r) 30%, transparent); color: var(--r); padding: 8px 12px; border-radius: 6px; font-size: 12px; margin-bottom: 14px; }
-
-@media (max-width: 1240px) {
-  .head { flex-wrap: wrap; padding: 6px 0; gap: 8px; }
-  .tabs { order: 3; width: 100%; justify-content: flex-start; margin: 4px 0 0; overflow-x: auto; }
-}
-@media (max-width: 1100px) {
-  .filters { grid-template-columns: repeat(3, 1fr); }
-  .kpis { grid-template-columns: repeat(3, 1fr); }
-}
-@media (max-width: 760px) {
-  .filters { grid-template-columns: 1fr 1fr; }
-  .kpis { grid-template-columns: 1fr 1fr; }
-  .grid2, .grid3 { grid-template-columns: 1fr; }
-  .bar { grid-template-columns: minmax(90px, 120px) 1fr auto; gap: 6px; }
-  .num .pct { width: 40px; margin-left: 6px; }
-  .donut-wrap { grid-template-columns: 1fr; justify-items: center; }
-  .hist-cols { gap: 4px; }
-  .hist-track { max-width: 32px; }
-  .hist-label { font-size: 9.5px; }
-}
-`;
-
-export class DashboardApp {
+export class DashboardApp implements DashboardRenderer {
   private container: HTMLElement;
   private token: string | null = null;
   private snapshot: AnalyticsSnapshot | null = null;
@@ -961,7 +54,7 @@ export class DashboardApp {
   private currentPage: PageId = 'overview';
   private routeListeners?: AbortController;
   private activePreset = '7';
-  private layout = readLayout();
+  private themeListener?: AbortController;
   private matrixMetric = 'success';
   private clientSort = 'requests';
   private fromDate = '';
@@ -969,6 +62,7 @@ export class DashboardApp {
   private comparePeriods = true;
   private dauCompareMode: DauCompareMode = 'auto';
   private selectedIntegrationClient = '';
+  private actionsInFlight = 0;
   private feedbackOffset = 0;
   private quarantineOffset = 0;
   private quarantineReason = '';
@@ -981,22 +75,13 @@ export class DashboardApp {
     requestGeo: 'country',
     dauGeo: 'country',
     failure: 'failure_code',
-    classicTrend: 'bar',
-    classicClients: 'bar',
-    classicPlatforms: 'ring',
-    classicCountry: 'bar',
-    classicRegion: 'bar',
-    classicExport: 'bar',
-    classicClipboard: 'bar',
-    classicDevice: 'ring',
-    classicDauChannels: 'on',
   };
 
-  constructor(container: HTMLElement) {
+  constructor(container: HTMLElement, private readonly switchView: () => void = () => {}) {
     this.container = container;
   }
 
-  public async start(): Promise<void> {
+  public async start(handoff?: DashboardHandoff): Promise<void> {
     this.injectStyles();
     this.token = getAuthToken();
 
@@ -1005,6 +90,14 @@ export class DashboardApp {
       return;
     }
 
+    if (handoff) {
+      this.snapshot = handoff.snapshot;
+      this.currentFbStatus = handoff.feedback.status;
+      this.currentFbSort = handoff.feedback.sort;
+      this.currentFbErrorCode = handoff.feedback.errorCode;
+      this.renderDashboard();
+      return;
+    }
     this.renderLoading('正在同步云端 Analytics 快照…');
     try {
       this.snapshot = await fetchSnapshot(this.token);
@@ -1020,16 +113,40 @@ export class DashboardApp {
     }
   }
 
+  public handoff(): DashboardHandoff | undefined {
+    if (!this.token || !this.snapshot || this.actionsInFlight) return;
+    return { snapshot: this.snapshot, feedback: { status: this.currentFbStatus, sort: this.currentFbSort, errorCode: this.currentFbErrorCode } };
+  }
+
+  public detach(): void {
+    this.routeListeners?.abort();
+    this.themeListener?.abort();
+    document.getElementById('dashboard-injected-styles')?.remove();
+    delete document.documentElement.dataset.theme;
+    this.token = null;
+    this.snapshot = null;
+    this.sliceSnapshot = null;
+    this.currentSlice = null;
+    this.container.replaceChildren();
+  }
+
+  private busy(change: 1 | -1): void {
+    this.actionsInFlight += change;
+    const button = this.container.querySelector<HTMLButtonElement>('#layoutToggle');
+    if (button) button.disabled = this.actionsInFlight > 0;
+  }
+
   private injectStyles(): void {
     if (!document.getElementById('dashboard-injected-styles')) {
       const style = document.createElement('style');
       style.id = 'dashboard-injected-styles';
-      style.textContent = journalTokens + DASHBOARD_CSS + theme + classicTheme;
+      style.textContent = journalTokens + base + theme;
       if (typeof window.matchMedia === 'function') {
         const dark = window.matchMedia('(prefers-color-scheme: dark)');
         const applyScheme = () => { document.documentElement.dataset.theme = dark.matches ? 'dark' : 'light'; };
         applyScheme();
-        dark.addEventListener('change', applyScheme);
+        this.themeListener = new AbortController();
+        dark.addEventListener('change', applyScheme, { signal: this.themeListener.signal });
       }
       document.head.appendChild(style);
     }
@@ -1121,10 +238,10 @@ export class DashboardApp {
     if (!this.snapshot) return;
 
     this.container.innerHTML = `
-      ${shellStart(this.layout)}
+      ${shellStart()}
 
 
-        ${this.layout === 'classic' ? classicOverview() : `
+
         <section class="page" id="page-overview" aria-labelledby="pageTitle">
           <div id="overviewSummary" class="summary-line"></div>
           <div id="overviewKpis" class="kpis"></div>
@@ -1145,8 +262,8 @@ export class DashboardApp {
         </section>
 
 
-        `}
-        ${this.layout === 'classic' ? classicUsage() : `
+
+
         <section class="page" id="page-usage" aria-labelledby="pageTitle">
           <div id="usageKpis" class="kpis"></div>
           <div class="grid2 equal">
@@ -1167,12 +284,12 @@ export class DashboardApp {
           })}
         </section>
 
-        `}
+
         <!-- 2. 待审歌单 (Feedback) -->
         <section class="page ${this.currentPage === 'feedback' ? 'active' : ''}" id="page-feedback">
           <div class="section">
             <div>
-              <h2>${this.layout === 'classic' ? '待审歌单与失败排查 · Review & Feedback' : '上报队列'}</h2>
+              <h2>上报队列</h2>
               <div class="muted">选择状态或错误分类。筛选日期按最近一次上报计算。</div>
             </div>
             <div class="list-tools">
@@ -1221,7 +338,7 @@ export class DashboardApp {
         </section>
 
 
-        ${this.layout === 'classic' ? classicWeb() : `
+
         <section class="page" id="page-web" aria-labelledby="pageTitle">
           <div id="webKpis" class="kpis"></div>
           ${panel('官网流量趋势', '页面浏览量与日去重访客 · 只计 Web 渠道', '<div id="websiteTrend"></div><p class="muted" id="webHourNote" hidden>小时访客数表示该小时首次计入当日的访客，不是小时独立访客或在线人数。</p>', { className: 'plot-panel' })}
@@ -1237,8 +354,8 @@ export class DashboardApp {
         </section>
 
 
-        `}
-        ${this.layout === 'classic' ? classicReliability() : `
+
+
         <section class="page" id="page-reliability" aria-labelledby="pageTitle">
           <div id="reliabilityKpis" class="kpis"></div>
           <div class="grid2">
@@ -1261,7 +378,7 @@ export class DashboardApp {
         </section>
 
 
-        `}
+
         <section class="page" id="page-integrations" aria-labelledby="pageTitle">
           <div id="integrationKpis" class="kpis"></div>
           ${panel('接入客户端', '按渠道和客户端区分 · 点查看版本与宿主', `
@@ -1279,7 +396,6 @@ export class DashboardApp {
               <div><h4>版本</h4><div id="clientVersionBars" class="bars"></div></div>
               <div><h4>宿主系统</h4><div id="clientHostBars" class="bars"></div></div>
             </div>`, { id: 'clientDrilldownPanel', action: '<button type="button" id="diagnoseClient" class="mini">查看该端解析质量 →</button>' })}
-          ${this.layout === 'classic' ? classicMigration() : ''}
           <button type="button" id="seeMigration" class="mini">查看跨平台跳转 →</button>
         </section>
 
@@ -1307,8 +423,7 @@ export class DashboardApp {
         <section class="page" id="page-dau" aria-labelledby="pageTitle">
           <div id="dauKpis" class="kpis"></div>
           ${panel('每日活跃趋势', 'Web、插件、CLI 按各自作用域每日去重，跨端不合并身份', '<div id="dauTrend"></div><div id="dauScopeBanner" class="muted plot-spaced"></div>', {
-            action: '<label class="muted">基准 <select id="dauCompareSelect" class="mini" aria-label="活跃对比基准"></select></label><button class="mini" id="dauSemanticsBtn" type="button">统计口径</button>' +
-              (this.layout === 'classic' ? '<div class="view-switch" data-choice="classicDauChannels"><button data-key="on">按渠道</button><button data-key="off">只看总量</button></div>' : ''),
+            action: '<label class="muted">基准 <select id="dauCompareSelect" class="mini" aria-label="活跃对比基准"></select></label><button class="mini" id="dauSemanticsBtn" type="button">统计口径</button>',
           })}
           <div class="grid2 equal">
             ${panel('活跃渠道构成', '不是平台用户人数，API 不计入活跃', '<div id="dauComposition" class="bars"></div>')}
@@ -1465,6 +580,7 @@ export class DashboardApp {
       const token = this.token;
       refresh.disabled = true;
       refresh.textContent = '同步中…';
+      this.busy(1);
       this.notice('');
       try {
         const snapshot = await fetchSnapshot(token);
@@ -1475,6 +591,7 @@ export class DashboardApp {
       } catch (err) {
         if (this.token === token && !this.handleAuthError(err)) this.notice('刷新失败，仍显示上一次快照：' + (err as Error).message);
       } finally {
+        this.busy(-1);
         refresh.disabled = false;
         refresh.textContent = '刷新云端数据';
       }
@@ -1538,12 +655,7 @@ export class DashboardApp {
     const clientSort = document.getElementById('clientSort') as HTMLSelectElement;
     clientSort.value = this.clientSort;
     clientSort.onchange = () => { this.clientSort = clientSort.value; this.renderIntegrationsTab(); };
-    document.getElementById('layoutToggle')!.onclick = () => {
-      this.layout = this.layout === 'classic' ? 'notebook' : 'classic';
-      saveLayout(this.layout);
-      this.renderDashboard();
-      document.getElementById('layoutToggle')?.focus({ preventScroll: true });
-    };
+    document.getElementById('layoutToggle')!.onclick = this.switchView;
     document.getElementById('seeMigration')!.onclick = () => {
       this.switchPage('usage');
       document.getElementById('migrationPanel')?.scrollIntoView({ block: 'start' });
@@ -1626,41 +738,22 @@ export class DashboardApp {
   }
 
   private restoreRoute(): void {
-    const [key, raw] = window.location.hash.slice(1).split('?');
-    const q = new URLSearchParams(raw || '');
-    const validDate = (date: string | null): date is string =>
-      Boolean(date && /^\d{4}-\d{2}-\d{2}$/.test(date) && Number.isFinite(Date.parse(date)) && date <= this.isoDayOffset(0));
-    const from = q.get('from');
-    const to = q.get('to');
-    const preset = q.get('preset');
-    const hasDates = validDate(from) && validDate(to) && from <= to;
-    if (hasDates) {
-      this.setDateInputs(from, to);
+    const route = readDashboardRoute(window.location.hash, this.isoDayOffset(0));
+    if (route.preset) this.setPreset(route.preset, false);
+    else {
+      this.setDateInputs(route.filters.from || '', route.filters.to || '');
       this.markPreset('');
-    } else {
-      this.setPreset(preset && ['7', '30', 'all', 'today', 'yesterday', 'daybefore', 'day3'].includes(preset) ? preset : '7', false);
     }
-    this.comparePeriods = q.get('compare') !== '0';
-    this.excludeMy = q.get('exclude_my') === '1';
+    this.comparePeriods = route.compare;
+    this.excludeMy = route.filters.exclude_my === true;
     this.clearDimensions();
-    for (const dim of DIMENSIONS) this.selectDimension(dim, q.get(dim) || '');
+    for (const dim of DIMENSIONS) this.selectDimension(dim, route.filters[dim] || '');
     if (this.dimension('country').value === 'MY') this.excludeMy = false;
-    this.switchPage(isPage(key) ? key : 'overview', 'replace');
+    this.switchPage(route.page, 'replace');
   }
 
   private writeRoute(mode: 'replace' | 'push'): void {
-    const q = new URLSearchParams();
-    const params = this.getFilterParams();
-    if (this.activePreset !== '7' && this.activePreset) q.set('preset', this.activePreset);
-    else if (!this.activePreset && params.from && params.to) {
-      q.set('from', params.from);
-      q.set('to', params.to);
-    }
-    for (const dim of DIMENSIONS) if (params[dim]) q.set(dim, params[dim]!);
-    if (this.excludeMy) q.set('exclude_my', '1');
-    if (!this.comparePeriods) q.set('compare', '0');
-    const hash = '#' + this.currentPage + (q.size ? '?' + q.toString() : '');
-    if (window.location.hash !== hash) history[mode === 'push' ? 'pushState' : 'replaceState'](null, '', hash);
+    writeDashboardRoute(this.currentPage, this.activePreset, this.getFilterParams(), this.comparePeriods, mode);
   }
 
   private switchPage(page: PageId, mode: 'replace' | 'push' = 'push'): void {
@@ -2007,41 +1100,6 @@ export class DashboardApp {
     else this.renderBars(id, rows, undefined, tone, label, kind);
   }
 
-  private renderRing(id: string, data: CountItem[], label = (x: string) => formatHumanLabel(x)): void {
-    const host = document.getElementById(id);
-    if (!host) return;
-    const rows = data.filter((x) => x.count > 0);
-    const total = rows.reduce((n, x) => n + x.count, 0);
-    if (!total) {
-      host.innerHTML = '<div class="insights-empty">所选范围无记录</div>';
-      return;
-    }
-    const head = rows.slice(0, 6);
-    if (rows.length > 6) head.push({ name: '其他', count: rows.slice(6).reduce((n, x) => n + x.count, 0) });
-    // Distinct channel/category colors keep adjacent sectors legible.
-    const colors = ['var(--visit)', 'var(--volume)', 'var(--fail)', 'var(--plugin)', 'var(--active)', 'var(--chart-alt)', 'var(--l)'];
-    let position = 0;
-    const sectors = head.map((row, i) => {
-      const from = position;
-      position += row.count / total * 100;
-      return `${colors[i]} ${from}% ${position}%`;
-    });
-    host.innerHTML = `<div class="ring-and-list">
-      <div class="ring-chart" aria-hidden="true" style="background:conic-gradient(${sectors.join(',')})">
-        <div class="ring-core">${fmt(total)}<br><small class="muted">合计</small></div>
-      </div>
-      <ul class="ring-legend" aria-label="各类别的数量和占比">${head.map((row, i) =>
-        `<li><span class="geo-name"><i class="b-dot" aria-hidden="true" style="background:${colors[i]}"></i>${esc(row.name === '其他' ? row.name : label(row.name))}</span>
-        <span class="muted">${fmt(row.count)} · ${pct(row.count / total * 100)}</span></li>`).join('')}</ul>
-    </div>`;
-  }
-
-  private renderClassicBreakdown(id: string, data: CountItem[], choice: keyof typeof this.choice, label?: (x: string) => string): void {
-    if (this.choice[choice] === 'ring') this.renderRing(id, data, label);
-    else this.renderBars(id, data, undefined, 'var(--visit)', label);
-    this.syncChoice(choice);
-  }
-
   private metricCards(id: string, items: { label: string; value: string; note: string; delta?: string; tone?: string; spark?: (number | null)[] }[]): void {
     const node = document.getElementById(id)!;
     node.innerHTML = items.map((item) => {
@@ -2069,22 +1127,16 @@ export class DashboardApp {
     const validRequests = (r: Record<string, string | number>) => 'resolve_request' in r;
     const delta = (now: number, before?: number) => !prev || before === undefined ? '' : countDelta(now, before);
     const rateChange = prev?.resolve_request && successRate !== '—' ? rateDelta(o.success_rate, prev.success_rate) : '';
-    const classic = this.layout === 'classic';
     this.metricCards('overviewKpis', [
       { label: '解析请求', value: fmt(o.resolve_request), note: '全端请求次数', delta: delta(o.resolve_request, prev?.resolve_request),
         spark: current.slice(-16).map((r) => validRequests(r) ? Number(r.resolve_request) : null) },
       { label: '解析成功率', value: successRate, note: fmt(o.resolve_failure) + ' 次失败', delta: rateChange,
         tone: o.success_rate >= (prev?.success_rate ?? 0) ? 'best' : 'risk' },
-      ...(!classic ? [{ label: '处理曲目', value: fmt(o.tracks_processed), note: '成功解析的曲目累计', delta: delta(o.tracks_processed, prev?.tracks_processed) }] : []),
+      { label: '处理曲目', value: fmt(o.tracks_processed), note: '成功解析的曲目累计', delta: delta(o.tracks_processed, prev?.tracks_processed) },
       { label: '导出与复制', value: fmt(o.export + o.clipboard),
         note: `${fmt(o.export)} 导出 · ${fmt(o.clipboard)} 复制`,
         delta: delta(o.export + o.clipboard, prev ? prev.export + prev.clipboard : undefined),
         spark: current.slice(-16).map((r) => Number(r.export || 0) + Number(r.clipboard || 0)) },
-      ...(classic ? [
-        { label: slice.filters.from === slice.filters.to ? '官网独立访客' : '官网访客人次', value: fmt(o.visitor_unique), note: 'PV ' + fmt(o.page_view) + ' · 按日去重' },
-        { label: '反馈待处理', value: fmt(o.pending_feedback), note: '全部日期当前积压' },
-        { label: '429 限流', value: fmt(o.rate_limited), note: '所选日期的拦截次数' },
-      ] : []),
     ]);
 
     const withFailures = slice.resolveMatrix
@@ -2148,16 +1200,8 @@ export class DashboardApp {
       button.onclick = (event) => { event.stopPropagation(); tasks[i].go(); };
     });
 
-    if (classic) {
-      this.renderClassicBreakdown('classicPlatforms', slice.distributions.platforms, 'classicPlatforms');
-      this.renderClassicBreakdown('classicClients', slice.distributions.clients, 'classicClients');
-      this.renderGeo('classicCountry', slice.requestGeo.countries, 'country', this.choice.classicCountry, '解析请求');
-      this.renderGeo('classicRegion', slice.requestGeo.regions, 'region', this.choice.classicRegion, '解析请求', 'var(--usage)');
-      for (const key of ['classicTrend', 'classicCountry', 'classicRegion'] as const) this.syncChoice(key);
-    } else {
-      this.renderMatrix();
-      this.renderMovers();
-    }
+    this.renderMatrix();
+    this.renderMovers();
     const qualityLabels: Record<string, string> = {
       resolve_invariant: '解析请求与终态合计', export_breakdown: '导出量与格式合计',
       clipboard_breakdown: '复制量与模式合计', forbidden_rollups: '原始汇总键检查',
@@ -2176,7 +1220,7 @@ export class DashboardApp {
     const points = trendPoints(slice, 'resolve', this.comparePeriods);
     renderPlot(document.getElementById(id)!, points, {
       label: '解析结果：零线上方成功、下方失败', primary: '成功（向上）', secondary: '失败（向下）',
-      diverging: true, quality: true, lines: this.layout === 'classic' && this.choice.classicTrend === 'line', color: 'usage',
+      diverging: true, quality: true, color: 'usage',
       previous: points.some((p) => p.previous != null) ? '上期请求' : undefined,
       onDay: drill ? (date) => this.drillTo('reliability', {}, date) : undefined,
     });
@@ -2252,8 +1296,7 @@ export class DashboardApp {
 
   private renderWebTab(): void {
     const slice = this.currentSlice!;
-    const { page_view: pv, visitor_unique: uv } = slice.overview;
-    const classic = this.layout === 'classic';
+    const { page_view: pv, visitor_unique: uv } = webTraffic(slice);
     const single = slice.filters.from === slice.filters.to;
     const base = this.comparePeriods && slice.comparison ? slice.previousWebOverview : undefined;
     const baseHasCoverage = base && Boolean(slice.previousWebTimeseries?.length);
@@ -2262,18 +1305,13 @@ export class DashboardApp {
       { label: single ? '当日独立访客 (UV)' : '官网访客人次', value: fmt(uv), note: single ? '当日 Web 去重' : '按日去重后相加，跨日可能重复',
         delta: baseHasCoverage ? countDelta(uv, base.visitor_unique) : '' },
       { label: '平均浏览页数', value: uv > 0 ? (pv / uv).toFixed(2) : '—', note: single ? '页面浏览量 ÷ 当日访客' : '页面浏览量 ÷ 访客人次' },
-      ...(classic ? [
-        { label: '访问来源类型', value: fmt(slice.webReferrers.length), note: '来源事件分类' },
-        { label: '国家 / 地区', value: fmt(slice.webGeo.countries.length), note: '记录到的国家及地区' },
-        { label: '中国省级地区', value: fmt(slice.webGeo.regions.length), note: '记录到的省级地区' },
-      ] : []),
     ]);
     const points = trendPoints(slice, 'web', Boolean(baseHasCoverage));
     document.getElementById('webHourNote')!.hidden = !single || !slice.webHourlyTimeseries?.length;
     renderPlot(document.getElementById('websiteTrend')!, points, {
       label: '官网访问与日去重访客', primary: '页面浏览量 (PV)', secondary: single ? '访客 (UV)' : '日去重访客',
       previous: points.some((p) => p.previous != null) ? '上期访客' : undefined,
-      lines: classic, color: 'visit',
+      color: 'visit',
     });
     const isRegion = this.choice.webGeo === 'region' || Boolean(slice.filters.region);
     const noProvince = Boolean(slice.filters.country && slice.filters.country !== 'CN');
@@ -2285,16 +1323,10 @@ export class DashboardApp {
       this.choice.webGeoView, single ? '当日访客 (UV)' : '访客人次');
 
     const environment = slice.webEnvironment!;
-    if (classic) {
-      this.renderClassicBreakdown('webEnvironmentBars', environment.devices, 'classicDevice', formatDeviceLabel);
-      this.renderBars('classicBrowser', environment.browsers, undefined, 'var(--visit)', formatBrowserLabel);
-      this.renderBars('classicOs', environment.operatingSystems, undefined, 'var(--usage)', formatOsLabel);
-    } else {
-      const mode = this.choice.environment;
-      if (mode === 'devices') this.renderComposition('webEnvironmentBars', environment.devices, '事件', formatDeviceLabel);
-      else this.renderBars('webEnvironmentBars', mode === 'browsers' ? environment.browsers : environment.operatingSystems,
-        undefined, mode === 'browsers' ? 'var(--visit)' : 'var(--active)', mode === 'browsers' ? formatBrowserLabel : formatOsLabel);
-    }
+    const mode = this.choice.environment;
+    if (mode === 'devices') this.renderComposition('webEnvironmentBars', environment.devices, '事件', formatDeviceLabel);
+    else this.renderBars('webEnvironmentBars', mode === 'browsers' ? environment.browsers : environment.operatingSystems,
+      undefined, mode === 'browsers' ? 'var(--visit)' : 'var(--active)', mode === 'browsers' ? formatBrowserLabel : formatOsLabel);
     this.renderBars('referrerBars', slice.webReferrers, undefined, 'var(--visit)', formatReferrerLabel);
     document.getElementById('webReferrerScope')!.hidden = !(slice.filters.country || slice.filters.region);
     document.getElementById('webEnvironmentScope')!.hidden = !(slice.filters.country || slice.filters.region);
@@ -2305,24 +1337,16 @@ export class DashboardApp {
     const slice = this.currentSlice!;
     const o = slice.overview;
     const b = slice.breakdowns;
-    const classic = this.layout === 'classic';
     this.metricCards('usageKpis', [
-      ...(classic ? [{ label: '解析请求总量', value: fmt(o.resolve_request), note: '按解析请求计数' }] : []),
       { label: '导出文件', value: fmt(o.export), note: '记录到的导出操作' },
       { label: '快捷复制', value: fmt(o.clipboard), note: '记录到的复制操作' },
       { label: '处理曲目', value: fmt(o.tracks_processed), note: '不做歌曲去重' },
       { label: '迁移跳转', value: fmt(o.migration_handoff), note: '交接或唤起次数' },
-      ...(classic ? [{ label: '有记录的导出格式', value: fmt((b.export_format || []).length), note: '导出文件的格式种类' }] : []),
     ]);
     this.renderBars('usagePlatformBars', slice.distributions.platforms, undefined, 'var(--usage)');
     this.renderBars('requestedTypeBars', b[this.choice.input] || [], undefined, 'var(--visit)');
-    if (classic) {
-      this.renderClassicBreakdown('classicExport', b.export_format || [], 'classicExport');
-      this.renderClassicBreakdown('classicClipboard', b.clipboard_mode || [], 'classicClipboard');
-    } else {
-      this.renderBars('outputFormatBars', b[this.choice.output] || [], undefined, 'var(--usage)');
-      this.renderBars('usageMigrationProviderBars', b.migration_provider || [], undefined, 'var(--visit)');
-    }
+    this.renderBars('outputFormatBars', b[this.choice.output] || [], undefined, 'var(--usage)');
+    this.renderBars('usageMigrationProviderBars', b.migration_provider || [], undefined, 'var(--visit)');
     this.renderBars('usageMigrationBars', b.migration_destination || [], undefined, 'var(--active)');
     const kind = this.choice.requestGeo === 'region' ? 'region' : 'country';
     this.renderGeo('requestGeoBars', kind === 'country' ? slice.requestGeo.countries : slice.requestGeo.regions, kind,
@@ -2339,32 +1363,19 @@ export class DashboardApp {
     const o = slice.overview;
     const b = slice.breakdowns;
     const latency = b.latency_bucket || [];
-    const classic = this.layout === 'classic';
     const measured = latency.reduce((total, r) => total + r.count, 0);
     const slow = countNamed(latency, '3-5s') + countNamed(latency, '5s+');
     const previous = this.comparePeriods && slice.comparison ? slice.previousOverview : undefined;
     this.metricCards('reliabilityKpis', [
-      ...(classic ? [{ label: '解析请求总量', value: fmt(o.resolve_request), note: '所有匹配渠道' }] : []),
       { label: '解析失败', value: fmt(o.resolve_failure), note: fmt(o.resolve_request) + ' 次请求',
         delta: previous ? countDelta(o.resolve_failure, previous.resolve_failure) : '' },
       { label: '解析成功率', value: o.resolve_request && o.playlist_success + o.user_success <= o.resolve_request ? pct(o.success_rate) : '—',
         note: fmt(o.playlist_success + o.user_success) + ' 次成功',
         delta: previous?.resolve_request && o.resolve_request ? rateDelta(o.success_rate, previous.success_rate) : '' },
       { label: '耗时 ≥3 秒的比例', value: measured ? pct(100 * slow / measured) : '—', note: `${fmt(slow)} 次慢请求 / ${fmt(measured)} 条耗时样本` },
-      ...(classic ? [
-        { label: '最常见错误码', value: b.failure_code?.[0] ? formatHumanLabel(b.failure_code[0].name) : '—',
-          note: '按失败原因分类的记录' },
-        { label: '429 限流', value: fmt(o.rate_limited), note: '不等于失败请求量' },
-      ] : []),
     ]);
-    if (classic) {
-      this.renderBars('failureBreakdownBars', b.failure_code || [], undefined, 'var(--fail)');
-      this.renderBars('classicStage', b.failure_stage || [], undefined, 'var(--security)');
-      this.renderBars('classicReason', b.failure_reason || [], undefined, 'var(--fail)');
-    } else {
-      this.renderResolvePlot('reliabilityTrend');
-      this.renderBars('failureBreakdownBars', b[this.choice.failure] || [], undefined, 'var(--fail)');
-    }
+    this.renderResolvePlot('reliabilityTrend');
+    this.renderBars('failureBreakdownBars', b[this.choice.failure] || [], undefined, 'var(--fail)');
     this.renderBars('providerBars', b.provider_failure_path || [], undefined, 'var(--volume)');
     this.renderBars('endpointBars', b.endpoint || [], undefined, 'var(--volume)');
     this.syncChoice('failure');
@@ -2392,15 +1403,10 @@ export class DashboardApp {
     const clients = [...slice.integrationClients || []].sort((a, b) => sort === 'failures' ? b.failures - a.failures :
       sort === 'rate' ? a.successRate - b.successRate : b.requests - a.requests);
     const channels = slice.distributions.channels;
-    if (this.layout === 'classic') {
-      this.renderBars('classicIntegrationDestinations', slice.breakdowns.migration_destination || [], undefined, 'var(--active)');
-      this.renderBars('classicIntegrationProviders', slice.breakdowns.migration_provider || [], undefined, 'var(--visit)');
-    }
     this.metricCards('integrationKpis', [
       { label: '有请求的接入端', value: fmt(clients.length), note: '按渠道及客户端区分' },
       { label: '插件解析请求', value: fmt(countNamed(channels, 'plugin')), note: '业务调用，不是活跃人数' },
       { label: 'API 解析请求', value: fmt(countNamed(channels, 'api')), note: '不算入日活' },
-      ...(this.layout === 'classic' ? [{ label: '跨播放器跳转', value: fmt(slice.overview.migration_handoff), note: '仅计唤起或交接动作' }] : []),
     ]);
     const body = document.getElementById('integrationClientRows')!;
     const panel = document.getElementById('clientDrilldownPanel')!;
@@ -2529,19 +1535,8 @@ export class DashboardApp {
         note: day.date === siteDay ? '快照中的当日数据尚未完整' : undefined,
       }));
     }
-    const classic = this.layout === 'classic';
-    const channels = classic && this.choice.classicDauChannels === 'on'
-      ? (['web', 'plugin', 'cli'] as const).filter((name) => !chan || chan === name).map((name) => ({
-        color: name, label: channelLabel(name),
-        values: single ? (hasHours ? hourly.map((point) => name === 'web' ? point.targetWeb : name === 'plugin' ? point.targetPlugin : point.targetCli) : []) :
-          d.series.map((point) => {
-            const uncollected = name === 'web' ? point.webUncollected : name === 'plugin' ? point.pluginUncollected : point.cliUncollected;
-            return uncollected || !observed.has(point.date) ? null : point[name];
-          }),
-      })).filter((s) => s.values.some((v) => v != null)) : [];
-    this.syncChoice('classicDauChannels');
     renderPlot(plot, points, {
-      lines: classic, color: 'active', series: channels,
+      color: 'active',
       label: single ? '单日累计活跃' : '每日活跃趋势', primary: single ? '累计活跃人次' : '每日活跃人次',
       secondary: points.some((p) => p.secondary != null) ? '7 日均线' : undefined,
       previous: points.some((p) => p.previous != null) ? (baseline ? '7 日同期基准' : single ? '前一日同期' : '上期') : undefined,
@@ -2772,6 +1767,7 @@ export class DashboardApp {
         rowButtons?.forEach((button) => { button.disabled = true; });
         const origText = btn.textContent;
         btn.textContent = '同步中…';
+        this.busy(1);
 
         try {
           await updateFeedbackStatus(token, id, status);
@@ -2789,6 +1785,7 @@ export class DashboardApp {
         } catch (err) {
           if (this.token === token && !this.handleAuthError(err)) this.notice('更新反馈失败：' + (err as Error).message);
         } finally {
+          this.busy(-1);
           btn.textContent = origText;
           rowButtons?.forEach((button) => { button.disabled = false; });
         }
@@ -2858,13 +1855,8 @@ export class DashboardApp {
     banner.hidden = !hasGeo;
     banner.textContent = '地域筛选影响隔离记录与限流计数。下面的 429 端点排行不按地区筛选。';
     document.getElementById('quarantineCountBadge')!.textContent = `${fmt(q.totalRecords)} 条记录 · ${fmt(q.totalEvents)} 次隔离事件`;
-    if (this.layout === 'classic') {
-      this.renderBars('quarantinePlot', (q.timeseries || []).map((item) => ({ name: item.date, count: item.events })),
-        undefined, 'var(--security)', (date) => date);
-    } else {
-      renderPlot(document.getElementById('quarantinePlot')!, securityPoints(q.timeseries || [], { from: params.from || '', to: params.to || '' }),
-        { label: '隔离事件时序', primary: '隔离事件次数', color: 'security' });
-    }
+    renderPlot(document.getElementById('quarantinePlot')!, securityPoints(q.timeseries || [], { from: params.from || '', to: params.to || '' }),
+      { label: '隔离事件时序', primary: '隔离事件次数', color: 'security' });
     this.renderBars('quarantineSummary', scope.reasons || [], undefined, 'var(--fail)');
     this.renderBars('rateBars', slice.breakdowns.rate_limit_endpoint || [], undefined, 'var(--volume)');
 
