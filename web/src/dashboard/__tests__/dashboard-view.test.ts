@@ -65,6 +65,7 @@ const click = (selector: string) => document.querySelector<HTMLElement>(selector
 beforeEach(() => {
   vi.setSystemTime(new Date('2026-12-17T14:00:00.000Z'));
   history.replaceState(null, '', '/');
+  localStorage.removeItem('playlistout_insights_layout');
   mock.token.mockReturnValue('test fixture');
   mock.snapshot.mockImplementation(async () => snapshot());
   mock.updateStatus.mockResolvedValue(undefined);
@@ -132,6 +133,65 @@ describe('dashboard charts and filters', () => {
     click('.btn-drill-client[data-client="musicfree"]');
     expect((document.getElementById('filterClient') as HTMLSelectElement).value).toBe('musicfree');
     expect(location.hash).toContain('channel=plugin');
+  });
+
+
+  it('draws success above and failures below a labeled zero line without negating the numbers', async () => {
+    await run();
+    const el = document.getElementById('overviewTrend')!;
+    expect(el.querySelector('.viz-diverging [data-zero-baseline]')).not.toBeNull();
+    const day = el.querySelector<HTMLButtonElement>('.viz-slot')!;
+    expect(day.getAttribute('aria-label')).toContain('成功（向上） 27');
+    expect(day.getAttribute('aria-label')).toContain('失败（向下） 4');
+    expect(day.getAttribute('aria-label')).not.toMatch(/失败[^\d]*-4/);
+    const expectedRatio = 27 / 4;
+    const success = parseFloat(day.querySelector<HTMLElement>('i.viz-volume')!.style.height);
+    const failure = parseFloat(day.querySelector<HTMLElement>('i.viz-fail')!.style.height);
+    expect(success / failure).toBeCloseTo(expectedRatio);
+    expect(el.querySelector('.viz-quality')?.textContent).toContain('独立百分比轴');
+  });
+
+  it('uses a real classic arrangement, preserves filters and pending actions, and remembers the layout', async () => {
+    history.replaceState(null, '', '#web?country=CN&from=2026-12-10&to=2026-12-16');
+    await run();
+    const route = location.hash;
+    expect(document.querySelector('.insights-shell')?.getAttribute('data-layout')).toBe('notebook');
+    click('#layoutToggle');
+    expect(document.querySelector('.insights-shell')?.getAttribute('data-layout')).toBe('classic');
+    expect(location.hash).toBe(route);
+    expect((document.getElementById('filterCountry') as HTMLSelectElement).value).toBe('CN');
+    expect(mock.snapshot).toHaveBeenCalledTimes(1);
+    expect(document.querySelector('#classicBrowser')?.textContent).toContain('Chrome');
+    expect(document.querySelector('#classicBrowser')?.textContent).not.toContain('Safari');
+    expect(document.querySelector('#webGeoBars [data-flag="cn"]')).not.toBeNull();
+    click('[data-choice="webGeoView"] [data-key="table"]');
+    expect(document.querySelector('#webGeoBars tr [data-flag="cn"]')).not.toBeNull();
+    click('[data-choice="webGeo"] [data-key="region"]');
+    expect(document.querySelector('#webGeoBars [data-flag="bj"]')).toBeNull();
+    expect(document.querySelector('#webGeoBars .geo-fallback')).not.toBeNull();
+
+    click('[data-page="overview"]');
+    expect(document.querySelectorAll('#overviewKpis .kpi-card')).toHaveLength(6);
+    expect(document.querySelector('#classicPlatforms .ring-chart')).not.toBeNull();
+    expect(document.querySelector('#resolveMatrix')).toBeNull();
+    click('[data-choice="classicTrend"] [data-key="line"]');
+    expect(document.querySelector('#overviewTrend .viz-diverging .viz-line-primary')).not.toBeNull();
+
+    click('[data-page="feedback"]');
+    click('.status-btn[data-status="resolved"]');
+    await vi.waitFor(() => expect(mock.updateStatus).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(document.getElementById('fbCountResolved')?.textContent).toBe('1'));
+    click('#layoutToggle');
+    expect(document.querySelector('.insights-shell')?.getAttribute('data-layout')).toBe('notebook');
+    expect(document.querySelector('.page.active')?.id).toBe('page-feedback');
+    expect(document.getElementById('fbCountResolved')?.textContent).toBe('1');
+    click('#layoutToggle');
+    expect(localStorage.getItem('playlistout_insights_layout')).toBe('classic');
+    // A fresh mount replaces only the local UI; authentication and snapshot remain the normal path.
+    click('#logoutBtn');
+    document.body.replaceChildren();
+    await run();
+    expect(document.querySelector('.insights-shell')?.getAttribute('data-layout')).toBe('classic');
   });
 
   it('keeps feedback writes and quarantine paging scoped to the authorized dashboard', async () => {

@@ -25,10 +25,14 @@ import type {
   FilterParams,
 } from './types';
 import { PAGE_FILTER_CAPABILITIES } from './types';
-import { isPage, panel, PAGES, shellStart, type PageId } from './layout';
+import { isPage, panel, PAGES, shellStart, readLayout, saveLayout, type PageId } from './layout';
+import { classicOverview, classicUsage, classicWeb, classicReliability, classicMigration } from './classic';
+import { geoMarker } from './geo';
 import { countDelta, rateDelta, columnsForBuckets, describeCell, LOW_SAMPLE, platformMovers, securityPoints, snapshotStatus, text as esc, trendPoints, type PlotPoint } from './visuals';
 import { renderPlot } from './plot';
 import theme from './theme.css?inline';
+import classicTheme from './classic.css?inline';
+import journalTokens from '../design/tokens.css?inline';
 
 export function safeHttpUrl(raw: unknown): string | null {
   const trimmed = String(raw ?? '').trim();
@@ -957,6 +961,9 @@ export class DashboardApp {
   private currentPage: PageId = 'overview';
   private routeListeners?: AbortController;
   private activePreset = '7';
+  private layout = readLayout();
+  private matrixMetric = 'success';
+  private clientSort = 'requests';
   private fromDate = '';
   private toDate = '';
   private comparePeriods = true;
@@ -974,6 +981,15 @@ export class DashboardApp {
     requestGeo: 'country',
     dauGeo: 'country',
     failure: 'failure_code',
+    classicTrend: 'bar',
+    classicClients: 'bar',
+    classicPlatforms: 'ring',
+    classicCountry: 'bar',
+    classicRegion: 'bar',
+    classicExport: 'bar',
+    classicClipboard: 'bar',
+    classicDevice: 'ring',
+    classicDauChannels: 'on',
   };
 
   constructor(container: HTMLElement) {
@@ -1008,7 +1024,13 @@ export class DashboardApp {
     if (!document.getElementById('dashboard-injected-styles')) {
       const style = document.createElement('style');
       style.id = 'dashboard-injected-styles';
-      style.textContent = DASHBOARD_CSS + theme;
+      style.textContent = journalTokens + DASHBOARD_CSS + theme + classicTheme;
+      if (typeof window.matchMedia === 'function') {
+        const dark = window.matchMedia('(prefers-color-scheme: dark)');
+        const applyScheme = () => { document.documentElement.dataset.theme = dark.matches ? 'dark' : 'light'; };
+        applyScheme();
+        dark.addEventListener('change', applyScheme);
+      }
       document.head.appendChild(style);
     }
   }
@@ -1099,14 +1121,15 @@ export class DashboardApp {
     if (!this.snapshot) return;
 
     this.container.innerHTML = `
-      ${shellStart()}
+      ${shellStart(this.layout)}
 
 
+        ${this.layout === 'classic' ? classicOverview() : `
         <section class="page" id="page-overview" aria-labelledby="pageTitle">
           <div id="overviewSummary" class="summary-line"></div>
           <div id="overviewKpis" class="kpis"></div>
           <div class="grid2">
-            ${panel('解析量与失败率', '按 UTC 日或小时统计，可点开单日', '<div id="overviewTrend"></div>', { className: 'plot-panel' })}
+            ${panel('解析结果与失败率', '零线上方成功、下方失败 · 两侧同一计数尺度', '<div id="overviewTrend"></div>', { className: 'plot-panel' })}
             ${panel('需要关注', '可直接打开诊断或处理队列', '<div id="overviewAlerts" class="event-list"></div>')}
           </div>
           <div class="grid2">
@@ -1122,6 +1145,8 @@ export class DashboardApp {
         </section>
 
 
+        `}
+        ${this.layout === 'classic' ? classicUsage() : `
         <section class="page" id="page-usage" aria-labelledby="pageTitle">
           <div id="usageKpis" class="kpis"></div>
           <div class="grid2 equal">
@@ -1142,11 +1167,12 @@ export class DashboardApp {
           })}
         </section>
 
+        `}
         <!-- 2. 待审歌单 (Feedback) -->
         <section class="page ${this.currentPage === 'feedback' ? 'active' : ''}" id="page-feedback">
           <div class="section">
             <div>
-              <h2>上报队列</h2>
+              <h2>${this.layout === 'classic' ? '待审歌单与失败排查 · Review & Feedback' : '上报队列'}</h2>
               <div class="muted">选择状态或错误分类。筛选日期按最近一次上报计算。</div>
             </div>
             <div class="list-tools">
@@ -1195,6 +1221,7 @@ export class DashboardApp {
         </section>
 
 
+        ${this.layout === 'classic' ? classicWeb() : `
         <section class="page" id="page-web" aria-labelledby="pageTitle">
           <div id="webKpis" class="kpis"></div>
           ${panel('官网流量趋势', '页面浏览量与日去重访客 · 只计 Web 渠道', '<div id="websiteTrend"></div><p class="muted" id="webHourNote" hidden>小时访客数表示该小时首次计入当日的访客，不是小时独立访客或在线人数。</p>', { className: 'plot-panel' })}
@@ -1210,6 +1237,8 @@ export class DashboardApp {
         </section>
 
 
+        `}
+        ${this.layout === 'classic' ? classicReliability() : `
         <section class="page" id="page-reliability" aria-labelledby="pageTitle">
           <div id="reliabilityKpis" class="kpis"></div>
           <div class="grid2">
@@ -1232,6 +1261,7 @@ export class DashboardApp {
         </section>
 
 
+        `}
         <section class="page" id="page-integrations" aria-labelledby="pageTitle">
           <div id="integrationKpis" class="kpis"></div>
           ${panel('接入客户端', '按渠道和客户端区分 · 点查看版本与宿主', `
@@ -1249,6 +1279,7 @@ export class DashboardApp {
               <div><h4>版本</h4><div id="clientVersionBars" class="bars"></div></div>
               <div><h4>宿主系统</h4><div id="clientHostBars" class="bars"></div></div>
             </div>`, { id: 'clientDrilldownPanel', action: '<button type="button" id="diagnoseClient" class="mini">查看该端解析质量 →</button>' })}
+          ${this.layout === 'classic' ? classicMigration() : ''}
           <button type="button" id="seeMigration" class="mini">查看跨平台跳转 →</button>
         </section>
 
@@ -1276,7 +1307,8 @@ export class DashboardApp {
         <section class="page" id="page-dau" aria-labelledby="pageTitle">
           <div id="dauKpis" class="kpis"></div>
           ${panel('每日活跃趋势', 'Web、插件、CLI 按各自作用域每日去重，跨端不合并身份', '<div id="dauTrend"></div><div id="dauScopeBanner" class="muted plot-spaced"></div>', {
-            action: '<label class="muted">基准 <select id="dauCompareSelect" class="mini" aria-label="活跃对比基准"></select></label><button class="mini" id="dauSemanticsBtn" type="button">统计口径</button>',
+            action: '<label class="muted">基准 <select id="dauCompareSelect" class="mini" aria-label="活跃对比基准"></select></label><button class="mini" id="dauSemanticsBtn" type="button">统计口径</button>' +
+              (this.layout === 'classic' ? '<div class="view-switch" data-choice="classicDauChannels"><button data-key="on">按渠道</button><button data-key="off">只看总量</button></div>' : ''),
           })}
           <div class="grid2 equal">
             ${panel('活跃渠道构成', '不是平台用户人数，API 不计入活跃', '<div id="dauComposition" class="bars"></div>')}
@@ -1498,8 +1530,20 @@ export class DashboardApp {
         btn.focus({ preventScroll: true });
       };
     });
-    (document.getElementById('matrixMetric') as HTMLSelectElement).onchange = () => this.renderMatrix();
-    (document.getElementById('clientSort') as HTMLSelectElement).onchange = () => this.renderIntegrationsTab();
+    const matrix = document.getElementById('matrixMetric') as HTMLSelectElement | null;
+    if (matrix) {
+      matrix.value = this.matrixMetric;
+      matrix.onchange = () => { this.matrixMetric = matrix.value; this.renderMatrix(); };
+    }
+    const clientSort = document.getElementById('clientSort') as HTMLSelectElement;
+    clientSort.value = this.clientSort;
+    clientSort.onchange = () => { this.clientSort = clientSort.value; this.renderIntegrationsTab(); };
+    document.getElementById('layoutToggle')!.onclick = () => {
+      this.layout = this.layout === 'classic' ? 'notebook' : 'classic';
+      saveLayout(this.layout);
+      this.renderDashboard();
+      document.getElementById('layoutToggle')?.focus({ preventScroll: true });
+    };
     document.getElementById('seeMigration')!.onclick = () => {
       this.switchPage('usage');
       document.getElementById('migrationPanel')?.scrollIntoView({ block: 'start' });
@@ -1594,7 +1638,7 @@ export class DashboardApp {
       this.setDateInputs(from, to);
       this.markPreset('');
     } else {
-      this.setPreset(preset && ['7', '30', 'all', 'today', 'yesterday'].includes(preset) ? preset : '7', false);
+      this.setPreset(preset && ['7', '30', 'all', 'today', 'yesterday', 'daybefore', 'day3'].includes(preset) ? preset : '7', false);
     }
     this.comparePeriods = q.get('compare') !== '0';
     this.excludeMy = q.get('exclude_my') === '1';
@@ -1729,6 +1773,8 @@ export class DashboardApp {
       from = to = this.isoDayOffset(0);
     } else if (name === 'yesterday') {
       from = to = this.isoDayOffset(-1);
+    } else if (name === 'daybefore' || name === 'day3') {
+      from = to = this.isoDayOffset(name === 'daybefore' ? -2 : -3);
     } else if (name === '7' || name === '30') {
       from = this.isoDayOffset(-Number(name));
       to = this.isoDayOffset(-1);
@@ -1872,6 +1918,7 @@ export class DashboardApp {
     totalOverride?: number,
     colorOverride?: string,
     labelFormatter?: (name: string) => string,
+    geoKind?: 'country' | 'region',
   ): void {
     const el = document.getElementById(targetId);
     if (!el) return;
@@ -1882,6 +1929,7 @@ export class DashboardApp {
     }
 
     const total = totalOverride || items.reduce((acc, it) => acc + it.count, 0) || 1;
+    const max = Math.max(1, ...items.map((item) => item.count));
     const html = items
       .map((it) => {
         const p = Math.min(100, Math.round((it.count / total) * 1000) / 10);
@@ -1890,10 +1938,10 @@ export class DashboardApp {
         return `
           <div class="bar">
             <div class="bn" title="${esc(label)}">
-              <span class="b-dot" style="background:${color}"></span>
-              <span>${esc(label)}</span>
+              ${geoKind ? '<span class="geo-name">' + geoMarker(it.name, geoKind) + '<span>' + esc(label) + '</span></span>' :
+                '<span class="b-dot" aria-hidden="true" style="background:' + color + '"></span><span>' + esc(label) + '</span>'}
             </div>
-            <div class="track"><div class="fill" style="width:${p}%;background:${color}"></div></div>
+            <div class="track"><div class="fill" style="width:${100 * it.count / max}%;background:${color}"></div></div>
             <div class="num"><span class="val">${fmt(it.count)}</span><span class="pct">${p}%</span></div>
           </div>
         `;
@@ -1907,6 +1955,7 @@ export class DashboardApp {
     items: CountItem[],
     valLabel = '数量',
     labelFormatter?: (name: string) => string,
+    geoKind?: 'country' | 'region',
   ): void {
     const el = document.getElementById(targetId);
     if (!el) return;
@@ -1922,7 +1971,7 @@ export class DashboardApp {
       .map((x, idx) => {
         const rank = idx + 1;
         const badgeCls = rank === 1 ? 'top1' : rank === 2 ? 'top2' : rank === 3 ? 'top3' : '';
-        const c = getBrandColor(x.name);
+        const c = geoKind ? 'var(--visit)' : getBrandColor(x.name);
         const lbl = labelFormatter ? labelFormatter(x.name) : formatHumanLabel(x.name);
         const count = Number(x.count || 0);
         const p = (count / total * 100).toFixed(1) + '%';
@@ -1930,7 +1979,8 @@ export class DashboardApp {
         return `
           <tr>
             <td style="width:36px;text-align:center"><span class="rank-badge ${badgeCls}">#${rank}</span></td>
-            <td><div style="display:flex;align-items:center;gap:6px"><span class="b-dot" style="background:${c}"></span><span style="font-weight:600;color:var(--t)">${esc(lbl)}</span><span class="muted" style="font-size:10.5px;font-family:var(--mono)">${esc(x.name)}</span></div></td>
+            <td><div style="display:flex;align-items:center;gap:6px">${geoKind ? '<span class="geo-name">' + geoMarker(x.name, geoKind) + '<strong>' + esc(lbl) + '</strong></span>' :
+              '<span class="b-dot" aria-hidden="true" style="background:' + c + '"></span><strong>' + esc(lbl) + '</strong>'}</div></td>
             <td style="width:130px"><div style="display:flex;align-items:center;gap:6px"><div class="track" style="flex:1;height:6px"><div class="fill" style="width:${trackW}%;background:${c}"></div></div><span class="muted" style="font-size:10.5px;font-family:var(--mono);min-width:38px;text-align:right">${p}</span></div></td>
             <td style="width:90px;text-align:right;font-family:var(--mono);font-weight:700">${fmt(count)}</td>
           </tr>
@@ -1939,12 +1989,58 @@ export class DashboardApp {
       .join('');
     el.innerHTML = `
       <div class="ranked-table-wrap"><table class="ranked-table">
-        <thead><tr><th style="width:36px;text-align:center">#</th><th>对象名称</th><th style="width:130px">占比分布</th><th style="width:90px;text-align:right">${esc(valLabel)}</th></tr></thead>
+        <thead><tr><th style="width:36px;text-align:center">#</th><th>${geoKind === 'country' ? '国家 / 地区' : geoKind === 'region' ? '中国省级地区' : '名称'}</th><th style="width:130px">占比分布</th><th style="width:90px;text-align:right">${esc(valLabel)}</th></tr></thead>
         <tbody>${rowsHtml}</tbody>
       </table></div>
     `;
   }
 
+
+
+  private renderGeo(id: string, rows: CountItem[], kind: 'country' | 'region', mode = 'bar', unit = '次数', tone = 'var(--visit)'): void {
+    const label = (name: string) => {
+      const code = name.trim().toUpperCase();
+      if (kind === 'region') return PROVINCE_NAMES[code] || (['UNKNOWN', ''].includes(code) ? '未记录省份' : name);
+      return COUNTRY_META[code]?.name || (['UNKNOWN', ''].includes(code) ? '未记录国家或地区' : name);
+    };
+    if (mode === 'table') this.rankedTable(id, rows, unit, label, kind);
+    else this.renderBars(id, rows, undefined, tone, label, kind);
+  }
+
+  private renderRing(id: string, data: CountItem[], label = (x: string) => formatHumanLabel(x)): void {
+    const host = document.getElementById(id);
+    if (!host) return;
+    const rows = data.filter((x) => x.count > 0);
+    const total = rows.reduce((n, x) => n + x.count, 0);
+    if (!total) {
+      host.innerHTML = '<div class="insights-empty">所选范围无记录</div>';
+      return;
+    }
+    const head = rows.slice(0, 6);
+    if (rows.length > 6) head.push({ name: '其他', count: rows.slice(6).reduce((n, x) => n + x.count, 0) });
+    // Distinct channel/category colors keep adjacent sectors legible.
+    const colors = ['var(--visit)', 'var(--volume)', 'var(--fail)', 'var(--plugin)', 'var(--active)', 'var(--chart-alt)', 'var(--l)'];
+    let position = 0;
+    const sectors = head.map((row, i) => {
+      const from = position;
+      position += row.count / total * 100;
+      return `${colors[i]} ${from}% ${position}%`;
+    });
+    host.innerHTML = `<div class="ring-and-list">
+      <div class="ring-chart" aria-hidden="true" style="background:conic-gradient(${sectors.join(',')})">
+        <div class="ring-core">${fmt(total)}<br><small class="muted">合计</small></div>
+      </div>
+      <ul class="ring-legend" aria-label="各类别的数量和占比">${head.map((row, i) =>
+        `<li><span class="geo-name"><i class="b-dot" aria-hidden="true" style="background:${colors[i]}"></i>${esc(row.name === '其他' ? row.name : label(row.name))}</span>
+        <span class="muted">${fmt(row.count)} · ${pct(row.count / total * 100)}</span></li>`).join('')}</ul>
+    </div>`;
+  }
+
+  private renderClassicBreakdown(id: string, data: CountItem[], choice: keyof typeof this.choice, label?: (x: string) => string): void {
+    if (this.choice[choice] === 'ring') this.renderRing(id, data, label);
+    else this.renderBars(id, data, undefined, 'var(--visit)', label);
+    this.syncChoice(choice);
+  }
 
   private metricCards(id: string, items: { label: string; value: string; note: string; delta?: string; tone?: string; spark?: (number | null)[] }[]): void {
     const node = document.getElementById(id)!;
@@ -1973,16 +2069,22 @@ export class DashboardApp {
     const validRequests = (r: Record<string, string | number>) => 'resolve_request' in r;
     const delta = (now: number, before?: number) => !prev || before === undefined ? '' : countDelta(now, before);
     const rateChange = prev?.resolve_request && successRate !== '—' ? rateDelta(o.success_rate, prev.success_rate) : '';
+    const classic = this.layout === 'classic';
     this.metricCards('overviewKpis', [
       { label: '解析请求', value: fmt(o.resolve_request), note: '全端请求次数', delta: delta(o.resolve_request, prev?.resolve_request),
         spark: current.slice(-16).map((r) => validRequests(r) ? Number(r.resolve_request) : null) },
       { label: '解析成功率', value: successRate, note: fmt(o.resolve_failure) + ' 次失败', delta: rateChange,
         tone: o.success_rate >= (prev?.success_rate ?? 0) ? 'best' : 'risk' },
-      { label: '处理曲目', value: fmt(o.tracks_processed), note: '按成功解析累计', delta: delta(o.tracks_processed, prev?.tracks_processed) },
+      ...(!classic ? [{ label: '处理曲目', value: fmt(o.tracks_processed), note: '成功解析的曲目累计', delta: delta(o.tracks_processed, prev?.tracks_processed) }] : []),
       { label: '导出与复制', value: fmt(o.export + o.clipboard),
         note: `${fmt(o.export)} 导出 · ${fmt(o.clipboard)} 复制`,
         delta: delta(o.export + o.clipboard, prev ? prev.export + prev.clipboard : undefined),
         spark: current.slice(-16).map((r) => Number(r.export || 0) + Number(r.clipboard || 0)) },
+      ...(classic ? [
+        { label: slice.filters.from === slice.filters.to ? '官网独立访客' : '官网访客人次', value: fmt(o.visitor_unique), note: 'PV ' + fmt(o.page_view) + ' · 按日去重' },
+        { label: '反馈待处理', value: fmt(o.pending_feedback), note: '全部日期当前积压' },
+        { label: '429 限流', value: fmt(o.rate_limited), note: '所选日期的拦截次数' },
+      ] : []),
     ]);
 
     const withFailures = slice.resolveMatrix
@@ -2046,8 +2148,16 @@ export class DashboardApp {
       button.onclick = (event) => { event.stopPropagation(); tasks[i].go(); };
     });
 
-    this.renderMatrix();
-    this.renderMovers();
+    if (classic) {
+      this.renderClassicBreakdown('classicPlatforms', slice.distributions.platforms, 'classicPlatforms');
+      this.renderClassicBreakdown('classicClients', slice.distributions.clients, 'classicClients');
+      this.renderGeo('classicCountry', slice.requestGeo.countries, 'country', this.choice.classicCountry, '解析请求');
+      this.renderGeo('classicRegion', slice.requestGeo.regions, 'region', this.choice.classicRegion, '解析请求', 'var(--usage)');
+      for (const key of ['classicTrend', 'classicCountry', 'classicRegion'] as const) this.syncChoice(key);
+    } else {
+      this.renderMatrix();
+      this.renderMovers();
+    }
     const qualityLabels: Record<string, string> = {
       resolve_invariant: '解析请求与终态合计', export_breakdown: '导出量与格式合计',
       clipboard_breakdown: '复制量与模式合计', forbidden_rollups: '原始汇总键检查',
@@ -2065,7 +2175,8 @@ export class DashboardApp {
     const slice = this.currentSlice!;
     const points = trendPoints(slice, 'resolve', this.comparePeriods);
     renderPlot(document.getElementById(id)!, points, {
-      label: '解析请求与失败率', primary: '成功解析', secondary: '失败', stacked: true, quality: true,
+      label: '解析结果：零线上方成功、下方失败', primary: '成功（向上）', secondary: '失败（向下）',
+      diverging: true, quality: true, lines: this.layout === 'classic' && this.choice.classicTrend === 'line', color: 'usage',
       previous: points.some((p) => p.previous != null) ? '上期请求' : undefined,
       onDay: drill ? (date) => this.drillTo('reliability', {}, date) : undefined,
     });
@@ -2081,8 +2192,9 @@ export class DashboardApp {
     const platforms = platformMovers(slice.resolveMatrix).filter((p) => p.requests > 0)
       .sort((a, b) => b.requests - a.requests);
     const cells = new Map(slice.resolveMatrix.map((row) => [JSON.stringify([row.category, row.channel]), row]));
-    const select = document.getElementById('matrixMetric') as HTMLSelectElement;
-    const target = document.getElementById('resolveMatrix')!;
+    const select = document.getElementById('matrixMetric') as HTMLSelectElement | null;
+    const target = document.getElementById('resolveMatrix');
+    if (!select || !target) return;
     if (!platforms.length) {
       target.innerHTML = '<div class="insights-empty">没有可对比的平台请求</div>';
       return;
@@ -2137,43 +2249,53 @@ export class DashboardApp {
     });
   }
 
+
   private renderWebTab(): void {
     const slice = this.currentSlice!;
     const { page_view: pv, visitor_unique: uv } = slice.overview;
+    const classic = this.layout === 'classic';
     const single = slice.filters.from === slice.filters.to;
     const base = this.comparePeriods && slice.comparison ? slice.previousWebOverview : undefined;
     const baseHasCoverage = base && Boolean(slice.previousWebTimeseries?.length);
     this.metricCards('webKpis', [
-      { label: '页面浏览量 (PV)', value: fmt(pv), note: '仅官网访问事件', delta: baseHasCoverage ? countDelta(pv, base.page_view) : '' },
-      { label: single ? '当日独立访客 (UV)' : '日去重访客累计', value: fmt(uv), note: single ? '当日 Web 去重' : '跨日可重复 · 人次',
+      { label: '页面浏览量 (PV)', value: fmt(pv), note: '官网页面被浏览的次数', delta: baseHasCoverage ? countDelta(pv, base.page_view) : '' },
+      { label: single ? '当日独立访客 (UV)' : '官网访客人次', value: fmt(uv), note: single ? '当日 Web 去重' : '按日去重后相加，跨日可能重复',
         delta: baseHasCoverage ? countDelta(uv, base.visitor_unique) : '' },
-      { label: '浏览深度', value: uv > 0 ? (pv / uv).toFixed(2) : '—', note: single ? 'PV / 当日 UV' : 'PV / 访客人次' },
+      { label: '平均浏览页数', value: uv > 0 ? (pv / uv).toFixed(2) : '—', note: single ? '页面浏览量 ÷ 当日访客' : '页面浏览量 ÷ 访客人次' },
+      ...(classic ? [
+        { label: '访问来源类型', value: fmt(slice.webReferrers.length), note: '来源事件分类' },
+        { label: '国家 / 地区', value: fmt(slice.webGeo.countries.length), note: '记录到的国家及地区' },
+        { label: '中国省级地区', value: fmt(slice.webGeo.regions.length), note: '记录到的省级地区' },
+      ] : []),
     ]);
-    const webCompare = Boolean(baseHasCoverage);
-    const points = trendPoints(slice, 'web', webCompare);
+    const points = trendPoints(slice, 'web', Boolean(baseHasCoverage));
     document.getElementById('webHourNote')!.hidden = !single || !slice.webHourlyTimeseries?.length;
     renderPlot(document.getElementById('websiteTrend')!, points, {
-      label: '官网访问与日去重访客', primary: '页面浏览 (PV)', secondary: single ? '访客 (UV)' : '日去重访客',
+      label: '官网访问与日去重访客', primary: '页面浏览量 (PV)', secondary: single ? '访客 (UV)' : '日去重访客',
       previous: points.some((p) => p.previous != null) ? '上期访客' : undefined,
+      lines: classic, color: 'visit',
     });
     const isRegion = this.choice.webGeo === 'region' || Boolean(slice.filters.region);
     const noProvince = Boolean(slice.filters.country && slice.filters.country !== 'CN');
     const geography = this.container.querySelector<HTMLButtonElement>('[data-choice="webGeo"] button[data-key="region"]');
     if (geography) geography.disabled = noProvince;
     this.choice.webGeo = isRegion && !noProvince ? 'region' : 'country';
-    const list = this.choice.webGeo === 'region' ? slice.webGeo.regions : slice.webGeo.countries;
-    if (this.choice.webGeoView === 'table') {
-      this.rankedTable('webGeoBars', list, single ? '当日访客 (UV)' : '访客人次');
-    } else {
-      this.renderBars('webGeoBars', list, undefined, 'var(--volume)');
-    }
+    const kind = this.choice.webGeo === 'region' ? 'region' : 'country';
+    this.renderGeo('webGeoBars', kind === 'region' ? slice.webGeo.regions : slice.webGeo.countries, kind,
+      this.choice.webGeoView, single ? '当日访客 (UV)' : '访客人次');
+
     const environment = slice.webEnvironment!;
-    const mode = this.choice.environment;
-    const envRows = mode === 'browsers' ? environment.browsers : mode === 'operatingSystems' ? environment.operatingSystems : environment.devices;
-    const formatter = mode === 'browsers' ? formatBrowserLabel : mode === 'operatingSystems' ? formatOsLabel : formatDeviceLabel;
-    if (mode === 'devices') this.renderComposition('webEnvironmentBars', envRows, '事件', formatter);
-    else this.renderBars('webEnvironmentBars', envRows, undefined, 'var(--volume)', formatter);
-    this.renderBars('referrerBars', slice.webReferrers, undefined, 'var(--volume)', formatReferrerLabel);
+    if (classic) {
+      this.renderClassicBreakdown('webEnvironmentBars', environment.devices, 'classicDevice', formatDeviceLabel);
+      this.renderBars('classicBrowser', environment.browsers, undefined, 'var(--visit)', formatBrowserLabel);
+      this.renderBars('classicOs', environment.operatingSystems, undefined, 'var(--usage)', formatOsLabel);
+    } else {
+      const mode = this.choice.environment;
+      if (mode === 'devices') this.renderComposition('webEnvironmentBars', environment.devices, '事件', formatDeviceLabel);
+      else this.renderBars('webEnvironmentBars', mode === 'browsers' ? environment.browsers : environment.operatingSystems,
+        undefined, mode === 'browsers' ? 'var(--visit)' : 'var(--active)', mode === 'browsers' ? formatBrowserLabel : formatOsLabel);
+    }
+    this.renderBars('referrerBars', slice.webReferrers, undefined, 'var(--visit)', formatReferrerLabel);
     document.getElementById('webReferrerScope')!.hidden = !(slice.filters.country || slice.filters.region);
     document.getElementById('webEnvironmentScope')!.hidden = !(slice.filters.country || slice.filters.region);
     for (const key of ['webGeo', 'webGeoView', 'environment'] as const) this.syncChoice(key);
@@ -2183,21 +2305,32 @@ export class DashboardApp {
     const slice = this.currentSlice!;
     const o = slice.overview;
     const b = slice.breakdowns;
+    const classic = this.layout === 'classic';
     this.metricCards('usageKpis', [
+      ...(classic ? [{ label: '解析请求总量', value: fmt(o.resolve_request), note: '按解析请求计数' }] : []),
       { label: '导出文件', value: fmt(o.export), note: '记录到的导出操作' },
       { label: '快捷复制', value: fmt(o.clipboard), note: '记录到的复制操作' },
       { label: '处理曲目', value: fmt(o.tracks_processed), note: '不做歌曲去重' },
       { label: '迁移跳转', value: fmt(o.migration_handoff), note: '交接或唤起次数' },
+      ...(classic ? [{ label: '有记录的导出格式', value: fmt((b.export_format || []).length), note: '导出文件的格式种类' }] : []),
     ]);
-    this.renderBars('usagePlatformBars', slice.distributions.platforms, undefined, 'var(--volume)');
-    this.renderBars('requestedTypeBars', b[this.choice.input] || [], undefined, 'var(--volume)');
-    this.renderBars('outputFormatBars', b[this.choice.output] || [], undefined, 'var(--volume)');
-    this.renderBars('usageMigrationBars', b.migration_destination || [], undefined, 'var(--volume)');
-    this.renderBars('usageMigrationProviderBars', b.migration_provider || [], undefined, 'var(--volume)');
-    this.renderBars('requestGeoBars', this.choice.requestGeo === 'country' ? slice.requestGeo.countries : slice.requestGeo.regions, undefined, 'var(--volume)');
+    this.renderBars('usagePlatformBars', slice.distributions.platforms, undefined, 'var(--usage)');
+    this.renderBars('requestedTypeBars', b[this.choice.input] || [], undefined, 'var(--visit)');
+    if (classic) {
+      this.renderClassicBreakdown('classicExport', b.export_format || [], 'classicExport');
+      this.renderClassicBreakdown('classicClipboard', b.clipboard_mode || [], 'classicClipboard');
+    } else {
+      this.renderBars('outputFormatBars', b[this.choice.output] || [], undefined, 'var(--usage)');
+      this.renderBars('usageMigrationProviderBars', b.migration_provider || [], undefined, 'var(--visit)');
+    }
+    this.renderBars('usageMigrationBars', b.migration_destination || [], undefined, 'var(--active)');
+    const kind = this.choice.requestGeo === 'region' ? 'region' : 'country';
+    this.renderGeo('requestGeoBars', kind === 'country' ? slice.requestGeo.countries : slice.requestGeo.regions, kind,
+      'bar', '解析请求', 'var(--usage)');
     const sizes = b.export_playlist_size || [];
     renderPlot(document.getElementById('exportSizePlot')!, sizes.length ?
-      columnsForBuckets(['1-50', '51-200', '201-500', '501-1000', '1000+'], sizes) : [], { label: '导出曲目数分布', primary: '导出事件' });
+      columnsForBuckets(['1-50', '51-200', '201-500', '501-1000', '1000+'], sizes) : [],
+      { label: '导出曲目数分布', primary: '导出次数', color: 'usage' });
     for (const key of ['input', 'output', 'requestGeo'] as const) this.syncChoice(key);
   }
 
@@ -2206,26 +2339,40 @@ export class DashboardApp {
     const o = slice.overview;
     const b = slice.breakdowns;
     const latency = b.latency_bucket || [];
+    const classic = this.layout === 'classic';
     const measured = latency.reduce((total, r) => total + r.count, 0);
     const slow = countNamed(latency, '3-5s') + countNamed(latency, '5s+');
     const previous = this.comparePeriods && slice.comparison ? slice.previousOverview : undefined;
     this.metricCards('reliabilityKpis', [
+      ...(classic ? [{ label: '解析请求总量', value: fmt(o.resolve_request), note: '所有匹配渠道' }] : []),
       { label: '解析失败', value: fmt(o.resolve_failure), note: fmt(o.resolve_request) + ' 次请求',
         delta: previous ? countDelta(o.resolve_failure, previous.resolve_failure) : '' },
       { label: '解析成功率', value: o.resolve_request && o.playlist_success + o.user_success <= o.resolve_request ? pct(o.success_rate) : '—',
         note: fmt(o.playlist_success + o.user_success) + ' 次成功',
         delta: previous?.resolve_request && o.resolve_request ? rateDelta(o.success_rate, previous.success_rate) : '' },
-      { label: '≥3 秒占比', value: measured ? pct(100 * slow / measured) : '—', note: fmt(measured) + ' 条耗时样本' },
+      { label: '耗时 ≥3 秒的比例', value: measured ? pct(100 * slow / measured) : '—', note: `${fmt(slow)} 次慢请求 / ${fmt(measured)} 条耗时样本` },
+      ...(classic ? [
+        { label: '最常见错误码', value: b.failure_code?.[0] ? formatHumanLabel(b.failure_code[0].name) : '—',
+          note: '按失败原因分类的记录' },
+        { label: '429 限流', value: fmt(o.rate_limited), note: '不等于失败请求量' },
+      ] : []),
     ]);
-    this.renderResolvePlot('reliabilityTrend');
-    this.renderBars('failureBreakdownBars', b[this.choice.failure] || [], undefined, 'var(--fail)');
+    if (classic) {
+      this.renderBars('failureBreakdownBars', b.failure_code || [], undefined, 'var(--fail)');
+      this.renderBars('classicStage', b.failure_stage || [], undefined, 'var(--security)');
+      this.renderBars('classicReason', b.failure_reason || [], undefined, 'var(--fail)');
+    } else {
+      this.renderResolvePlot('reliabilityTrend');
+      this.renderBars('failureBreakdownBars', b[this.choice.failure] || [], undefined, 'var(--fail)');
+    }
     this.renderBars('providerBars', b.provider_failure_path || [], undefined, 'var(--volume)');
     this.renderBars('endpointBars', b.endpoint || [], undefined, 'var(--volume)');
     this.syncChoice('failure');
     renderPlot(document.getElementById('latencyPlot')!, measured ? columnsForBuckets(LATENCY_BUCKET_ORDER, latency) : [],
-      { label: '解析耗时区间', primary: '请求样本', formatAxis: (x) => x.replace('500-1000ms', '0.5–1s') });
+      { label: '解析耗时区间', primary: '请求样本', color: 'security', formatAxis: (x) => x.replace('500-1000ms', '0.5–1s') });
     const platforms = platformMovers(slice.resolveMatrix).filter((x) => x.failures).sort((x, y) => y.failures - x.failures);
-    const target = document.getElementById('failurePlatforms')!;
+    const target = document.getElementById('failurePlatforms');
+    if (!target) return;
     target.innerHTML = platforms.length ? platforms.map((p) =>
       `<button type="button" class="signal" data-tone="risk" data-platform="${esc(p.category)}"><i aria-hidden="true"></i>
       <span><strong>${esc(formatHumanLabel(p.category))}</strong><small>${fmt(p.failures)} 次失败 / ${fmt(p.requests)} 次请求</small></span>
@@ -2241,14 +2388,19 @@ export class DashboardApp {
 
   private renderIntegrationsTab(): void {
     const slice = this.currentSlice!;
-    const sort = (document.getElementById('clientSort') as HTMLSelectElement).value;
+    const sort = this.clientSort;
     const clients = [...slice.integrationClients || []].sort((a, b) => sort === 'failures' ? b.failures - a.failures :
       sort === 'rate' ? a.successRate - b.successRate : b.requests - a.requests);
     const channels = slice.distributions.channels;
+    if (this.layout === 'classic') {
+      this.renderBars('classicIntegrationDestinations', slice.breakdowns.migration_destination || [], undefined, 'var(--active)');
+      this.renderBars('classicIntegrationProviders', slice.breakdowns.migration_provider || [], undefined, 'var(--visit)');
+    }
     this.metricCards('integrationKpis', [
       { label: '有请求的接入端', value: fmt(clients.length), note: '按渠道及客户端区分' },
       { label: '插件解析请求', value: fmt(countNamed(channels, 'plugin')), note: '业务调用，不是活跃人数' },
       { label: 'API 解析请求', value: fmt(countNamed(channels, 'api')), note: '不算入日活' },
+      ...(this.layout === 'classic' ? [{ label: '跨播放器跳转', value: fmt(slice.overview.migration_handoff), note: '仅计唤起或交接动作' }] : []),
     ]);
     const body = document.getElementById('integrationClientRows')!;
     const panel = document.getElementById('clientDrilldownPanel')!;
@@ -2377,7 +2529,19 @@ export class DashboardApp {
         note: day.date === siteDay ? '快照中的当日数据尚未完整' : undefined,
       }));
     }
+    const classic = this.layout === 'classic';
+    const channels = classic && this.choice.classicDauChannels === 'on'
+      ? (['web', 'plugin', 'cli'] as const).filter((name) => !chan || chan === name).map((name) => ({
+        color: name, label: channelLabel(name),
+        values: single ? (hasHours ? hourly.map((point) => name === 'web' ? point.targetWeb : name === 'plugin' ? point.targetPlugin : point.targetCli) : []) :
+          d.series.map((point) => {
+            const uncollected = name === 'web' ? point.webUncollected : name === 'plugin' ? point.pluginUncollected : point.cliUncollected;
+            return uncollected || !observed.has(point.date) ? null : point[name];
+          }),
+      })).filter((s) => s.values.some((v) => v != null)) : [];
+    this.syncChoice('classicDauChannels');
     renderPlot(plot, points, {
+      lines: classic, color: 'active', series: channels,
       label: single ? '单日累计活跃' : '每日活跃趋势', primary: single ? '累计活跃人次' : '每日活跃人次',
       secondary: points.some((p) => p.secondary != null) ? '7 日均线' : undefined,
       previous: points.some((p) => p.previous != null) ? (baseline ? '7 日同期基准' : single ? '前一日同期' : '上期') : undefined,
@@ -2398,7 +2562,7 @@ export class DashboardApp {
     renderPlot(document.getElementById('dauHourPlot')!, hasHours ?
       (single?.hourlyIncrements || []).map((hour) => ({
         label: String(hour.hour).padStart(2, '0') + ':00', value: hour.isFuture ? null : hour.total,
-      })) : [], { label: '首次活跃时段', primary: '此小时首次活跃' });
+      })) : [], { label: '首次活跃时段', primary: '此小时首次活跃', color: 'active' });
     if (!single) {
       document.getElementById('dauHourPlot')!.innerHTML = '<div class="viz-empty">在趋势上点选一天，可查看该日首次活跃时段。</div>';
     }
@@ -2426,8 +2590,8 @@ export class DashboardApp {
     const noProvince = Boolean(slice.filters.country && slice.filters.country !== 'CN');
     region.disabled = noProvince;
     if (noProvince) this.choice.dauGeo = 'country';
-    this.renderBars('dauGeoBars', this.choice.dauGeo === 'region' || slice.filters.region ? d.regions : d.countries,
-      undefined, 'var(--volume)');
+    const geoKind = this.choice.dauGeo === 'region' || slice.filters.region ? 'region' : 'country';
+    this.renderGeo('dauGeoBars', geoKind === 'region' ? d.regions : d.countries, geoKind, 'bar', '活跃人次', 'var(--active)');
     this.syncChoice('dauGeo');
   }
 
@@ -2694,8 +2858,13 @@ export class DashboardApp {
     banner.hidden = !hasGeo;
     banner.textContent = '地域筛选影响隔离记录与限流计数。下面的 429 端点排行不按地区筛选。';
     document.getElementById('quarantineCountBadge')!.textContent = `${fmt(q.totalRecords)} 条记录 · ${fmt(q.totalEvents)} 次隔离事件`;
-    renderPlot(document.getElementById('quarantinePlot')!, securityPoints(q.timeseries || [], { from: params.from || '', to: params.to || '' }),
-      { label: '隔离事件时序', primary: '隔离事件次数' });
+    if (this.layout === 'classic') {
+      this.renderBars('quarantinePlot', (q.timeseries || []).map((item) => ({ name: item.date, count: item.events })),
+        undefined, 'var(--security)', (date) => date);
+    } else {
+      renderPlot(document.getElementById('quarantinePlot')!, securityPoints(q.timeseries || [], { from: params.from || '', to: params.to || '' }),
+        { label: '隔离事件时序', primary: '隔离事件次数', color: 'security' });
+    }
     this.renderBars('quarantineSummary', scope.reasons || [], undefined, 'var(--fail)');
     this.renderBars('rateBars', slice.breakdowns.rate_limit_endpoint || [], undefined, 'var(--volume)');
 
