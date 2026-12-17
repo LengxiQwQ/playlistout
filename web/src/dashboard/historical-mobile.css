@@ -25,9 +25,13 @@
   .date-group input { width: 125px; }
   .kpi-card, .scope-note { overflow-wrap: anywhere; }
   .trend-legend { flex-wrap: wrap; }
+  #page-feedback .section > :last-child > div { flex-wrap: wrap; min-width: 0; max-width: 100%; }
+  #page-feedback .section select { min-width: 0; max-width: 100%; }
 }
 @media (max-width: 390px) {
   .wrap { padding-inline: 14px; }
   .filter-card { padding-inline: 10px; }
   .date-group input { width: 115px; }
+  #page-dau .bar { grid-template-columns: minmax(64px, 1fr) minmax(20px, 1fr) auto; }
+  #page-dau .bar .track { min-width: 0; }
 }
