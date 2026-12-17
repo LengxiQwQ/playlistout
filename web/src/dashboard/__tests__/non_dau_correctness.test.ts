@@ -209,7 +209,7 @@ describe('Insights V4 Non-DAU Correctness Baselines (Phase 0 Red Tests)', () => 
       expect(PAGE_FILTER_CAPABILITIES.integrations.supportedDimensions).toEqual(['client', 'channel']);
       expect(PAGE_FILTER_CAPABILITIES.feedback.supportedDimensions).toEqual(['platform', 'country', 'region']);
       expect(PAGE_FILTER_CAPABILITIES.security.supportedDimensions).toEqual(['platform', 'country', 'region']);
-      expect(PAGE_FILTER_CAPABILITIES.dau.supportedDimensions).toEqual(['channel', 'country', 'region']);
+      expect(PAGE_FILTER_CAPABILITIES.dau.supportedDimensions).toEqual(['channel', 'client', 'country', 'region']);
     });
 
     it('resolvePageFilterParams strips unsupported dimensions according to page capabilities', async () => {

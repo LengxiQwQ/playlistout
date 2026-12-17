@@ -8,6 +8,7 @@ import { fetchSnapshot, updateFeedbackStatus, DashboardApiError } from './api';
 import { getAuthToken, saveAuthToken, clearAuthToken, verifyAuthToken, isRemembered } from './auth';
 import {
   buildAnalyticsSlice,
+  LATENCY_BUCKET_ORDER,
   buildFeedbackSlice,
   buildQuarantineSlice,
   normalizeDauCompareMode,
@@ -19,15 +20,15 @@ import type {
   FeedbackRow,
   QuarantineRow,
   CountItem,
-  DauCumulativeHourlyPoint,
   DauCompareMode,
   FilterDimension,
   FilterParams,
 } from './types';
 import { PAGE_FILTER_CAPABILITIES } from './types';
-
-const esc = (s: unknown): string =>
-  String(s ?? '').replace(/[&<>"']/g, (m) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m] || m));
+import { isPage, panel, PAGES, shellStart, type PageId } from './layout';
+import { countDelta, rateDelta, columnsForBuckets, describeCell, LOW_SAMPLE, platformMovers, securityPoints, snapshotStatus, text as esc, trendPoints, type PlotPoint } from './visuals';
+import { renderPlot } from './plot';
+import theme from './theme.css?inline';
 
 export function safeHttpUrl(raw: unknown): string | null {
   const trimmed = String(raw ?? '').trim();
@@ -55,6 +56,10 @@ function attachLogoFallback(root: HTMLElement): void {
     });
   });
 }
+
+const DIMENSIONS: FilterDimension[] = ['channel', 'client', 'platform', 'country', 'region'];
+const PAGE_SIZE = 25;
+const channelLabel = (channel: string): string => ['unknown', 'none'].includes(channel) ? '未识别渠道' : formatHumanLabel(channel);
 
 const fmt = (n: unknown): string => Number(n || 0).toLocaleString();
 const pct = (n: unknown): string => Number(n || 0).toFixed(1) + '%';
@@ -943,44 +948,33 @@ export class DashboardApp {
   private token: string | null = null;
   private snapshot: AnalyticsSnapshot | null = null;
   private currentSlice: AnalyticsSlice | null = null;
+  private sliceSnapshot: AnalyticsSnapshot | null = null;
+  private sliceKey = '';
   private excludeMy = false;
   private currentFbStatus = 'pending';
   private currentFbSort: 'recent' | 'frequent' | 'oldest_pending' = 'recent';
   private currentFbErrorCode = '';
-  private currentPage = 'overview';
-  private activePreset = 'all';
-  private activeTrendIdx = -1;
-  private activeDauIdx = -1;
-  private activeDauHour = -1;
-  private dauActiveSeries: Set<'total' | 'web' | 'plugin' | 'cli' | 'ma7' | 'prevPeriod'> = new Set([
-    'total',
-    'web',
-    'plugin',
-    'cli',
-    'ma7',
-    'prevPeriod',
-  ]);
+  private currentPage: PageId = 'overview';
+  private routeListeners?: AbortController;
+  private activePreset = '7';
+  private fromDate = '';
+  private toDate = '';
+  private comparePeriods = true;
   private dauCompareMode: DauCompareMode = 'auto';
-  private activeWebTrendIdx = -1;
-  private webCompareMode = false;
   private selectedIntegrationClient = '';
-  private dauDrilldownRegion: string | null = null;
-  private chartViews: Record<string, string> = {
-    trend: 'bar',
-    webTrend: 'line',
-    platform: 'donut',
-    client: 'bar',
-    country: 'bar',
-    region: 'bar',
-    device: 'donut',
-    latency: 'bar',
-    exportFormat: 'bar',
-    clipboard: 'bar',
-    requestedType: 'bar',
-    webCountry: 'bar',
-    webRegion: 'bar',
+  private feedbackOffset = 0;
+  private quarantineOffset = 0;
+  private quarantineReason = '';
+  private choice = {
+    input: 'requested_type',
+    output: 'export_format',
+    environment: 'devices',
+    webGeo: 'country',
+    webGeoView: 'bar',
+    requestGeo: 'country',
+    dauGeo: 'country',
+    failure: 'failure_code',
   };
-
 
   constructor(container: HTMLElement) {
     this.container = container;
@@ -1014,7 +1008,7 @@ export class DashboardApp {
     if (!document.getElementById('dashboard-injected-styles')) {
       const style = document.createElement('style');
       style.id = 'dashboard-injected-styles';
-      style.textContent = DASHBOARD_CSS;
+      style.textContent = DASHBOARD_CSS + theme;
       document.head.appendChild(style);
     }
   }
@@ -1105,329 +1099,70 @@ export class DashboardApp {
     if (!this.snapshot) return;
 
     this.container.innerHTML = `
-      <header class="top">
-        <div class="wrap">
-          <div class="head">
-            <a href="https://playlistout.lengxiqwq.com/" target="_blank" rel="noopener noreferrer" class="brand" title="访问 Playlist Out 官方主页 ↗">
-              <img src="/logo-64.png?v=3.1.0" data-fallback-src="/favicon.svg?v=3.1.0" width="32" height="32" class="logo-img" alt="Playlist Out">
-              <div class="brand-info">
-                <h1>Playlist Out</h1>
-                <span class="badge-tag">Analytics</span>
-              </div>
-            </a>
-            <nav class="tabs">
-              <button class="tab ${this.currentPage === 'overview' ? 'active' : ''}" data-page="overview">
-                <span class="tab-icon">📊</span>
-                <span class="tab-text"><span class="tab-title">业务总览</span><span class="tab-sub">Overview</span></span>
-              </button>
-              <button class="tab ${this.currentPage === 'usage' ? 'active' : ''}" data-page="usage">
-                <span class="tab-icon">💡</span>
-                <span class="tab-text"><span class="tab-title">使用偏好</span><span class="tab-sub">Usage</span></span>
-              </button>
-              <button class="tab ${this.currentPage === 'web' ? 'active' : ''}" data-page="web">
-                <span class="tab-icon">💻</span>
-                <span class="tab-text"><span class="tab-title">官网流量</span><span class="tab-sub">Web</span></span>
-              </button>
-              <button class="tab ${this.currentPage === 'reliability' ? 'active' : ''}" data-page="reliability">
-                <span class="tab-icon">🛡️</span>
-                <span class="tab-text"><span class="tab-title">系统稳定</span><span class="tab-sub">Reliability</span></span>
-              </button>
-              <button class="tab ${this.currentPage === 'integrations' ? 'active' : ''}" data-page="integrations">
-                <span class="tab-icon">🔌</span>
-                <span class="tab-text"><span class="tab-title">生态集成</span><span class="tab-sub">Integrations</span></span>
-              </button>
-              <button class="tab ${this.currentPage === 'feedback' ? 'active' : ''}" data-page="feedback">
-                <span class="tab-icon">🐛</span>
-                <span class="tab-text"><span class="tab-title">待审歌单</span><span class="tab-sub">Feedback</span></span>
-                <span id="navPendingBadge" class="tab-badge" style="display:none">0</span>
-              </button>
-              <button class="tab ${this.currentPage === 'security' ? 'active' : ''}" data-page="security">
-                <span class="tab-icon">🔒</span>
-                <span class="tab-text"><span class="tab-title">安全风控</span><span class="tab-sub">Security</span></span>
-              </button>
-              <button class="tab ${this.currentPage === 'dau' ? 'active' : ''}" data-page="dau">
-                <span class="tab-icon">📈</span>
-                <span class="tab-text"><span class="tab-title">活跃趋势</span><span class="tab-sub">Activity</span></span>
-              </button>
-            </nav>
-            <div class="headright">
-              <label class="toggle-switch" title="一键排除所有来自马来西亚的测试记录（默认关闭）">
-                <input type="checkbox" id="switchExcludeMy" ${this.excludeMy ? 'checked' : ''}>
-                <span class="toggle-slider"></span>
-                <span class="toggle-switch-text">排除 MY 测试</span>
-              </label>
-              <div id="updatedTime" style="display:flex;flex-direction:column;align-items:flex-start;font-size:10px;line-height:1.25;color:var(--m);text-align:left">
-                <div>快照: <span id="snapTime">—</span></div>
-                <div>最新: <span id="latestDate">—</span></div>
-              </div>
-              <div id="healthBadge" class="health-dot good" title="数据健康 (Data Healthy)"></div>
-              <button id="refreshCloudBtn" class="ghost" title="重新从 Cloudflare Worker 提取最新聚合快照">刷新云端数据</button>
-              <button id="logoutBtn" class="ghost" style="color:var(--r);border-color:color-mix(in srgb,var(--r) 30%,transparent)" title="清除本地凭据退出">退出</button>
-            </div>
-          </div>
-        </div>
-      </header>
+      ${shellStart()}
 
-      <main class="wrap">
-        <div id="globalError"></div>
 
-        <!-- 维度与时间筛选工具栏 -->
-        <div class="card filter-card">
-          <div class="filter-card-head">
-            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
-              <div class="filter-card-title"><span>⚙️</span> 维度与时间筛选工具栏 (Filters)</div>
-              <div id="filterScopeNote" class="scope-note-pill" style="display:none"></div>
-            </div>
-            <div style="display:flex;align-items:center;gap:10px;flex-shrink:0">
-              <div id="filterChips" class="chips"></div>
-            </div>
-          </div>
-          <div class="filters">
-            <div class="field date-field">
-              <div class="date-tools">
-                <div class="range">
-                  <button data-range="today">今天</button>
-                  <button data-range="yesterday">昨天</button>
-                  <button data-range="daybefore">前天</button>
-                  <button data-range="day3">大前天</button>
-                  <button data-range="7">近7天</button>
-                  <button data-range="30">近30天</button>
-                  <button data-range="all" class="active">全部历史</button>
-                </div>
-                <div class="date-group">
-                  <span class="date-label">单日</span>
-                  <button id="filterPrevDayBtn" class="ghost btn-sm" title="切换到前一天">◀ 前一天</button>
-                  <input id="singleDateInput" type="date" aria-label="查看单日">
-                  <button id="filterNextDayBtn" class="ghost btn-sm" title="切换到后一天">后一天 ▶</button>
-                  <button id="applySingleDateBtn" class="ghost">查看这一天</button>
-                </div>
-                <div class="date-group">
-                  <span class="date-label">范围</span>
-                  <input id="fromDateInput" type="date" aria-label="开始日期">
-                  <span class="date-label">至</span>
-                  <input id="toDateInput" type="date" aria-label="结束日期">
-                  <button id="applyDateRangeBtn" class="ghost">应用范围</button>
-                </div>
-              </div>
-            </div>
-            <div class="field" data-filter="channel"><label for="filterChannel">来源渠道 Channel</label><select id="filterChannel"><option value="">全部渠道</option><option value="web">网页端 (Web)</option><option value="cli">命令行 (CLI)</option><option value="plugin">播放器插件 (Plugin)</option><option value="api">开放接口 (API)</option><option value="legacy_mixed">历史混合渠道 (Legacy V1)</option></select></div>
-            <div class="field" data-filter="client"><label for="filterClient">接入端 Client</label><select id="filterClient"><option value="">全部端</option></select></div>
-            <div class="field" data-filter="platform"><label for="filterPlatform">目标平台 Platform</label><select id="filterPlatform"><option value="">全部平台</option><option value="qqmusic">QQ 音乐</option><option value="netease">网易云音乐</option><option value="kugou">酷狗音乐</option><option value="kuwo">酷我音乐</option><option value="qishui">汽水音乐</option><option value="migu">咪咕音乐</option><option value="spotify">Spotify</option><option value="applemusic">Apple Music</option><option value="ytmusic">YouTube Music</option></select></div>
-            <div class="field" data-filter="country"><label for="filterCountry">国家 Country</label><select id="filterCountry"><option value="">全部国家</option></select></div>
-            <div class="field" data-filter="region"><label for="filterRegion">省份 (中国) Region</label><select id="filterRegion"><option value="">全部省份</option></select></div>
-            <div class="field" data-filter="reset" style="display:flex;align-items:end"><button id="resetFiltersBtn" class="ghost" style="width:100%">重置</button></div>
-          </div>
-        </div>
-
-        <!-- 1. 业务总览 (Overview) -->
-        <section class="page ${this.currentPage === 'overview' ? 'active' : ''}" id="page-overview">
-          <div class="section">
-            <div><h2>业务总览 Overview</h2><div class="muted">全站宏观状态、变化归因 (Movers) 与关键待办事项；支持上一等长周期对比。</div></div>
-          </div>
-          <div id="overviewAlerts" style="margin-bottom:14px;display:none"></div>
+        <section class="page" id="page-overview" aria-labelledby="pageTitle">
+          <div id="overviewSummary" class="summary-line"></div>
           <div id="overviewKpis" class="kpis"></div>
           <div class="grid2">
-            <div class="panel">
-              <div class="panel-head">
-                <div>
-                  <h3>📈 解析请求趋势 (Request Trend)</h3>
-                  <div class="muted" style="font-size:11px">单日按小时 · 多日按天</div>
-                </div>
-                <div style="display:flex;align-items:center;gap:10px">
-                  <div class="view-switch" data-target="trend">
-                    <button class="active" data-view="bar" title="基线对比柱状图 (Steam 评测风格)">📊 柱形</button>
-                    <button data-view="line" title="折线走势图">📈 折线</button>
-                  </div>
-                  <div class="trend-legend">
-                    <span><span class="legend-dot" style="background:var(--g)"></span>成功解析</span>
-                    <span><span class="legend-dot" style="background:var(--r)"></span>最终失败</span>
-                  </div>
-                </div>
-              </div>
-              <div class="trend-box" id="trendBox">
-                <canvas id="trendCanvas"></canvas>
-                <div id="trendTip" class="chart-tooltip">
-                  <div id="tipTitle" class="chart-tooltip-title"></div>
-                  <div class="chart-tooltip-row"><span style="color:var(--g)">● 成功解析:</span><strong id="tipOk"></strong></div>
-                  <div class="chart-tooltip-row"><span style="color:var(--r)">● 最终失败:</span><strong id="tipFail"></strong></div>
-                  <div class="chart-tooltip-row" style="border-top:1px solid var(--l);padding-top:2px"><span class="muted">成功率:</span><strong id="tipRate"></strong></div>
-                </div>
-              </div>
-            </div>
-            <div class="panel">
-              <div class="panel-head">
-                <div>
-                  <h3>🎵 目标平台分布 (Top Movers)</h3>
-                  <div class="muted" style="font-size:11px">解析请求次数 (resolve_request)</div>
-                </div>
-                <div class="view-switch" data-target="platform">
-                  <button class="active" data-view="bar" title="横向排行列表">📊 排行</button>
-                  <button data-view="donut" title="环形占比分布图">🍩 占比</button>
-                </div>
-              </div>
-              <div id="platformBars" class="bars"></div>
-            </div>
+            ${panel('解析量与失败率', '按 UTC 日或小时统计，可点开单日', '<div id="overviewTrend"></div>', { className: 'plot-panel' })}
+            ${panel('需要关注', '可直接打开诊断或处理队列', '<div id="overviewAlerts" class="event-list"></div>')}
           </div>
           <div class="grid2">
-            <div class="panel">
-              <div class="panel-head">
-                <div>
-                  <h3>🔌 接入端解析量 (Resolve Clients)</h3>
-                  <div class="muted" style="font-size:11px">请求调用总次数</div>
-                </div>
-                <div class="view-switch" data-target="client">
-                  <button class="active" data-view="bar" title="横向排行列表">📊 排行</button>
-                  <button data-view="donut" title="环形占比分布图">🍩 占比</button>
-                </div>
-              </div>
-              <div id="clientBars" class="bars"></div>
-            </div>
-            <div class="panel">
-              <div class="panel-head">
-                <div>
-                  <h3>🩺 数据健康状态 (Data Integrity)</h3>
-                  <div class="muted" style="font-size:11px">守恒与闭环核验</div>
-                </div>
-              </div>
-              <div id="qualitySummary"></div>
-              <details id="qualityDetails" style="margin-top:10px">
-                <summary style="cursor:pointer;font-size:11px;color:var(--t);padding:4px 0">查看 8 项守恒核验明细 ▼</summary>
-                <div id="qualityChecks" style="margin-top:8px"></div>
-              </details>
-            </div>
+            ${panel('平台 × 接入渠道', '成功率和请求量 · 点选一个组合查看失败原因', '<div id="resolveMatrix"></div>', {
+              action: '<label class="muted">显示 <select id="matrixMetric" class="mini"><option value="success">成功率</option><option value="requests">请求数</option><option value="failures">失败数</option></select></label>',
+            })}
+            ${panel('平台变化', '按对整体变化的贡献排序', '<div id="platformMovers"></div>')}
           </div>
-          <details class="panel">
-            <summary style="cursor:pointer;font-size:12px;font-weight:600;padding:4px 0;color:var(--m)">🌐 来源国家与地区分布 (已降级收起 · 建议前往“官网流量 Web”查看精准访客地域) ▼</summary>
-            <div class="grid2" style="margin-top:10px">
-              <div>
-                <div class="panel-head">
-                  <div>
-                    <h3>🌍 来源国家</h3>
-                    <div class="muted" style="font-size:11px">独立访客 (UV)</div>
-                  </div>
-                  <div class="view-switch" data-target="country">
-                    <button class="active" data-view="bar" title="横向排行列表">📊 排行</button>
-                    <button data-view="table" title="明细数据表">📋 表格</button>
-                  </div>
-                </div>
-                <div id="countryBars" class="bars"></div>
-              </div>
-              <div>
-                <div class="panel-head">
-                  <div>
-                    <h3>🏙️ 中国省份 / 直辖市</h3>
-                    <div class="muted" style="font-size:11px">独立访客 (UV)</div>
-                  </div>
-                  <div class="view-switch" data-target="region">
-                    <button class="active" data-view="bar" title="横向排行列表">📊 排行</button>
-                    <button data-view="table" title="明细数据表">📋 表格</button>
-                  </div>
-                </div>
-                <div id="regionBars" class="bars"></div>
-              </div>
-            </div>
+          <details class="panel" id="qualityDetails">
+            <summary>数据健康检查 <span id="qualitySummary" class="muted"></span></summary>
+            <div id="qualityChecks" class="plot-spaced"></div>
           </details>
         </section>
 
-        <!-- 2. 使用偏好 (Usage) -->
-        <section class="page ${this.currentPage === 'usage' ? 'active' : ''}" id="page-usage">
-          <div class="section">
-            <div><h2>使用偏好 Usage</h2><div class="muted">解析平台分布、输入方式偏好、导出文件格式、歌单规模与跨端迁移。</div></div>
-          </div>
+
+        <section class="page" id="page-usage" aria-labelledby="pageTitle">
           <div id="usageKpis" class="kpis"></div>
-          <div class="grid3">
-            <div class="panel">
-              <div class="panel-head">
-                <div>
-                  <h3>🎵 目标平台 Target Platform</h3>
-                  <div class="muted" style="font-size:11px">歌单解析请求数</div>
-                </div>
-              </div>
-              <div id="usagePlatformBars" class="bars"></div>
-            </div>
-            <div class="panel">
-              <div class="panel-head">
-                <div>
-                  <h3>📥 输入方式 Requested Type</h3>
-                  <div class="muted" style="font-size:11px">调用次数</div>
-                </div>
-                <div class="view-switch" data-target="requestedType">
-                  <button class="active" data-view="bar" title="横向排行列表">📊 排行</button>
-                  <button data-view="donut" title="环形占比分布图">🍩 占比</button>
-                </div>
-              </div>
-              <div id="requestedTypeBars" class="bars"></div>
-            </div>
-            <div class="panel">
-              <div class="panel-head">
-                <div>
-                  <h3>📊 歌单曲目量 Playlist Size</h3>
-                  <div class="muted" style="font-size:11px">导出曲目规模区间</div>
-                </div>
-              </div>
-              <div id="exportSizeBars" class="bars"></div>
-            </div>
+          <div class="grid2 equal">
+            ${panel('音乐平台排行', '按解析请求计数', '<div id="usagePlatformBars" class="bars"></div>')}
+            ${panel('提供了什么输入？', '请求对象类型与实际输入方式分别统计', '<div id="requestedTypeBars" class="bars"></div>', {
+              action: '<div class="view-switch" data-choice="input"><button class="active" data-key="requested_type">请求对象</button><button data-key="input_type">输入方式</button></div>',
+            })}
           </div>
-          <div class="grid3">
-            <div class="panel">
-              <div class="panel-head">
-                <div>
-                  <h3>📄 导出格式 Export Format</h3>
-                  <div class="muted" style="font-size:11px">生成文件格式</div>
-                </div>
-                <div class="view-switch" data-target="exportFormat">
-                  <button class="active" data-view="bar" title="横向排行列表">📊 排行</button>
-                  <button data-view="donut" title="环形占比分布图">🍩 占比</button>
-                </div>
-              </div>
-              <div id="exportFormatBars" class="bars"></div>
-            </div>
-            <div class="panel">
-              <div class="panel-head">
-                <div>
-                  <h3>📋 复制模式 Clipboard</h3>
-                  <div class="muted" style="font-size:11px">快捷剪贴板格式</div>
-                </div>
-                <div class="view-switch" data-target="clipboard">
-                  <button class="active" data-view="bar" title="横向排行列表">📊 排行</button>
-                  <button data-view="donut" title="环形占比分布图">🍩 占比</button>
-                </div>
-              </div>
-              <div id="clipboardModeBars" class="bars"></div>
-            </div>
-            <div class="panel">
-              <div class="panel-head">
-                <div>
-                  <h3>🚀 迁移目标 Migration Destination</h3>
-                  <div class="muted" style="font-size:11px">跨播放器唤起调用</div>
-                </div>
-              </div>
-              <div id="usageMigrationBars" class="bars"></div>
-            </div>
+          <div class="grid2 equal">
+            ${panel('导出歌单规模', '仅包含记录了曲目数的导出动作', '<div id="exportSizePlot" class="viz-compact"></div>')}
+            ${panel('导出与复制偏好', '格式按各自操作统计，可重复', '<div id="outputFormatBars" class="bars"></div>', {
+              action: '<div class="view-switch" data-choice="output"><button class="active" data-key="export_format">文件格式</button><button data-key="clipboard_mode">复制模式</button></div>',
+            })}
           </div>
+          ${panel('跨平台迁移跳转', '仅记录唤起或交接动作，不代表对方已导入', '<div class="grid2 equal"><div><h4>跳转目的地</h4><div id="usageMigrationBars" class="bars"></div></div><div><h4>来源服务商</h4><div id="usageMigrationProviderBars" class="bars"></div></div></div>', { id: 'migrationPanel' })}
+          ${panel('解析请求来自哪里？', '按有地域记录的解析请求计数，不是官网访客', '<div id="requestGeoBars" class="bars"></div>', {
+            action: '<div class="view-switch" data-choice="requestGeo"><button class="active" data-key="country">国家 / 地区</button><button data-key="region">中国省级地区</button></div>',
+          })}
         </section>
 
         <!-- 2. 待审歌单 (Feedback) -->
         <section class="page ${this.currentPage === 'feedback' ? 'active' : ''}" id="page-feedback">
           <div class="section">
             <div>
-              <h2>待审歌单与失败排查 (Review & Feedback)</h2>
-              <div class="muted">解析失败反馈工作流：审查用户上报的真实失败歌单链接，快速复现、一键标记修复并同步 Cloudflare D1。</div>
+              <h2>上报队列</h2>
+              <div class="muted">选择状态或错误分类。筛选日期按最近一次上报计算。</div>
             </div>
-            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-              <div style="display:flex;gap:6px;align-items:center">
-                <button class="ghost fb-tab ${this.currentFbStatus === 'pending' ? 'active' : ''}" data-fb-status="pending">待处理 Pending (<span id="fbCountPending">0</span>)</button>
-                <button class="ghost fb-tab ${this.currentFbStatus === 'all' ? 'active' : ''}" data-fb-status="all">全部 All (<span id="fbCountAll">0</span>)</button>
-                <button class="ghost fb-tab ${this.currentFbStatus === 'resolved' ? 'active' : ''}" data-fb-status="resolved">已修复 Resolved (<span id="fbCountResolved">0</span>)</button>
-                <button class="ghost fb-tab ${this.currentFbStatus === 'ignored' ? 'active' : ''}" data-fb-status="ignored">已忽略 Ignored (<span id="fbCountIgnored">0</span>)</button>
+            <div class="list-tools">
+              <div class="list-tools" aria-label="反馈状态">
+                <button class="ghost fb-tab ${this.currentFbStatus === 'pending' ? 'active' : ''}" data-fb-status="pending">待处理 (<span id="fbCountPending">0</span>)</button>
+                <button class="ghost fb-tab ${this.currentFbStatus === 'all' ? 'active' : ''}" data-fb-status="all">全部 (<span id="fbCountAll">0</span>)</button>
+                <button class="ghost fb-tab ${this.currentFbStatus === 'resolved' ? 'active' : ''}" data-fb-status="resolved">已修复 (<span id="fbCountResolved">0</span>)</button>
+                <button class="ghost fb-tab ${this.currentFbStatus === 'ignored' ? 'active' : ''}" data-fb-status="ignored">已忽略 (<span id="fbCountIgnored">0</span>)</button>
               </div>
-              <div style="display:flex;gap:6px;align-items:center;margin-left:auto">
-                <select id="feedbackSort" class="ghost" style="padding:2px 8px;font-size:12px;border-radius:6px;cursor:pointer">
-                  <option value="recent">🕒 最近上报优先</option>
-                  <option value="frequent">🔥 高频重复失败优先</option>
-                  <option value="oldest_pending">⏳ 最早未处理优先 (倒序排查)</option>
+              <div class="list-tools">
+                <select id="feedbackSort" aria-label="反馈排序" class="ghost" style="padding:2px 8px;font-size:12px;border-radius:6px;cursor:pointer">
+                  <option value="recent">最近上报</option>
+                  <option value="frequent">上报最频繁</option>
+                  <option value="oldest_pending">最早未处理</option>
                 </select>
-                <select id="feedbackErrorCode" class="ghost" style="padding:2px 8px;font-size:12px;border-radius:6px;cursor:pointer">
+                <select id="feedbackErrorCode" aria-label="反馈错误分类" class="ghost" style="padding:2px 8px;font-size:12px;border-radius:6px;cursor:pointer">
                   <option value="">全部错误分类 (All Errors)</option>
                 </select>
                 <button id="reloadFeedbackBtn" class="ghost">刷新列表</button>
@@ -1435,8 +1170,9 @@ export class DashboardApp {
             </div>
           </div>
           <div id="feedbackKpis" class="kpis"></div>
+          <div id="feedbackPriority" class="list-tools plot-spaced"></div>
           <div class="panel">
-            <div class="table-wrap">
+            <div class="table-wrap mobile-records">
               <table>
                 <thead>
                   <tr>
@@ -1454,441 +1190,121 @@ export class DashboardApp {
                 <tbody id="feedbackRows"></tbody>
               </table>
             </div>
+            <div class="pager" id="feedbackPager"></div>
           </div>
         </section>
 
-        <!-- 3. 官网流量 (Web Analytics) -->
-        <section class="page ${this.currentPage === 'web' ? 'active' : ''}" id="page-web">
-          <div class="section">
-            <div>
-              <h2>官网访客与流量趋势 Web Analytics</h2>
-              <div class="muted">页面访问量 (PV) 走势、日去重访客 (UV)、来源分类渠道与客户端运行环境。</div>
-            </div>
-          </div>
+
+        <section class="page" id="page-web" aria-labelledby="pageTitle">
           <div id="webKpis" class="kpis"></div>
-
-          <!-- 第一层：官网流量走势 Trend -->
-          <div class="panel">
-            <div class="panel-head" style="align-items:center">
-              <div>
-                <h3>📈 官网流量趋势 Web Traffic Trend</h3>
-                <div class="muted" style="font-size:11px">页面访问量 (PV) 与 日去重访客 (UV) 走势 · 支持上一周期对比</div>
-              </div>
-              <div style="display:flex;align-items:center;gap:10px">
-                <button id="webCompareToggle" class="btn-sm" style="cursor:pointer;padding:3px 10px;border-radius:4px;border:1px solid var(--l);background:var(--p);font-size:12px">⚖️ 对比上期: 关</button>
-                <div class="view-switch" data-target="webTrend">
-                  <button class="active" data-view="line" title="折线走势图">📈 折线</button>
-                  <button data-view="bar" title="柱状图">📊 柱状</button>
-                </div>
-              </div>
-            </div>
-            <div class="trend-box" id="webTrendBox" style="position:relative">
-              <canvas id="webTrendCanvas" height="220" style="width:100%;height:220px;display:block"></canvas>
-              <div id="webTrendTip" class="chart-tooltip" style="display:none"></div>
-            </div>
-            <div style="display:flex;gap:18px;justify-content:center;margin-top:10px;font-size:12px">
-              <span style="display:flex;align-items:center;gap:6px"><span style="width:12px;height:3px;background:#206bc4;display:inline-block;border-radius:2px"></span> 页面访问量 (PV)</span>
-              <span style="display:flex;align-items:center;gap:6px"><span style="width:12px;height:3px;background:#10b981;display:inline-block;border-radius:2px"></span> 日去重访客 (UV)</span>
-              <span id="webCompareLegend" style="display:none;align-items:center;gap:6px;color:var(--m)"><span style="width:12px;height:2px;background:#94a3b8;border-top:1px dashed #94a3b8;display:inline-block"></span> 上一周期基准 (虚线)</span>
-            </div>
+          ${panel('官网流量趋势', '页面浏览量与日去重访客 · 只计 Web 渠道', '<div id="websiteTrend"></div><p class="muted" id="webHourNote" hidden>小时访客数表示该小时首次计入当日的访客，不是小时独立访客或在线人数。</p>', { className: 'plot-panel' })}
+          <div class="grid2 equal">
+            ${panel('访问来源', '按访问事件，不按独立访客计数', '<p id="webReferrerScope" class="muted" hidden>该分布只按日期筛选，不与所选地区交叉统计。</p><div id="referrerBars" class="bars"></div>')}
+            ${panel('访问环境', 'Web 请求和事件的环境分布，不等于访客人数', '<p id="webEnvironmentScope" class="muted" hidden>该分布只按日期筛选，不与所选地区交叉统计。</p><div id="webEnvironmentBars" class="bars"></div>', {
+              action: '<div class="view-switch" data-choice="environment"><button class="active" data-key="devices">设备</button><button data-key="browsers">浏览器</button><button data-key="operatingSystems">系统</button></div>',
+            })}
           </div>
-
-          <!-- 第二层与第三层：Acquisition 与 Environment -->
-          <div class="grid3">
-            <div class="panel">
-              <div class="panel-head">
-                <div>
-                  <h3>🔗 访问来源 Referrer (Acquisition)</h3>
-                  <div class="muted" style="font-size:11px">渠道与外链分类排行 (PV)</div>
-                </div>
-              </div>
-              <div id="referrerBars" class="bars"></div>
-            </div>
-            <div class="panel">
-              <div class="panel-head">
-                <div>
-                  <h3>🌐 浏览器 Browser</h3>
-                  <div class="muted" style="font-size:11px">请求/事件环境分布 (非访客人数)</div>
-                </div>
-              </div>
-              <div id="browserBars" class="bars"></div>
-            </div>
-            <div class="panel">
-              <div class="panel-head">
-                <div>
-                  <h3>💻 终端与系统 Device / OS</h3>
-                  <div class="muted" style="font-size:11px">请求/事件环境分布 (非访客人数)</div>
-                </div>
-                <div class="view-switch" data-target="device">
-                  <button class="active" data-view="donut" title="设备类型占比分布图">🍩 占比</button>
-                  <button data-view="bar" title="横向排行列表">📊 列表</button>
-                </div>
-              </div>
-              <div id="deviceBars" class="bars"></div>
-              <hr style="border:0;border-top:1px solid var(--l);margin:10px 0">
-              <div id="osBars" class="bars"></div>
-            </div>
-          </div>
-
-          <!-- 第四层：Geo 访客地域单面板下钻 -->
-          <div class="panel">
-            <div class="panel-head" style="align-items:center">
-              <div>
-                <h3>🌍 官网访客地域分布 Web Visitor Geography</h3>
-                <div class="muted" style="font-size:11px">仅计 Web 渠道独立访客 (UV) · 支持国家排行与中国省份下钻</div>
-              </div>
-              <div style="display:flex;align-items:center;gap:10px">
-                <div class="drilldown-switch" style="display:flex;gap:4px">
-                  <button id="geoTabCountryBtn" class="btn-sm active" style="cursor:pointer;padding:3px 10px;border-radius:4px;border:1px solid var(--l);background:var(--p);font-size:12px">🌍 全球国家 Top N</button>
-                  <button id="geoTabRegionBtn" class="btn-sm" style="cursor:pointer;padding:3px 10px;border-radius:4px;border:1px solid var(--l);background:var(--p);font-size:12px">🏙️ 中国省份下钻</button>
-                </div>
-                <div class="view-switch" data-target="webCountry">
-                  <button class="active" data-view="bar" title="横向排行列表">📊 排行</button>
-                  <button data-view="table" title="明细数据表">📋 表格</button>
-                </div>
-              </div>
-            </div>
-            <div id="webGeoCountryContainer">
-              <div id="webCountryBars" class="bars"></div>
-            </div>
-            <div id="webGeoRegionContainer" style="display:none">
-              <div style="display:flex;align-items:center;justify-content:space-between;padding:6px 0;margin-bottom:8px;border-bottom:1px solid var(--l)">
-                <span class="muted" style="font-size:12px">📍 正在查看：<strong>中国 (China) 各省份 / 直辖市独立访客分布</strong></span>
-                <button id="geoBackToCountryBtn" class="ghost btn-sm" style="cursor:pointer;font-size:11px;color:var(--a)">‹ 返回全球国家列表</button>
-              </div>
-              <div id="webRegionBars" class="bars"></div>
-            </div>
-          </div>
+          ${panel('访客地区', '仅计官网日去重访客 · 多日为累计访客人次', '<div id="webGeoBars" class="bars"></div>', {
+            action: '<div class="view-switch" data-choice="webGeo"><button class="active" data-key="country">国家 / 地区</button><button data-key="region">中国省级地区</button></div><div class="view-switch" data-choice="webGeoView"><button class="active" data-key="bar">排行</button><button data-key="table">表格</button></div>',
+          })}
         </section>
 
 
-        <!-- 4. 稳定性与诊断 (Reliability) -->
-        <section class="page ${this.currentPage === 'reliability' ? 'active' : ''}" id="page-reliability">
-          <div class="section">
-            <div><h2>系统稳定性与诊断 Reliability</h2><div class="muted">失败原因、异常触发阶段、通道调度链路与延迟耗时分布；不联动 Geo。</div></div>
-          </div>
+        <section class="page" id="page-reliability" aria-labelledby="pageTitle">
           <div id="reliabilityKpis" class="kpis"></div>
-          <div class="grid3">
-            <div class="panel">
-              <div class="panel-head"><h3>⚠️ 失败错误码 Failure Code</h3><span class="muted" style="font-size:11px">错误次数</span></div>
-              <div id="failureCodeBars" class="bars"></div>
-            </div>
-            <div class="panel">
-              <div class="panel-head"><h3>🚦 异常触发阶段 Failure Stage</h3><span class="muted" style="font-size:11px">触发次数</span></div>
-              <div id="failureStageBars" class="bars"></div>
-            </div>
-            <div class="panel">
-              <div class="panel-head">
-                <div>
-                  <h3>⏱️ 解析耗时 Latency</h3>
-                  <div class="muted" style="font-size:11px">耗时区间分布</div>
-                </div>
-              </div>
-              <div id="latencyBars" class="bars"></div>
-            </div>
+          <div class="grid2">
+            ${panel('解析质量走势', '看失败次数和失败率是否在同一时间变化', '<div id="reliabilityTrend"></div>', { className: 'plot-panel' })}
+            ${panel('解析失败诊断', '分类口径各自独立，不能相加', '<div id="failureBreakdownBars" class="bars"></div>', {
+              action: '<div class="view-switch" data-choice="failure"><button class="active" data-key="failure_code">错误码</button><button data-key="failure_reason">原因</button><button data-key="failure_stage">阶段</button></div>',
+            })}
           </div>
-          <div class="grid3">
-            <div class="panel">
-              <div class="panel-head"><h3>🔍 细分失败原因 Failure Reason</h3><span class="muted" style="font-size:11px">风控 / 隐私 / 残缺归因</span></div>
-              <div id="failureReasonBars" class="bars"></div>
-            </div>
-            <div class="panel">
-              <div class="panel-head"><h3>🛣️ 通道调度 Provider Path</h3><span class="muted" style="font-size:11px">主备失败与降级路径</span></div>
-              <div id="providerBars" class="bars"></div>
-            </div>
-            <div class="panel">
-              <div class="panel-head"><h3>🎯 诊断调用端点 Endpoint</h3><span class="muted" style="font-size:11px">API / Web 端点调用分布</span></div>
-              <div id="endpointBars" class="bars"></div>
-            </div>
+          <div class="grid2 equal">
+            ${panel('解析耗时分布', '仅统计有耗时记录的解析请求 · 固定耗时区间', '<div id="latencyPlot" class="viz-compact"></div>')}
+            ${panel('最先查哪些平台？', '按失败数排序，点击缩小诊断范围', '<div id="failurePlatforms"></div>')}
           </div>
+          <details class="panel">
+            <summary>调度路径与调用端点</summary>
+            <div class="grid2 equal">
+              <div><h4>服务商失败路径</h4><div id="providerBars" class="bars"></div></div>
+              <div><h4>解析端点调用量（含成功）</h4><div id="endpointBars" class="bars"></div></div>
+            </div>
+          </details>
         </section>
 
-        <!-- 5. 生态集成与插件接入 (Integrations) -->
-        <section class="page ${this.currentPage === 'integrations' ? 'active' : ''}" id="page-integrations">
-          <div class="section">
-            <div>
-              <h2>生态集成与接入端分析 Integrations</h2>
-              <div class="muted">客户端生态全貌、端到端解析健康度、版本分布及跨播放器迁移跳转。</div>
-            </div>
-          </div>
-          <div id="integrationKpis" class="kpis"></div>
 
-          <!-- 第一层：全景接入端总表 Dynamic Client Table -->
-          <div class="panel">
-            <div class="panel-head" style="align-items:center">
-              <div>
-                <h3>🔌 接入端全景分析 Resolve Clients Overview</h3>
-                <div class="muted" style="font-size:11px">全量接入客户端调用统计 · 支持点击单行下钻查看版本与宿主环境分布</div>
-              </div>
-              <span id="clientTableCountBadge" class="badge" style="background:var(--l);font-size:11px"></span>
-            </div>
-            <div class="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th style="width:180px">接入客户端 Client</th>
-                    <th style="width:110px">渠道类型 Channel</th>
-                    <th style="width:120px;text-align:right">解析请求 Requests</th>
-                    <th style="width:120px;text-align:right">成功率 Success</th>
-                    <th style="width:140px;text-align:right">环比上期 Delta</th>
-                    <th style="width:200px">主要请求版本 / 宿主</th>
-                    <th style="width:100px;text-align:right">操作 Action</th>
-                  </tr>
-                </thead>
+        <section class="page" id="page-integrations" aria-labelledby="pageTitle">
+          <div id="integrationKpis" class="kpis"></div>
+          ${panel('接入客户端', '按渠道和客户端区分 · 点查看版本与宿主', `
+            <div class="table-wrap mobile-records">
+              <table aria-label="接入端解析表现">
+                <thead><tr><th>客户端</th><th>渠道</th><th>解析请求</th><th>成功率</th><th>失败</th><th>对比上期</th><th>操作</th></tr></thead>
                 <tbody id="integrationClientRows"></tbody>
               </table>
-            </div>
-          </div>
-
-          <!-- 第二层：选中 Client 深度下钻分析 Client Drilldown -->
-          <div class="panel" id="clientDrilldownPanel">
-            <div class="panel-head" style="align-items:center;border-bottom:1px solid var(--l);padding-bottom:10px;margin-bottom:12px">
-              <div style="display:flex;align-items:center;gap:10px">
-                <span id="drilldownClientDot" class="b-dot" style="width:10px;height:10px"></span>
-                <div>
-                  <h3 id="drilldownClientTitle" style="margin:0;font-size:14px">客户端深度下钻</h3>
-                  <div id="drilldownClientSub" class="muted" style="font-size:11px;margin-top:2px"></div>
-                </div>
-              </div>
-              <div id="drilldownClientBadges" style="display:flex;align-items:center;gap:8px"></div>
-            </div>
-            <div class="grid2">
-              <div>
-                <div class="panel-head">
-                  <div>
-                    <h4 style="margin:0;font-size:13px">📦 请求版本分布 Version Distribution</h4>
-                    <div class="muted" style="font-size:11px">基于解析事件统计 · 非安装用户占比</div>
-                  </div>
-                </div>
-                <div id="clientVersionBars" class="bars"></div>
-              </div>
-              <div>
-                <div class="panel-head">
-                  <div>
-                    <h4 style="margin:0;font-size:13px">📱 请求宿主系统分布 Host Distribution</h4>
-                    <div class="muted" style="font-size:11px">客户端运行操作系统环境分布</div>
-                  </div>
-                </div>
-                <div id="clientHostBars" class="bars"></div>
-              </div>
-            </div>
-          </div>
-
-          <!-- 第三层：迁移跳转生态 Migration Ecosystem -->
-          <div class="grid2">
-            <div class="panel">
-              <div class="panel-head">
-                <div>
-                  <h3>🚀 跨播放器迁移跳转目标 Migration Destinations</h3>
-                  <div class="muted" style="font-size:11px">用户从 Web 唤起或导出至第三方播放器</div>
-                </div>
-              </div>
-              <div id="migrationBars" class="bars"></div>
-            </div>
-            <div class="panel">
-              <div class="panel-head">
-                <div>
-                  <h3>🛤️ 迁移跳转来源渠道 Migration Providers</h3>
-                  <div class="muted" style="font-size:11px">发起跨端迁移的歌曲歌单来源渠道</div>
-                </div>
-              </div>
-              <div id="migrationProviderBars" class="bars"></div>
-            </div>
-          </div>
+            </div>`, {
+              action: '<label class="muted">排序 <select id="clientSort" class="mini"><option value="requests">解析量</option><option value="failures">失败量</option><option value="rate">成功率（低到高）</option></select></label>',
+            })}
+          ${panel('选中客户端的环境', '仅含实际记录到版本或宿主的事件，并非安装数', `
+            <div id="clientDrilldownLabel" class="summary-line"></div>
+            <div class="grid2 equal">
+              <div><h4>版本</h4><div id="clientVersionBars" class="bars"></div></div>
+              <div><h4>宿主系统</h4><div id="clientHostBars" class="bars"></div></div>
+            </div>`, { id: 'clientDrilldownPanel', action: '<button type="button" id="diagnoseClient" class="mini">查看该端解析质量 →</button>' })}
+          <button type="button" id="seeMigration" class="mini">查看跨平台跳转 →</button>
         </section>
 
         <!-- 6. 安全风控 (Security) -->
         <section class="page ${this.currentPage === 'security' ? 'active' : ''}" id="page-security">
-          <div class="section">
-            <div><h2>安全防护与防爬隔离 Security</h2><div class="muted">API 是产品流量；Bot、429、Quarantine 才是安全层 · 速率限流与遥测沙盒隔离。</div></div>
-          </div>
-          <div id="securityScope" class="scope-note" style="display:none"></div>
+          <div id="securityScope" class="scope-note" hidden></div>
           <div id="securityKpis" class="kpis"></div>
           <div class="grid2">
-            <div class="panel">
-              <div class="panel-head"><h3>📈 安全拦截走势 Security Incident Trend</h3><span class="muted" style="font-size:11px">按日期拦截事件数</span></div>
-              <div id="quarantineTrendBars" class="bars"></div>
-            </div>
-            <div class="panel">
-              <div class="panel-head"><h3>🛡️ 隔离原因分布 Quarantine Summary</h3><span class="muted" style="font-size:11px">隔离次数</span></div>
-              <div id="quarantineSummary" class="bars"></div>
-            </div>
+            ${panel('隔离事件趋势', '按 UTC 统计每个时间段的事件次数', '<div id="quarantinePlot" class="viz-compact"></div>')}
+            ${panel('隔离原因', '按拦截事件计数', '<div id="quarantineSummary" class="bars"></div>', {
+              action: '<label class="muted">原因 <select id="quarantineReason" class="mini" aria-label="隔离原因"></select></label>',
+            })}
           </div>
-          <div class="panel">
-            <div class="panel-head"><h3>🛑 429 限流端点 Rate Limits</h3><span class="muted" style="font-size:11px">拦截次数</span></div>
-            <div id="rateBars" class="bars"></div>
-          </div>
-          <div class="panel">
-            <div class="panel-head">
-              <div>
-                <h3>🔍 隔离取证记录 Quarantine Forensics</h3>
-                <div class="muted" style="font-size:11px">精确展示触发时间、风控处置规则、地理城市、客户端特征与底层报文。</div>
-              </div>
-              <span class="badge" style="background:var(--l);font-family:var(--mono)" id="quarantineCountBadge">0 条记录</span>
-            </div>
-            <div class="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th style="width:130px">发生时间 (Time)</th>
-                    <th style="width:200px">风控原因与处置结论</th>
-                    <th style="width:150px">来源地域与城市 (Geo)</th>
-                    <th style="width:140px">客户端特征 (UA)</th>
-                    <th style="width:130px">目标行为与平台</th>
-                    <th style="width:100px;text-align:center">拦截频次</th>
-                    <th style="width:90px;text-align:right">操作</th>
-                  </tr>
-                </thead>
-                <tbody id="quarantineRows"></tbody>
-              </table>
-            </div>
-          </div>
+          ${panel('429 限流端点', '端点和地域没有联合记录，地区筛选不作用于本图', '<div id="rateBars" class="bars"></div>')}
+          ${panel('隔离记录', '来自当前快照；记录条数与拦截次数不是同一指标', `
+            <div class="table-wrap mobile-records"><table aria-label="隔离取证记录">
+              <thead><tr><th>发生时间 · UTC</th><th>原因</th><th>来源地区</th><th>客户端</th><th>目标平台或端点</th><th>次数</th><th>操作</th></tr></thead>
+              <tbody id="quarantineRows"></tbody>
+            </table></div>
+            <div class="pager" id="quarantinePager"></div>`, {
+              action: '<span class="muted" id="quarantineCountBadge"></span>',
+            })}
         </section>
 
-        <!-- 7. 活跃趋势 Activity (Daily Active) -->
-        <section class="page ${this.currentPage === 'dau' ? 'active' : ''}" id="page-dau">
-          <div class="section" style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:12px">
-            <div>
-              <div style="display:flex;align-items:center;gap:8px">
-                <h2>全端活跃趋势 (Activity Insights)</h2>
-                <span id="dauModeBadge" class="badge" style="background:#0284c7;color:#fff;font-size:11px;padding:3px 8px">单日分析模式</span>
-              </div>
-              <div class="muted" style="margin-top:4px">
-                每日活跃人次 · Web / 插件 / CLI 各自每日去重，跨端不做身份关联 · 统计日按 UTC 计算
-                <button id="dauSemanticsBtn" class="ghost btn-sm" style="margin-left:8px;padding:2px 8px;font-size:11px;cursor:pointer">ⓘ 指标说明</button>
-              </div>
-            </div>
-            <div id="dauCompareToolbar" style="display:flex;align-items:center;gap:8px"></div>
-          </div>
-
-          <div id="dauScopeBanner" style="display:none;margin-bottom:14px;background:var(--p);border:1px solid var(--l);padding:8px 12px;border-radius:6px;font-size:12px;align-items:center;justify-content:space-between"></div>
-
+        <section class="page" id="page-dau" aria-labelledby="pageTitle">
           <div id="dauKpis" class="kpis"></div>
-
-          <div class="panel">
-            <div class="panel-head">
-              <div>
-                <h3 id="dauMainChartTitle">📈 单日累计活跃趋势 (Cumulative Active by Hour)</h3>
-                <div id="dauMainChartSub" class="muted" style="font-size:11px">X 轴为 00:00–23:00 (UTC) · Y 轴为累计每日活跃人次</div>
-              </div>
-              <div class="trend-legend" id="dauChartLegend"></div>
-            </div>
-            <div class="trend-box" id="dauTrendBox" style="position:relative;cursor:crosshair">
-              <canvas id="dauTrendCanvas"></canvas>
-              <div id="dauTrendTip" class="chart-tooltip">
-                <div id="dauTipTitle" class="chart-tooltip-title"></div>
-                <div id="dauTipContent"></div>
-              </div>
-            </div>
-            <div id="dauChartFootnote" class="muted" style="font-size:11px;padding:8px 14px;border-top:1px solid var(--l);display:none"></div>
+          ${panel('每日活跃趋势', 'Web、插件、CLI 按各自作用域每日去重，跨端不合并身份', '<div id="dauTrend"></div><div id="dauScopeBanner" class="muted plot-spaced"></div>', {
+            action: '<label class="muted">基准 <select id="dauCompareSelect" class="mini" aria-label="活跃对比基准"></select></label><button class="mini" id="dauSemanticsBtn" type="button">统计口径</button>',
+          })}
+          <div class="grid2 equal">
+            ${panel('活跃渠道构成', '不是平台用户人数，API 不计入活跃', '<div id="dauComposition" class="bars"></div>')}
+            ${panel('首次活跃小时', '首次计入当天活跃的小时，并非同时在线', '<div id="dauHourPlot" class="viz-compact"></div>')}
           </div>
-
-          <div class="grid2">
-            <div class="panel">
-              <div class="panel-head">
-                <h3 id="dauSubChartHeadTitle">🕐 每小时首次活跃 (First Active by Hour)</h3>
-                <span id="dauSubChartHeadSub" class="muted" style="font-size:11px">该小时首次被记录为当天活跃的人次，不代表该小时同时在线人数</span>
-              </div>
-              <div id="dauSubChartContainer">
-                <div id="dauHourBars" class="bars"></div>
-              </div>
-            </div>
-            <div class="panel">
-              <div class="panel-head">
-                <div style="display:flex;align-items:center;gap:8px">
-                  <h3>🧩 接入端表现 Clients</h3>
-                  <span class="muted" style="font-size:11px">点击客户端可下钻过滤</span>
-                </div>
-              </div>
-              <div class="table-wrap">
-                <table>
-                  <thead>
-                    <tr id="dauClientHead">
-                      <th>接入端 Client</th>
-                      <th style="width:80px">渠道</th>
-                      <th style="text-align:right;width:105px" id="thDauCol1">当日活跃</th>
-                      <th style="text-align:right;width:105px" id="thDauCol2">对比日同期</th>
-                      <th style="text-align:right;width:90px" id="thDauCol3">变化 %</th>
-                      <th style="text-align:right;width:80px" id="thDauCol4">占比</th>
-                      <th style="text-align:center;width:60px">下钻</th>
-                    </tr>
-                  </thead>
-                  <tbody id="dauClientRows"></tbody>
-                </table>
-              </div>
-            </div>
-          </div>
-
-          <div class="panel">
-            <div class="panel-head">
-              <div style="display:flex;align-items:center;gap:10px">
-                <h3 id="dauGeoTitle">🌍 活跃地域分布 Geographic</h3>
-                <button id="dauGeoBackBtn" class="ghost btn-sm" style="display:none;padding:1px 6px;font-size:11px;cursor:pointer">◀ 返回国家列表</button>
-              </div>
-              <span id="dauGeoSub" class="muted" style="font-size:11px">点击中国 (CN) 可下钻省份明细</span>
-            </div>
-            <div id="dauGeoBars" class="bars"></div>
-          </div>
-
-          <!-- 指标口径说明抽屉 / 模态框 -->
-          <div id="dauSemanticsModal" style="display:none;position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,.5);z-index:99;align-items:center;justify-content:center">
-            <div style="background:var(--p);border:1px solid var(--l);border-radius:10px;max-width:680px;width:92%;padding:20px;box-shadow:0 12px 30px rgba(0,0,0,.25);max-height:85vh;display:flex;flex-direction:column">
-              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;border-bottom:1px solid var(--l);padding-bottom:10px">
-                <div style="font-weight:700;font-size:15px;display:flex;align-items:center;gap:8px">
-                  <span>📐</span> 活跃度统计口径与隐私定义 (Metric Semantics)
-                </div>
-                <button id="closeDauSemanticsBtn" class="btn-sm" style="font-size:14px;padding:2px 8px;cursor:pointer">✕</button>
-              </div>
-              <div style="overflow:auto;font-size:12px;line-height:1.9;color:var(--t)">
-                <div style="margin-bottom:10px">
-                  <strong>• 指标真实语义：</strong>
-                  本页面所有活跃指标统一代表<strong>「每日活跃人次」</strong>。Web、Plugin、CLI 各自每日独立去重，跨端不做身份关联。同一个人在同一天若同时使用网页和播放器插件，会分别计入各自端的日活。
-                </div>
-                <div style="margin-bottom:10px">
-                  <strong>• 网页端 (Web)：</strong>
-                  网站每日去重访客（基于匿名截断哈希记录 <code>visitor_unique</code>，历史数据全部并入，未另建一套记录）。
-                </div>
-                <div style="margin-bottom:10px">
-                  <strong>• 播放器插件端 (Plugin)：</strong>
-                  插件被加载即计入（新版本通过每日一次加载心跳上报；旧版本由服务端使用解析遥测派生计入；两者共享去重键，同天不重复计数）。
-                </div>
-                <div style="margin-bottom:10px">
-                  <strong>• 命令行 (CLI)：</strong>
-                  实际解析 / 导出时由服务端派生计入 <code>active_user</code>；使用 <code>--no-telemetry</code> 参数的用户完全不参与统计。
-                </div>
-                <div style="margin-bottom:10px">
-                  <strong>• 统计时区契约：</strong>
-                  所有日活以 <strong>UTC 00:00–23:59</strong> 为去重和统计周期。北京时间清晨（08:00）计入新一天。界面小时曲线辅助标注本地换算时间。
-                </div>
-                <div style="margin-bottom:10px">
-                  <strong>• 同日累计比较原理：</strong>
-                  小时核心表中的活跃记录为用户当天首次被观测到的时间。因此 <code>00:00 + 01:00 + ... + 当前小时</code> 即为截至该时刻的真实累计日活。
-                </div>
-                <div style="margin-bottom:10px">
-                  <strong>• 统计覆盖边界：</strong>
-                  Plugin 与 CLI 活跃统计上线时间晚于网站。数据未覆盖的历史时期显示为「未采集」，两期间比较时若统计覆盖不一致会自动标注「不可直接比较」，杜绝虚假爆发增长。
-                </div>
-                <div>
-                  <strong>• 物理边界与已知局限：</strong>
-                  高校/企业 NAT 共享出口可能轻微低估；移动网络冷启动跨 IP 可能微弱高估；跨天不持久化任何用户指纹。
-                </div>
-              </div>
-            </div>
-          </div>
+          ${panel('各接入端活跃', '点查看接入端可联动趋势和地域', `
+            <div class="table-wrap mobile-records"><table aria-label="各端活跃表现">
+            <thead><tr><th>接入端</th><th>渠道</th><th id="dauColLabel">活跃人次</th><th id="dauCompareCol">前一期</th><th>占比</th><th>操作</th></tr></thead>
+            <tbody id="dauClientRows"></tbody></table></div>`)}
+          ${panel('活跃地区', '仅含已记录地区的活跃人次；多日相加，跨端不去重', '<div id="dauGeoBars" class="bars"></div>', {
+            action: '<div class="view-switch" data-choice="dauGeo"><button class="active" data-key="country">国家 / 地区</button><button data-key="region">中国省级地区</button></div>',
+          })}
+          <dialog id="dauSemanticsModal" aria-labelledby="dauSemanticsTitle">
+            <div class="modal-title"><h3 id="dauSemanticsTitle">如何解读活跃人次</h3><form method="dialog"><button class="mini">关闭</button></form></div>
+            <ul>
+              <li>Web 按 UTC 日去重访客；CLI 与插件按 UTC 日和接入作用域去重。跨天、跨端都不能认定为同一个人。</li>
+              <li>同一用户可能先后被计入网页与插件，两端相加显示为“人次”。开放 API 没有相同口径，不计入。</li>
+              <li>CLI 与插件可由约定的活跃事件或实际使用触发统计；未上报或统计上线前的活动不在其中。</li>
+              <li>今日同期优先使用最后一个已完成的 UTC 小时作为比较点。按地区筛选时没有小时时序。</li>
+              <li>首次活跃时段不是上线人数。多日平均只概括已完整记录的统计日。</li>
+            </ul>
+          </dialog>
         </section>
 
-        <!-- 取证报文模态框 -->
-        <div id="forensicModal" style="display:none;position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,.5);z-index:99;align-items:center;justify-content:center">
-          <div style="background:var(--p);border:1px solid var(--l);border-radius:10px;max-width:640px;width:92%;padding:18px;box-shadow:0 12px 30px rgba(0,0,0,.25);max-height:85vh;display:flex;flex-direction:column">
-            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;border-bottom:1px solid var(--l);padding-bottom:8px">
-              <div style="font-weight:700;font-size:14px;display:flex;align-items:center;gap:6px">
-                <span>🛡️</span> 安全风控底层取证报文 (Forensic Details)
-              </div>
-              <button id="closeForensicModal" class="btn-sm" style="font-size:14px;padding:2px 8px;cursor:pointer">✕</button>
-            </div>
-            <div id="forensicContent" style="overflow:auto;font-family:var(--mono);font-size:11px;background:var(--bg);padding:12px;border-radius:6px;white-space:pre-wrap;word-break:break-all;line-height:1.5"></div>
-          </div>
-        </div>
+        <dialog id="forensicModal" aria-labelledby="forensicTitle">
+          <div class="modal-title"><h3 id="forensicTitle">隔离取证明细</h3><form method="dialog"><button class="mini">关闭</button></form></div>
+          <pre id="forensicContent" style="white-space:pre-wrap;overflow-wrap:anywhere;font:11px/1.6 var(--mono)"></pre>
+        </dialog>
 
         <footer class="footer">
           <div class="footer-line">
@@ -1909,658 +1325,345 @@ export class DashboardApp {
           </div>
         </footer>
       </main>
+      </div>
+      </div>
     `;
 
     attachLogoFallback(this.container);
     this.bindEvents();
-    if (typeof window !== 'undefined' && window.location.hash) {
-      const h = window.location.hash.replace(/^#/, '');
-      if (['overview', 'feedback', 'web', 'reliability', 'integrations', 'security', 'dau'].includes(h)) {
-        this.currentPage = h;
-      }
-    }
-    this.switchPage(this.currentPage);
-    this.setPreset(this.activePreset);
+    this.restoreRoute();
   }
+
 
   private bindEvents(): void {
-    // Tab switching
-    const tabBtns = document.querySelectorAll('.tab');
-    tabBtns.forEach((btn) => {
-      (btn as HTMLElement).onclick = () => {
-        const page = (btn as HTMLElement).dataset.page || 'overview';
-        this.switchPage(page);
+    this.routeListeners?.abort();
+    const { signal } = (this.routeListeners = new AbortController());
+    window.addEventListener('hashchange', () => this.restoreRoute(), { signal });
+
+    document.querySelectorAll<HTMLAnchorElement>('.tab[data-page]').forEach((link) => {
+      link.onclick = (event) => {
+        if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        const page = link.dataset.page || '';
+        if (isPage(page)) this.switchPage(page);
       };
     });
 
-    // Feedback tab switching
-    const fbBtns = document.querySelectorAll('.fb-tab');
-    fbBtns.forEach((btn) => {
-      (btn as HTMLElement).onclick = () => {
-        this.currentFbStatus = (btn as HTMLElement).dataset.fbStatus || 'pending';
-        fbBtns.forEach((b) => b.classList.remove('active'));
-        btn.classList.add('active');
-        this.renderFeedbackView();
+    const nav = document.getElementById('navMenu') as HTMLButtonElement;
+    nav.onclick = () => this.toggleNavigation(nav.getAttribute('aria-expanded') !== 'true');
+    document.getElementById('navBackdrop')!.onclick = () => this.toggleNavigation(false);
+    window.addEventListener('resize', () => {
+      if (window.innerWidth > 760) this.toggleNavigation(false, false);
+    }, { signal });
+    document.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape') return;
+      if (nav.getAttribute('aria-expanded') === 'true') this.toggleNavigation(false);
+      this.container.querySelectorAll<HTMLDetailsElement>('.insights-popover[open]').forEach((menu) => {
+        menu.open = false;
+        menu.querySelector('summary')?.focus();
+      });
+    }, { signal });
+    document.addEventListener('click', (event) => {
+      this.container.querySelectorAll<HTMLDetailsElement>('.insights-popover[open]').forEach((menu) => {
+        if (event.target instanceof Node && !menu.contains(event.target)) menu.open = false;
+      });
+    }, { signal });
+
+    document.querySelectorAll<HTMLButtonElement>('[data-range]').forEach((btn) => {
+      btn.onclick = () => {
+        this.setPreset(btn.dataset.range || '7');
+        this.closeMenu('dateMenu');
       };
     });
-
-    // Feedback sort & error code filter
-    const fbSortSel = document.getElementById('feedbackSort') as HTMLSelectElement;
-    if (fbSortSel) {
-      fbSortSel.onchange = () => {
-        this.currentFbSort = fbSortSel.value as 'recent' | 'frequent' | 'oldest_pending';
-        this.renderFeedbackView();
-      };
-    }
-    const fbErrSel = document.getElementById('feedbackErrorCode') as HTMLSelectElement;
-    if (fbErrSel) {
-      fbErrSel.onchange = () => {
-        this.currentFbErrorCode = fbErrSel.value;
-        this.renderFeedbackView();
-      };
-    }
-
-    // Exclude MY checkbox
-    const excludeMySwitch = document.getElementById('switchExcludeMy') as HTMLInputElement;
-    if (excludeMySwitch) {
-      excludeMySwitch.onchange = () => {
-        this.excludeMy = excludeMySwitch.checked;
-        const countrySelect = document.getElementById('filterCountry') as HTMLSelectElement;
-        if (this.excludeMy && countrySelect?.value === 'MY') {
-          countrySelect.value = '';
-        }
-        this.applyFilters();
-      };
-    }
-
-    // Presets
-    document.querySelectorAll('.range button').forEach((btn) => {
-      (btn as HTMLElement).onclick = () => {
-        const r = (btn as HTMLElement).dataset.range || 'all';
-        this.setPreset(r);
-      };
-    });
-
-    // Single Date
-    const applySingleDateBtn = document.getElementById('applySingleDateBtn');
-    const singleDateInput = document.getElementById('singleDateInput') as HTMLInputElement;
-    if (applySingleDateBtn && singleDateInput) {
-      applySingleDateBtn.onclick = () => {
-        const d = singleDateInput.value;
-        if (!d) return;
-        this.setDateInputs(d, d);
-        this.markPreset('');
-        this.applyFilters();
-      };
-      singleDateInput.onchange = () => {
-        const d = singleDateInput.value;
-        if (!d) return;
-        this.setDateInputs(d, d);
-        this.markPreset('');
-        this.applyFilters();
-      };
-    }
-
-    // Filter prev / next day
-    const filterPrevBtn = document.getElementById('filterPrevDayBtn');
-    if (filterPrevBtn) filterPrevBtn.onclick = () => this.stepDay(-1);
-    const filterNextBtn = document.getElementById('filterNextDayBtn');
-    if (filterNextBtn) filterNextBtn.onclick = () => this.stepDay(1);
-
-    // Date Range
-    const applyDateRangeBtn = document.getElementById('applyDateRangeBtn');
-    if (applyDateRangeBtn) {
-      applyDateRangeBtn.onclick = () => {
-        this.markPreset('');
-        this.applyFilters();
-      };
-    }
-
-    // Dropdowns
-    ['filterChannel', 'filterClient', 'filterPlatform', 'filterCountry', 'filterRegion'].forEach((id) => {
-      const el = document.getElementById(id) as HTMLSelectElement;
-      if (el) {
-        el.onchange = () => {
-          if (id === 'filterCountry') {
-            const reg = document.getElementById('filterRegion') as HTMLSelectElement;
-            if (reg) reg.value = '';
-          }
-          this.applyFilters();
-        };
-      }
-    });
-
-    // Reset button
-    const resetBtn = document.getElementById('resetFiltersBtn');
-    if (resetBtn) {
-      resetBtn.onclick = () => {
-        ['filterChannel', 'filterClient', 'filterPlatform', 'filterCountry', 'filterRegion'].forEach((id) => {
-          const el = document.getElementById(id) as HTMLSelectElement;
-          if (el) el.value = '';
-        });
-        this.excludeMy = false;
-        const sw = document.getElementById('switchExcludeMy') as HTMLInputElement;
-        if (sw) sw.checked = false;
-        this.setPreset('all');
-      };
-    }
-
-    // Refresh Cloud Snapshot button
-    const refreshBtn = document.getElementById('refreshCloudBtn') as HTMLButtonElement;
-    if (refreshBtn) {
-      refreshBtn.onclick = async () => {
-        if (!this.token || refreshBtn.disabled) return;
-        refreshBtn.disabled = true;
-        refreshBtn.textContent = '同步中…';
-        try {
-          this.snapshot = await fetchSnapshot(this.token);
-          this.applyFilters();
-        } catch (err) {
-          alert(`刷新失败：${(err as Error).message}`);
-        } finally {
-          refreshBtn.disabled = false;
-          refreshBtn.textContent = '刷新云端数据';
-        }
-      };
-    }
-
-    // Reload Feedback button
-    const reloadFbBtn = document.getElementById('reloadFeedbackBtn');
-    if (reloadFbBtn) {
-      reloadFbBtn.onclick = () => {
-        this.renderFeedbackView();
-      };
-    }
-
-    // Logout button
-    const logoutBtn = document.getElementById('logoutBtn');
-    if (logoutBtn) {
-      logoutBtn.onclick = () => {
-        clearAuthToken();
-        this.token = null;
-        this.snapshot = null;
-        this.currentSlice = null;
-        this.renderLogin();
-      };
-    }
-
-    // Forensic Modal
-    const modal = document.getElementById('forensicModal');
-    const closeBtn = document.getElementById('closeForensicModal');
-    if (closeBtn && modal) {
-      closeBtn.onclick = () => {
-        modal.style.display = 'none';
-      };
-    }
-    if (modal) {
-      modal.onclick = (e) => {
-        if (e.target === modal) modal.style.display = 'none';
-      };
-    }
-
-    // View switches
-    document.querySelectorAll('.view-switch').forEach((sw) => {
-      const target = (sw as HTMLElement).dataset.target;
-      if (!target) return;
-      sw.querySelectorAll('button').forEach((btn) => {
-        btn.onclick = (e) => {
-          e.stopPropagation();
-          const view = (btn as HTMLElement).dataset.view;
-          if (!view || this.chartViews[target] === view) return;
-          this.chartViews[target] = view;
-          sw.querySelectorAll('button').forEach((b) => b.classList.toggle('active', b === btn));
-          this.renderComponent(target);
-        };
-      });
-    });
-
-    // Trend interaction
-    const trendBox = document.getElementById('trendBox');
-    const trendCanvas = document.getElementById('trendCanvas') as HTMLCanvasElement | null;
-    const trendTip = document.getElementById('trendTip');
-    if (trendBox && trendCanvas && trendTip) {
-      trendBox.addEventListener('mousemove', (e) => {
-        const slice = this.currentSlice;
-        if (!slice) return;
-        const data = slice.hourlyTimeseries.length > 0 ? slice.hourlyTimeseries : slice.timeseries;
-        if (!data || data.length === 0) return;
-
-        const rect = trendBox.getBoundingClientRect();
-        const padLeft = 40;
-        const padRight = 20;
-        const plotW = rect.width - padLeft - padRight;
-        const mouseX = e.clientX - rect.left;
-
-        if (mouseX < padLeft - 15 || mouseX > rect.width - padRight + 15) {
-          trendTip.style.display = 'none';
-          this.activeTrendIdx = -1;
-          this.drawCanvasChart();
-          return;
-        }
-
-        const ratio = Math.max(0, Math.min(1, (mouseX - padLeft) / Math.max(1, plotW)));
-        const idx = data.length === 1 ? 0 : Math.round(ratio * (data.length - 1));
-        this.activeTrendIdx = idx;
-
-        const row = data[idx];
-        const ok = Number(row.playlist_success || 0) + Number(row.user_success || 0);
-        const fail = Number(row.resolve_failure || 0);
-        const total = ok + fail;
-        const rate = total > 0 ? ((ok / total) * 100).toFixed(1) + '%' : '0.0%';
-
-        const tipTitle = document.getElementById('tipTitle');
-        const tipOk = document.getElementById('tipOk');
-        const tipFail = document.getElementById('tipFail');
-        const tipRate = document.getElementById('tipRate');
-
-        const label = row.hour !== undefined ? `${row.date || ''} ${row.hour}:00` : String(row.date || '');
-        if (tipTitle) tipTitle.textContent = label;
-        if (tipOk) tipOk.textContent = fmt(ok);
-        if (tipFail) tipFail.textContent = fmt(fail);
-        if (tipRate) tipRate.textContent = rate;
-
-        const snapX = data.length === 1 ? padLeft + plotW / 2 : padLeft + (idx / (data.length - 1)) * plotW;
-        const mouseY = e.clientY - rect.top;
-        trendTip.style.left = `${snapX}px`;
-        trendTip.style.top = `${Math.max(20, Math.min(rect.height - 70, mouseY - 15))}px`;
-        trendTip.style.display = 'block';
-
-        this.drawCanvasChart();
-      });
-
-      trendBox.addEventListener('mouseleave', () => {
-        trendTip.style.display = 'none';
-        this.activeTrendIdx = -1;
-        this.drawCanvasChart();
-      });
-    }
-
-    // Web Trend interaction
-    const webTrendBox = document.getElementById('webTrendBox');
-    const webTrendCanvas = document.getElementById('webTrendCanvas') as HTMLCanvasElement | null;
-    const webTrendTip = document.getElementById('webTrendTip');
-    if (webTrendBox && webTrendCanvas && webTrendTip) {
-      webTrendBox.addEventListener('mousemove', (e) => {
-        const slice = this.currentSlice;
-        if (!slice) return;
-        const hasHourly = (slice.webHourlyTimeseries?.length ?? 0) > 0;
-        const data = hasHourly ? slice.webHourlyTimeseries! : slice.webTimeseries;
-        if (!data || data.length === 0) return;
-
-        const rect = webTrendBox.getBoundingClientRect();
-        const padLeft = 45;
-        const padRight = 20;
-        const plotW = rect.width - padLeft - padRight;
-        const mouseX = e.clientX - rect.left;
-
-        if (mouseX < padLeft - 15 || mouseX > rect.width - padRight + 15) {
-          webTrendTip.style.display = 'none';
-          this.activeWebTrendIdx = -1;
-          this.drawWebTrendChart();
-          return;
-        }
-
-        const ratio = Math.max(0, Math.min(1, (mouseX - padLeft) / Math.max(1, plotW)));
-        const idx = data.length === 1 ? 0 : Math.round(ratio * (data.length - 1));
-        this.activeWebTrendIdx = idx;
-
-        const row = data[idx];
-        const prevData = hasHourly ? slice.previousWebHourlyTimeseries : slice.previousWebTimeseries;
-        const prevRow = prevData && prevData[idx];
-
-        const pv = Number(row.page_view || 0);
-        const uv = Number(row.visitor_unique || 0);
-        const prevPv = prevRow ? Number(prevRow.page_view || 0) : null;
-        const prevUv = prevRow ? Number(prevRow.visitor_unique || 0) : null;
-
-        const label = row.hour !== undefined ? `${row.date || ''} ${row.hour}:00` : String(row.date || '');
-
-        let compHtml = '';
-        if (this.webCompareMode && prevRow) {
-          const pvDiff = pv - (prevPv ?? 0);
-          const uvDiff = uv - (prevUv ?? 0);
-          compHtml = `
-            <div style="border-top:1px solid var(--l);margin-top:6px;padding-top:6px;font-size:11px">
-              <div class="chart-tooltip-row"><span class="muted">上期基准 PV:</span><strong>${fmt(prevPv ?? 0)} (${pvDiff >= 0 ? '+' : ''}${fmt(pvDiff)})</strong></div>
-              <div class="chart-tooltip-row"><span class="muted">上期基准 UV:</span><strong>${fmt(prevUv ?? 0)} (${uvDiff >= 0 ? '+' : ''}${fmt(uvDiff)})</strong></div>
-            </div>
-          `;
-        }
-
-        webTrendTip.innerHTML = `
-          <div style="font-weight:700;margin-bottom:4px;color:var(--t)">${esc(label)} 官网流量</div>
-          <div class="chart-tooltip-row"><span style="color:#206bc4">● 页面访问量 (PV):</span><strong>${fmt(pv)}</strong></div>
-          <div class="chart-tooltip-row"><span style="color:#10b981">● 日去重访客 (UV):</span><strong>${fmt(uv)}</strong></div>
-          ${compHtml}
-        `;
-
-        const snapX = data.length === 1 ? padLeft + plotW / 2 : padLeft + (idx / (data.length - 1)) * plotW;
-        const mouseY = e.clientY - rect.top;
-        webTrendTip.style.left = `${snapX}px`;
-        webTrendTip.style.top = `${Math.max(20, Math.min(rect.height - 70, mouseY - 15))}px`;
-        webTrendTip.style.display = 'block';
-
-        this.drawWebTrendChart();
-      });
-
-      webTrendBox.addEventListener('mouseleave', () => {
-        webTrendTip.style.display = 'none';
-        this.activeWebTrendIdx = -1;
-        this.drawWebTrendChart();
-      });
-    }
-
-    // Web Compare Toggle
-    const webCompareToggle = document.getElementById('webCompareToggle');
-    const webCompareLegend = document.getElementById('webCompareLegend');
-    if (webCompareToggle) {
-      webCompareToggle.onclick = () => {
-        this.webCompareMode = !this.webCompareMode;
-        webCompareToggle.textContent = `⚖️ 对比上期: ${this.webCompareMode ? '开' : '关'}`;
-        webCompareToggle.style.background = this.webCompareMode ? 'color-mix(in srgb,var(--a) 15%,var(--p))' : 'var(--p)';
-        webCompareToggle.style.borderColor = this.webCompareMode ? 'var(--a)' : 'var(--l)';
-        if (webCompareLegend) {
-          webCompareLegend.style.display = this.webCompareMode ? 'inline-flex' : 'none';
-        }
-        this.drawWebTrendChart();
-      };
-    }
-
-    // Web Geo Drilldown Tabs
-    const geoCountryBtn = document.getElementById('geoTabCountryBtn');
-    const geoRegionBtn = document.getElementById('geoTabRegionBtn');
-    const geoBackBtn = document.getElementById('geoBackToCountryBtn');
-    const geoCountryCont = document.getElementById('webGeoCountryContainer');
-    const geoRegionCont = document.getElementById('webGeoRegionContainer');
-
-    const switchGeoView = (toRegion: boolean) => {
-      if (geoCountryBtn) geoCountryBtn.classList.toggle('active', !toRegion);
-      if (geoRegionBtn) geoRegionBtn.classList.toggle('active', toRegion);
-      if (geoCountryCont) geoCountryCont.style.display = toRegion ? 'none' : 'block';
-      if (geoRegionCont) geoRegionCont.style.display = toRegion ? 'block' : 'none';
+    document.getElementById('comparePeriods')!.onclick = () => {
+      this.comparePeriods = !this.comparePeriods;
+      this.applyFilters();
     };
 
-    if (geoCountryBtn) geoCountryBtn.onclick = () => switchGeoView(false);
-    if (geoRegionBtn) geoRegionBtn.onclick = () => switchGeoView(true);
-    if (geoBackBtn) geoBackBtn.onclick = () => switchGeoView(false);
-
-    // DAU Trend interaction
-    const dauBox = document.getElementById('dauTrendBox');
-    const dauTip = document.getElementById('dauTrendTip');
-    if (dauBox && dauTip) {
-      dauBox.addEventListener('mousemove', (e) => {
-        const slice = this.currentSlice;
-        if (!slice) return;
-        const dau = slice.dau;
-
-        const rect = dauBox.getBoundingClientRect();
-        const padLeft = 45;
-        const padRight = 25;
-        const plotW = rect.width - padLeft - padRight;
-        const mouseX = e.clientX - rect.left;
-        const mouseY = e.clientY - rect.top;
-
-        if (mouseX < padLeft - 10 || mouseX > rect.width - padRight + 10) {
-          dauTip.style.display = 'none';
-          this.activeDauIdx = -1;
-          this.activeDauHour = -1;
-          this.drawDauChart();
-          return;
-        }
-
-        const ratio = Math.max(0, Math.min(1, (mouseX - padLeft) / Math.max(1, plotW)));
-        const tipTitle = document.getElementById('dauTipTitle');
-        const tipContent = document.getElementById('dauTipContent');
-
-        if (dau.isSingleDay) {
-          const hour = Math.round(ratio * 23);
-          this.activeDauHour = hour;
-          this.activeDauIdx = -1;
-
-          const targetPts = dau.singleDay?.targetCumulative || dau.targetCumulative || [];
-          const pt = targetPts[hour];
-          const localHour = (hour + 8) % 24;
-
-          if (tipTitle) {
-            tipTitle.textContent = `UTC ${String(hour).padStart(2, '0')}:00 (北京时间 ${String(localHour).padStart(2, '0')}:00)`;
-          }
-
-          if (tipContent) {
-            let compDeltaStr = '';
-            if (pt?.targetTotal != null && pt?.comparisonTotal != null) {
-              const diff = pt.targetTotal - pt.comparisonTotal;
-              const pct = pt.comparisonTotal > 0 ? ((diff / pt.comparisonTotal) * 100).toFixed(1) : '—';
-              compDeltaStr = `<div class="chart-tooltip-row"><span class="muted">同期对比:</span><strong style="color:${diff >= 0 ? 'var(--g)' : 'var(--r)'}">${diff >= 0 ? '+' : ''}${fmt(diff)} (${diff >= 0 ? '+' : ''}${pct}%)</strong></div>`;
-            }
-
-            tipContent.innerHTML = `
-              <div class="chart-tooltip-row"><span style="color:#0284c7">当日累计:</span><strong>${pt?.targetTotal != null ? fmt(pt.targetTotal) + ' 人次' : '未发生 (未来时段)'}</strong></div>
-              <div class="chart-tooltip-row"><span style="color:#64748b">对比同期:</span><strong>${pt?.comparisonTotal != null ? fmt(pt.comparisonTotal) + ' 人次' : '—'}</strong></div>
-              ${compDeltaStr}
-              ${
-                pt?.targetTotal != null
-                  ? `
-                <div style="border-top:1px solid var(--l);margin-top:4px;padding-top:4px;font-size:10px;color:var(--m)">
-                  Web: ${fmt(pt.targetWeb ?? 0)} · 插件: ${fmt(pt.targetPlugin ?? 0)} · CLI: ${fmt(pt.targetCli ?? 0)}
-                </div>
-              `
-                  : ''
-              }
-            `;
-          }
-
-          const snapX = padLeft + (hour / 23) * plotW;
-          dauTip.style.left = `${snapX}px`;
-          dauTip.style.top = `${Math.max(20, Math.min(rect.height - 70, mouseY - 15))}px`;
-          dauTip.style.display = 'block';
-          this.drawDauChart();
-        } else {
-          const data = dau.series;
-          if (data.length === 0) return;
-          const idx = data.length === 1 ? 0 : Math.round(ratio * (data.length - 1));
-          this.activeDauIdx = idx;
-          this.activeDauHour = -1;
-
-          const row = data[idx];
-          const prevPt = dau.multiDay?.previousPeriodSeries?.[idx];
-          if (tipTitle) tipTitle.textContent = `${row.date} 活跃人次`;
-          if (tipContent) {
-            tipContent.innerHTML = `
-              <div class="chart-tooltip-row"><span style="color:#f97316">总活跃:</span><strong>${fmt(row.total)} 人次</strong></div>
-              <div class="chart-tooltip-row"><span style="color:#0284c7">网页端:</span><strong>${row.webUncollected ? '未采集' : fmt(row.web)}</strong></div>
-              <div class="chart-tooltip-row"><span style="color:#8b5cf6">插件端:</span><strong>${row.pluginUncollected ? '未采集' : fmt(row.plugin)}</strong></div>
-              <div class="chart-tooltip-row"><span style="color:#10b981">CLI 终端:</span><strong>${row.cliUncollected ? '未采集' : fmt(row.cli)}</strong></div>
-              ${row.ma7 != null ? `<div class="chart-tooltip-row"><span style="color:#f59e0b">7日均线:</span><strong>${fmt(row.ma7)}</strong></div>` : ''}
-              ${prevPt ? `<div class="chart-tooltip-row"><span style="color:#64748b">上一周期:</span><strong>${fmt(prevPt.total)} (${prevPt.date})</strong></div>` : ''}
-              <div style="font-size:10px;color:#0284c7;margin-top:6px;border-top:1px solid var(--l);padding-top:3px">💡 点击下钻查看此单日详情</div>
-            `;
-          }
-
-          const snapX = data.length === 1 ? padLeft + plotW / 2 : padLeft + (idx / (data.length - 1)) * plotW;
-          dauTip.style.left = `${snapX}px`;
-          dauTip.style.top = `${Math.max(20, Math.min(rect.height - 70, mouseY - 15))}px`;
-          dauTip.style.display = 'block';
-          this.drawDauChart();
-        }
-      });
-
-      dauBox.addEventListener('mouseleave', () => {
-        dauTip.style.display = 'none';
-        this.activeDauIdx = -1;
-        this.activeDauHour = -1;
-        this.drawDauChart();
-      });
-
-      dauBox.addEventListener('click', () => {
-        const slice = this.currentSlice;
-        if (!slice || slice.dau.isSingleDay) return;
-        const data = slice.dau.series;
-        if (this.activeDauIdx >= 0 && this.activeDauIdx < data.length) {
-          const clickedDate = data[this.activeDauIdx]?.date;
-          if (clickedDate) {
-            this.setDateInputs(clickedDate, clickedDate);
-            this.markPreset('');
-            this.applyFilters();
-          }
-        }
-      });
-    }
-
-    // Semantics Modal
-    const semanticsBtn = document.getElementById('dauSemanticsBtn');
-    const semanticsModal = document.getElementById('dauSemanticsModal');
-    const closeSemanticsBtn = document.getElementById('closeDauSemanticsBtn');
-    if (semanticsBtn && semanticsModal) {
-      semanticsBtn.onclick = () => {
-        semanticsModal.style.display = 'flex';
-      };
-    }
-    if (closeSemanticsBtn && semanticsModal) {
-      closeSemanticsBtn.onclick = () => {
-        semanticsModal.style.display = 'none';
-      };
-    }
-    if (semanticsModal) {
-      semanticsModal.onclick = (e) => {
-        if (e.target === semanticsModal) semanticsModal.style.display = 'none';
-      };
-    }
-
-    window.addEventListener('resize', () => {
-      if (this.currentPage === 'overview') {
-        this.drawCanvasChart();
-      } else if (this.currentPage === 'web') {
-        this.drawWebTrendChart();
-      } else if (this.currentPage === 'dau') {
-        this.drawDauChart();
+    const dateMenu = document.getElementById('dateMenu') as HTMLDetailsElement;
+    dateMenu.ontoggle = () => {
+      if (dateMenu.open) this.setDateInputs(this.fromDate, this.toDate);
+    };
+    const single = document.getElementById('singleDateInput') as HTMLInputElement;
+    single.onchange = () => {
+      if (single.value && single.checkValidity()) {
+        this.setDateInputs(single.value, single.value);
+        this.markPreset('');
+        this.applyFilters();
+        this.closeMenu('dateMenu');
       }
+    };
+    document.getElementById('filterPrevDayBtn')!.onclick = () => this.stepDay(-1);
+    document.getElementById('filterNextDayBtn')!.onclick = () => this.stepDay(1);
+    document.getElementById('applyDateRangeBtn')!.onclick = () => {
+      const from = document.getElementById('fromDateInput') as HTMLInputElement;
+      const to = document.getElementById('toDateInput') as HTMLInputElement;
+      const error = document.getElementById('dateError')!;
+      error.hidden = true;
+      if (!from.value || !to.value || !from.checkValidity() || !to.checkValidity() || from.value > to.value) {
+        error.textContent = '请选择有效的开始日与结束日，开始不得晚于结束。';
+        error.hidden = false;
+        return;
+      }
+      this.setDateInputs(from.value, to.value);
+      this.markPreset('');
+      this.applyFilters();
+      this.closeMenu('dateMenu');
+    };
+    this.bindDimensionControls();
+    document.getElementById('finishFiltersBtn')!.onclick = () => this.closeMenu('dimensionMenu');
+    document.getElementById('resetFiltersBtn')!.onclick = () => {
+      this.clearDimensions();
+      this.excludeMy = false;
+      this.applyFilters();
+    };
+    const exclude = document.getElementById('switchExcludeMy') as HTMLInputElement;
+    exclude.onchange = () => {
+      this.excludeMy = exclude.checked;
+      if (this.excludeMy && this.dimension('country').value === 'MY') {
+        this.dimension('country').value = '';
+        this.dimension('region').value = '';
+      }
+      this.applyFilters();
+    };
+
+    const refresh = document.getElementById('refreshCloudBtn') as HTMLButtonElement;
+    refresh.onclick = async () => {
+      if (!this.token || refresh.disabled) return;
+      const token = this.token;
+      refresh.disabled = true;
+      refresh.textContent = '同步中…';
+      this.notice('');
+      try {
+        const snapshot = await fetchSnapshot(token);
+        if (this.token !== token) return;
+        this.snapshot = snapshot;
+        this.applyFilters();
+        this.closeMenu('dataMenu');
+      } catch (err) {
+        if (this.token === token && !this.handleAuthError(err)) this.notice('刷新失败，仍显示上一次快照：' + (err as Error).message);
+      } finally {
+        refresh.disabled = false;
+        refresh.textContent = '刷新云端数据';
+      }
+    };
+    document.getElementById('logoutBtn')!.onclick = () => this.exitDashboard();
+
+    document.querySelectorAll<HTMLButtonElement>('.fb-tab').forEach((btn) => {
+      btn.onclick = () => {
+        this.currentFbStatus = btn.dataset.fbStatus || 'pending';
+        this.feedbackOffset = 0;
+        this.renderFeedbackView();
+      };
     });
+    const fbSort = document.getElementById('feedbackSort') as HTMLSelectElement;
+    fbSort.onchange = () => {
+      this.currentFbSort = fbSort.value as typeof this.currentFbSort;
+      this.feedbackOffset = 0;
+      this.renderFeedbackView();
+    };
+    const fbErr = document.getElementById('feedbackErrorCode') as HTMLSelectElement;
+    fbErr.onchange = () => {
+      this.currentFbErrorCode = fbErr.value;
+      this.feedbackOffset = 0;
+      this.renderFeedbackView();
+    };
+    document.getElementById('reloadFeedbackBtn')!.onclick = () => refresh.click();
+    const reason = document.getElementById('quarantineReason') as HTMLSelectElement;
+    reason.onchange = () => {
+      this.quarantineReason = reason.value;
+      this.quarantineOffset = 0;
+      this.renderSecurityView();
+    };
+
+    for (const id of ['forensicModal', 'dauSemanticsModal']) {
+      const modal = document.getElementById(id) as HTMLDialogElement;
+      modal.onclick = (event) => {
+        if (event.target === modal) {
+          const box = modal.getBoundingClientRect();
+          if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) modal.close();
+        }
+      };
+    }
+    document.getElementById('dauSemanticsBtn')!.onclick = () =>
+      (document.getElementById('dauSemanticsModal') as HTMLDialogElement).showModal();
+
+    this.container.querySelectorAll<HTMLButtonElement>('[data-choice] button').forEach((btn) => {
+      btn.onclick = () => {
+        const group = btn.closest<HTMLElement>('[data-choice]')!;
+        const key = group.dataset.choice as keyof typeof this.choice;
+        if (btn.dataset.key) this.choice[key] = btn.dataset.key;
+        this.syncChoice(key);
+        this.renderActiveView();
+        btn.focus({ preventScroll: true });
+      };
+    });
+    (document.getElementById('matrixMetric') as HTMLSelectElement).onchange = () => this.renderMatrix();
+    (document.getElementById('clientSort') as HTMLSelectElement).onchange = () => this.renderIntegrationsTab();
+    document.getElementById('seeMigration')!.onclick = () => {
+      this.switchPage('usage');
+      document.getElementById('migrationPanel')?.scrollIntoView({ block: 'start' });
+    };
+
   }
 
-  private switchPage(page: string): void {
-    this.currentPage = page;
-    document.querySelectorAll('.tab').forEach((tab) => {
-      tab.classList.toggle('active', (tab as HTMLElement).dataset.page === page);
-    });
-    document.querySelectorAll('.page').forEach((pg) => {
-      pg.classList.toggle('active', pg.id === `page-${page}`);
-    });
+  private toggleNavigation(open: boolean, restoreFocus = true): void {
+    const shell = this.container.querySelector<HTMLElement>('.insights-shell');
+    const body = this.container.querySelector<HTMLElement>('.insights-body');
+    const menu = document.getElementById('navMenu');
+    if (!shell || !body || !menu) return;
+    const wasOpen = menu.getAttribute('aria-expanded') === 'true';
+    shell.classList.toggle('nav-open', open);
+    menu.setAttribute('aria-expanded', String(open));
+    body.inert = open;
+    if (open) shell.querySelector<HTMLElement>('.tab.active')?.focus();
+    else if (wasOpen && restoreFocus) menu.focus();
+  }
 
-    if (window.scrollY > 150) {
-      window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+  private closeMenu(id: string): void {
+    const menu = document.getElementById(id) as HTMLDetailsElement | null;
+    if (menu?.open) {
+      menu.open = false;
+      menu.querySelector('summary')?.focus({ preventScroll: true });
     }
+  }
 
-    if (typeof window !== 'undefined' && window.location.hash !== `#${page}`) {
-      history.replaceState(null, '', `#${page}`);
+  private notice(message: string, kind: 'error' | 'success' = 'error'): void {
+    const error = document.getElementById('globalError');
+    if (error) {
+      error.textContent = message;
+      error.className = message ? (kind === 'error' ? 'alert-error' : 'operation-success') : '';
     }
+  }
 
-    const caps = PAGE_FILTER_CAPABILITIES[page] || { supportedDimensions: [], scopeNote: '' };
-    const supported = new Set(caps.supportedDimensions);
+  private exitDashboard(message = ''): void {
+    this.routeListeners?.abort();
+    clearAuthToken();
+    this.token = null;
+    this.snapshot = null;
+    this.currentSlice = null;
+    this.sliceSnapshot = null;
+    this.renderLogin(message);
+  }
 
-    // Update Scope Note
-    const scopeNoteEl = document.getElementById('filterScopeNote');
-    if (scopeNoteEl) {
-      scopeNoteEl.textContent = caps.scopeNote || '';
-      scopeNoteEl.style.display = caps.scopeNote ? 'inline-block' : 'none';
-    }
+  private handleAuthError(err: unknown): boolean {
+    if (!(err instanceof DashboardApiError) || (err.status !== 401 && err.status !== 403)) return false;
+    this.exitDashboard('登录已失效或无权限，请重新验证。');
+    return true;
+  }
 
-    let needsRefilter = false;
+  private dimension(dim: FilterDimension): HTMLSelectElement {
+    return document.getElementById('filter' + dim[0].toUpperCase() + dim.slice(1)) as HTMLSelectElement;
+  }
 
-    // Toggle filter fields based on page capabilities and clear unsupported values
-    const filterFields: Record<FilterDimension, { field: HTMLElement | null; select: HTMLSelectElement | null }> = {
-      channel: {
-        field: document.querySelector('.field[data-filter="channel"]'),
-        select: document.getElementById('filterChannel') as HTMLSelectElement | null,
-      },
-      client: {
-        field: document.querySelector('.field[data-filter="client"]'),
-        select: document.getElementById('filterClient') as HTMLSelectElement | null,
-      },
-      platform: {
-        field: document.querySelector('.field[data-filter="platform"]'),
-        select: document.getElementById('filterPlatform') as HTMLSelectElement | null,
-      },
-      country: {
-        field: document.querySelector('.field[data-filter="country"]'),
-        select: document.getElementById('filterCountry') as HTMLSelectElement | null,
-      },
-      region: {
-        field: document.querySelector('.field[data-filter="region"]'),
-        select: document.getElementById('filterRegion') as HTMLSelectElement | null,
-      },
-    };
+  private selectDimension(dim: FilterDimension, value: string): void {
+    const select = this.dimension(dim);
+    if (value && !Array.from(select.options).some((o) => o.value === value)) select.add(new Option(formatHumanLabel(value), value));
+    select.value = value;
+  }
 
-    for (const [dim, { field, select }] of Object.entries(filterFields) as [FilterDimension, { field: HTMLElement | null; select: HTMLSelectElement | null }][]) {
-      const isSupported = supported.has(dim);
-      if (field) {
-        field.style.display = isSupported ? '' : 'none';
-      }
-      if (!isSupported && select && select.value) {
-        select.value = '';
-        needsRefilter = true;
-      }
-    }
+  private clearDimensions(): void {
+    for (const dim of DIMENSIONS) this.dimension(dim).value = '';
+  }
 
-    // Reset button visibility
-    const resetField = document.querySelector('.field[data-filter="reset"]') as HTMLElement | null;
-    if (resetField) {
-      resetField.style.display = caps.supportedDimensions.length > 0 ? '' : 'none';
-    }
-
-    // Preserve DAU's special channel options
-    const channelSelect = filterFields.channel.select;
-    if (page === 'dau') {
-      if (channelSelect) {
-        const curVal = channelSelect.value;
-        channelSelect.innerHTML = `
-          <option value="">全部渠道 (活跃度有效)</option>
-          <option value="web" ${curVal === 'web' ? 'selected' : ''}>网页端 (Web)</option>
-          <option value="plugin" ${curVal === 'plugin' ? 'selected' : ''}>播放器插件 (Plugin)</option>
-          <option value="cli" ${curVal === 'cli' ? 'selected' : ''}>命令行 (CLI)</option>
-        `;
-        if (curVal !== '' && curVal !== 'web' && curVal !== 'plugin' && curVal !== 'cli') {
-          channelSelect.value = '';
-          needsRefilter = true;
+  private bindDimensionControls(): void {
+    for (const dim of DIMENSIONS) {
+      const select = this.dimension(dim);
+      select.onchange = () => {
+        if (dim === 'channel') this.dimension('client').value = '';
+        if (dim === 'country') {
+          this.dimension('region').value = '';
+          if (select.value === 'MY') this.excludeMy = false;
         }
-      }
-    } else {
-      if (channelSelect && channelSelect.options.length <= 4) {
-        const curVal = channelSelect.value;
-        channelSelect.innerHTML = `
-          <option value="">全部渠道</option>
-          <option value="web" ${curVal === 'web' ? 'selected' : ''}>网页端 (Web)</option>
-          <option value="cli" ${curVal === 'cli' ? 'selected' : ''}>命令行 (CLI)</option>
-          <option value="plugin" ${curVal === 'plugin' ? 'selected' : ''}>播放器插件 (Plugin)</option>
-          <option value="api" ${curVal === 'api' ? 'selected' : ''}>开放接口 (API)</option>
-          <option value="legacy_mixed" ${curVal === 'legacy_mixed' ? 'selected' : ''}>历史混合渠道 (Legacy V1)</option>
-        `;
-      }
+        if (dim === 'region' && select.value) this.selectDimension('country', 'CN');
+        this.applyFilters();
+      };
     }
+  }
 
-    if (needsRefilter) {
-      this.applyFilters();
+  private restoreRoute(): void {
+    const [key, raw] = window.location.hash.slice(1).split('?');
+    const q = new URLSearchParams(raw || '');
+    const validDate = (date: string | null): date is string =>
+      Boolean(date && /^\d{4}-\d{2}-\d{2}$/.test(date) && Number.isFinite(Date.parse(date)) && date <= this.isoDayOffset(0));
+    const from = q.get('from');
+    const to = q.get('to');
+    const preset = q.get('preset');
+    const hasDates = validDate(from) && validDate(to) && from <= to;
+    if (hasDates) {
+      this.setDateInputs(from, to);
+      this.markPreset('');
     } else {
-      this.renderChips(this.getFilterParams());
+      this.setPreset(preset && ['7', '30', 'all', 'today', 'yesterday'].includes(preset) ? preset : '7', false);
     }
+    this.comparePeriods = q.get('compare') !== '0';
+    this.excludeMy = q.get('exclude_my') === '1';
+    this.clearDimensions();
+    for (const dim of DIMENSIONS) this.selectDimension(dim, q.get(dim) || '');
+    if (this.dimension('country').value === 'MY') this.excludeMy = false;
+    this.switchPage(isPage(key) ? key : 'overview', 'replace');
+  }
 
-    if (page === 'overview') {
-      requestAnimationFrame(() => this.drawCanvasChart());
-    } else if (page === 'web') {
-      this.renderWebTab();
-      requestAnimationFrame(() => this.drawWebTrendChart());
-    } else if (page === 'feedback') {
-      this.renderFeedbackView();
-    } else if (page === 'security') {
-      this.renderSecurityView();
-    } else if (page === 'dau') {
-      this.renderDauTab();
-      requestAnimationFrame(() => this.drawDauChart());
+  private writeRoute(mode: 'replace' | 'push'): void {
+    const q = new URLSearchParams();
+    const params = this.getFilterParams();
+    if (this.activePreset !== '7' && this.activePreset) q.set('preset', this.activePreset);
+    else if (!this.activePreset && params.from && params.to) {
+      q.set('from', params.from);
+      q.set('to', params.to);
     }
+    for (const dim of DIMENSIONS) if (params[dim]) q.set(dim, params[dim]!);
+    if (this.excludeMy) q.set('exclude_my', '1');
+    if (!this.comparePeriods) q.set('compare', '0');
+    const hash = '#' + this.currentPage + (q.size ? '?' + q.toString() : '');
+    if (window.location.hash !== hash) history[mode === 'push' ? 'pushState' : 'replaceState'](null, '', hash);
+  }
+
+  private switchPage(page: PageId, mode: 'replace' | 'push' = 'push'): void {
+    if (this.currentPage !== page) this.notice('');
+    this.currentPage = page;
+    this.toggleNavigation(false, false);
+    const caps = PAGE_FILTER_CAPABILITIES[page];
+    for (const dim of DIMENSIONS) {
+      const field = this.container.querySelector<HTMLElement>(`.field[data-filter="${dim}"]`);
+      if (field) field.hidden = !caps.supportedDimensions.includes(dim);
+      if (!caps.supportedDimensions.includes(dim)) this.dimension(dim).value = '';
+    }
+    if (page === 'dau' && !['', 'web', 'cli', 'plugin'].includes(this.dimension('channel').value)) {
+      this.dimension('channel').value = '';
+      this.dimension('client').value = '';
+    }
+    const [title, question, group] = PAGES[page];
+    document.title = `${title} · Playlist Out 洞察`;
+    document.getElementById('pageTitle')!.textContent = title;
+    document.getElementById('pageQuestion')!.textContent = question;
+    document.getElementById('pageGroup')!.textContent = '洞察 / ' + group;
+    document.getElementById('filterScopeNote')!.textContent = caps.scopeNote;
+    document.getElementById('comparePeriods')!.hidden = !['overview', 'web', 'integrations', 'reliability'].includes(page);
+    this.container.querySelectorAll<HTMLAnchorElement>('.tab').forEach((tab) => {
+      const active = tab.dataset.page === page;
+      tab.classList.toggle('active', active);
+      if (active) tab.setAttribute('aria-current', 'page');
+      else tab.removeAttribute('aria-current');
+    });
+    this.container.querySelectorAll('.page').forEach((pg) => pg.classList.toggle('active', pg.id === 'page-' + page));
+    this.applyFilters(mode);
+    if (mode === 'push') window.scrollTo({ top: 0 });
+  }
+
+  private drillTo(page: PageId, params: FilterParams, date?: string): void {
+    this.clearDimensions();
+    for (const dim of DIMENSIONS) if (params[dim]) this.selectDimension(dim, params[dim]!);
+    if (date) {
+      this.setDateInputs(date, date);
+      this.markPreset('');
+    }
+    this.switchPage(page);
   }
 
   private markPreset(name: string): void {
     this.activePreset = name;
-    document.querySelectorAll('.range button').forEach((b) => {
+    document.querySelectorAll('[data-range]').forEach((b) => {
       b.classList.toggle('active', (b as HTMLElement).dataset.range === name);
     });
   }
@@ -2581,8 +1684,8 @@ export class DashboardApp {
   }
 
   private stepDay(offset: number): void {
-    const f = (document.getElementById('fromDateInput') as HTMLInputElement)?.value || '';
-    const t = (document.getElementById('toDateInput') as HTMLInputElement)?.value || '';
+    const f = this.fromDate;
+    const t = this.toDate;
     const curSingle = (document.getElementById('singleDateInput') as HTMLInputElement)?.value || '';
     const range = this.currentSlice?.availableDateRange;
     let baseDate = '';
@@ -2602,13 +1705,13 @@ export class DashboardApp {
     this.setDateInputs(target, target);
     if (target === this.isoDayOffset(0)) this.markPreset('today');
     else if (target === this.isoDayOffset(-1)) this.markPreset('yesterday');
-    else if (target === this.isoDayOffset(-2)) this.markPreset('daybefore');
-    else if (target === this.isoDayOffset(-3)) this.markPreset('day3');
     else this.markPreset('');
     this.applyFilters();
   }
 
   private setDateInputs(from: string, to: string): void {
+    this.fromDate = from;
+    this.toDate = to;
     const f = document.getElementById('fromDateInput') as HTMLInputElement;
     const t = document.getElementById('toDateInput') as HTMLInputElement;
     const s = document.getElementById('singleDateInput') as HTMLInputElement;
@@ -2619,21 +1722,16 @@ export class DashboardApp {
     if (s) { s.max = max; s.value = (from && from === to) ? from : ''; }
   }
 
-  private setPreset(name: string): void {
+  private setPreset(name: string, render = true): void {
     let to = this.isoDayOffset(0);
     let from = to;
     if (name === 'today') {
       from = to = this.isoDayOffset(0);
     } else if (name === 'yesterday') {
       from = to = this.isoDayOffset(-1);
-    } else if (name === 'daybefore') {
-      from = to = this.isoDayOffset(-2);
-    } else if (name === 'day3') {
-      from = to = this.isoDayOffset(-3);
-    } else if (name === '7') {
-      from = this.isoDayOffset(-6);
-    } else if (name === '30') {
-      from = this.isoDayOffset(-29);
+    } else if (name === '7' || name === '30') {
+      from = this.isoDayOffset(-Number(name));
+      to = this.isoDayOffset(-1);
     } else if (name === 'all') {
       from = '';
       to = '';
@@ -2641,12 +1739,12 @@ export class DashboardApp {
 
     this.setDateInputs(from, to);
     this.markPreset(name);
-    this.applyFilters();
+    if (render) this.applyFilters();
   }
 
   private getFilterParams(page = this.currentPage) {
-    const f = (document.getElementById('fromDateInput') as HTMLInputElement)?.value || '';
-    const t = (document.getElementById('toDateInput') as HTMLInputElement)?.value || '';
+    const f = this.fromDate;
+    const t = this.toDate;
     const raw = {
       from: f,
       to: t,
@@ -2660,99 +1758,112 @@ export class DashboardApp {
     return resolvePageFilterParams(raw, page);
   }
 
-  private applyFilters(): void {
+
+  private applyFilters(mode: 'replace' | 'push' = 'replace'): void {
     if (!this.snapshot) return;
-
     const params = this.getFilterParams();
-    this.currentSlice = buildAnalyticsSlice(this.snapshot, params);
-
-    // Update updated time string and health dot
-    const dq = this.currentSlice.dataQuality;
-    const snapEl = document.getElementById('snapTime');
-    const latestEl = document.getElementById('latestDate');
-    if (snapEl && latestEl) {
-      snapEl.textContent = this.snapshot.generatedAt ? new Date(this.snapshot.generatedAt).toLocaleString() : '—';
-      latestEl.textContent = dq?.latestDate || '—';
-    } else {
-      const updatedEl = document.getElementById('updatedTime');
-      if (updatedEl) {
-        const genAt = this.snapshot.generatedAt;
-        updatedEl.textContent = genAt ? `快照时间: ${new Date(genAt).toLocaleString()}` : '快照已载入';
-      }
+    const key = JSON.stringify(params);
+    if (!this.currentSlice || this.sliceSnapshot !== this.snapshot || this.sliceKey !== key) {
+      this.currentSlice = buildAnalyticsSlice(this.snapshot, params);
+      this.sliceSnapshot = this.snapshot;
+      this.sliceKey = key;
+      this.feedbackOffset = 0;
+      this.quarantineOffset = 0;
     }
+    const slice = this.currentSlice;
+    const state = snapshotStatus(this.snapshot.generatedAt, slice.dataQuality.latestDate);
+    const badge = document.getElementById('snapshotBadge')!;
+    badge.dataset.state = slice.dataQuality.status === 'error' ? 'error' : state;
+    document.getElementById('snapshotLabel')!.textContent = badge.dataset.state === 'error' ? '数据待核对' :
+      state === 'stale' ? '快照较旧' : state === 'unknown' ? '无快照日期' : '数据状态';
+    const timestamp = this.snapshot.generatedAt ? new Date(this.snapshot.generatedAt) : null;
+    document.getElementById('snapTime')!.textContent = timestamp && Number.isFinite(+timestamp)
+      ? timestamp.toISOString().replace('T', ' ').slice(0, 16) + ' UTC' : '—';
+    document.getElementById('latestDate')!.textContent = slice.dataQuality.latestDate || '—';
+    document.getElementById('comparePeriods')!.setAttribute('aria-pressed', String(this.comparePeriods));
+    (document.getElementById('switchExcludeMy') as HTMLInputElement).checked = this.excludeMy;
+    (document.getElementById('dateMenuBtn') as HTMLElement).classList.toggle('active', !['7', '30'].includes(this.activePreset));
 
-    const healthBadge = document.getElementById('healthBadge');
-    if (healthBadge) {
-      const isGood = dq?.status === 'healthy';
-      healthBadge.className = `health-dot ${isGood ? 'good' : 'bad'}`;
-      healthBadge.title = isGood ? '数据健康 (Data Healthy)' : '数据完整性异常 (Data Integrity Error)';
-    }
-
-    // Populate dynamic filter options if select is empty
-    this.populateSelect('filterClient', this.currentSlice.availableFilters.clients, params.client || '');
-    this.populateSelect('filterCountry', this.currentSlice.availableFilters.countries, params.country || '');
-    this.populateSelect('filterRegion', this.currentSlice.availableFilters.regions, params.region || '');
-
+    const auxRows = this.currentPage === 'feedback' ? this.snapshot.feedback || [] :
+      this.currentPage === 'security' ? this.snapshot.quarantine || [] : [];
+    const choicesFrom = (names: (string | null | undefined)[]) =>
+      Array.from(new Set(names.filter((n): n is string => Boolean(n && n !== 'UNKNOWN')))).map((name) => ({ name, count: 0 }));
+    const filters = slice.availableFilters;
+    const fixedChannels = this.currentPage === 'dau' ? ['web', 'plugin', 'cli'] :
+      ['web', 'cli', 'plugin', 'api', 'legacy_mixed', ...filters.channels.map((x) => x.name)];
+    this.populateSelect('channel', choicesFrom(fixedChannels), params.channel);
+    this.populateSelect('client', this.currentPage === 'dau' ? filters.dauClients : filters.clients, params.client);
+    this.populateSelect('platform', choicesFrom(['netease', 'qqmusic', 'kugou', 'kuwo', 'qishui', 'migu',
+      'spotify', 'applemusic', 'ytmusic', ...filters.platforms.map((x) => x.name), ...auxRows.map((x) => x.platform)]), params.platform);
+    this.populateSelect('country', [...filters.countries, ...choicesFrom(auxRows.map((x) => x.country))], params.country);
+    this.populateSelect('region', [...filters.regions, ...choicesFrom(auxRows.filter((x) => x.country === 'CN').map((x) => x.region))], params.region);
+    this.dimension('region').disabled = Boolean(params.country && params.country !== 'CN');
     this.renderChips(params);
-    this.renderOverviewTab();
-    this.renderUsageTab();
-    this.renderWebTab();
-    this.renderReliabilityTab();
-    this.renderIntegrationsTab();
-    this.renderDauTab();
-    this.renderFeedbackView();
-    this.renderSecurityView();
+    this.updatePendingBadge();
+    this.writeRoute(mode);
+    this.renderActiveView();
+  }
 
-    if (this.currentPage === 'overview') {
-      requestAnimationFrame(() => this.drawCanvasChart());
-    } else if (this.currentPage === 'web') {
-      requestAnimationFrame(() => this.drawWebTrendChart());
-    } else if (this.currentPage === 'dau') {
-      requestAnimationFrame(() => this.drawDauChart());
+  private renderActiveView(): void {
+    switch (this.currentPage) {
+      case 'overview': this.renderOverviewTab(); break;
+      case 'usage': this.renderUsageTab(); break;
+      case 'web': this.renderWebTab(); break;
+      case 'reliability': this.renderReliabilityTab(); break;
+      case 'integrations': this.renderIntegrationsTab(); break;
+      case 'feedback': this.renderFeedbackView(); break;
+      case 'security': this.renderSecurityView(); break;
+      case 'dau': this.renderDauTab(); break;
     }
   }
 
-  private populateSelect(id: string, items: CountItem[], currentVal: string): void {
-    const el = document.getElementById(id) as HTMLSelectElement;
-    if (!el) return;
-    const selected = currentVal || el.value;
-    const opts = ['<option value="">全部</option>'];
-    for (const it of items) {
-      const isSel = it.name === selected ? 'selected' : '';
-      const label = formatHumanLabel(it.name);
-      opts.push(`<option value="${esc(it.name)}" ${isSel}>${esc(label)} (${fmt(it.count)})</option>`);
-    }
-    el.innerHTML = opts.join('');
+  private populateSelect(id: FilterDimension, items: CountItem[], currentVal = ''): void {
+    const select = this.dimension(id);
+    const names = Array.from(new Set(items.map((it) => it.name)));
+    if (currentVal && !names.includes(currentVal)) names.push(currentVal);
+    select.replaceChildren(new Option('全部', ''), ...names.map((value) => new Option(id === 'channel' ? channelLabel(value) : formatHumanLabel(value), value)));
+    select.value = currentVal;
   }
 
   private renderChips(params: FilterParams): void {
-    const chipsDiv = document.getElementById('filterChips');
-    if (!chipsDiv || !this.currentSlice) return;
-
-    const items: string[] = [];
-    if (params.from && params.to) {
-      items.push(`📅 ${params.from} ~ ${params.to}`);
+    const slice = this.currentSlice!;
+    const chips = document.getElementById('filterChips')!;
+    const { from, to } = slice.filters;
+    const utcToday = this.isoDayOffset(0);
+    const items = [!from || !to ? '暂无日期 · UTC' : from === to ? from + ' · UTC' : from + ' 至 ' + to + ' · UTC'];
+    if (this.activePreset === 'all') items.push('全部历史');
+    if (to === utcToday) items.push('今日未结束');
+    if (params.channel) items.push(channelLabel(params.channel));
+    if (params.client) items.push(formatHumanLabel(params.client));
+    if (params.platform) items.push(formatHumanLabel(params.platform));
+    if (params.country) items.push(formatHumanLabel(params.country));
+    if (params.region) items.push(formatHumanLabel(params.region));
+    if (params.exclude_my) items.push('已排除马来西亚 · 部分维度为估算');
+    chips.innerHTML = items.map((t) => `<span class="chip">${esc(t)}</span>`).join('');
+    if (this.comparePeriods && ['overview', 'web', 'reliability', 'integrations'].includes(this.currentPage)) {
+      const compare = document.createElement('span');
+      compare.className = 'compare-note';
+      compare.textContent = slice.comparison ?
+        `对比 ${slice.comparison.from} 至 ${slice.comparison.to}` : '无可比完整上期';
+      chips.append(compare);
     }
-    if (params.channel) items.push(`渠道: ${formatHumanLabel(String(params.channel))}`);
-    if (params.client) items.push(`端: ${formatHumanLabel(String(params.client))}`);
-    if (params.platform) items.push(`平台: ${formatHumanLabel(String(params.platform))}`);
-    if (params.country) items.push(`国家: ${formatHumanLabel(String(params.country))}`);
-    if (params.region) items.push(`地区: ${formatHumanLabel(String(params.region))}`);
+  }
 
-    const headDateDisp = document.getElementById('headDateDisplay');
-    if (headDateDisp) {
-      if (this.activePreset === 'all') {
-        headDateDisp.textContent = '全部历史';
-      } else if (params.from && params.to && params.from === params.to) {
-        headDateDisp.textContent = String(params.from);
-      } else if (params.from && params.to) {
-        headDateDisp.textContent = `${String(params.from).slice(5)} ~ ${String(params.to).slice(5)}`;
-      } else {
-        headDateDisp.textContent = '全部历史';
-      }
+  private syncChoice(key: keyof typeof this.choice): void {
+    this.container.querySelectorAll<HTMLButtonElement>(`[data-choice="${key}"] button`).forEach((btn) => {
+      const on = btn.dataset.key === this.choice[key];
+      btn.classList.toggle('active', on);
+      btn.setAttribute('aria-pressed', String(on));
+    });
+  }
+
+  private updatePendingBadge(): void {
+    const pending = (this.snapshot?.feedback || []).filter((row) => row.status === 'pending' && (!this.excludeMy || row.country !== 'MY')).length;
+    const badge = document.getElementById('navPendingBadge');
+    if (badge) {
+      badge.hidden = pending === 0;
+      badge.textContent = fmt(pending);
     }
-
-    chipsDiv.innerHTML = items.map((t) => `<span class="chip">${esc(t)}</span>`).join('');
   }
 
   private renderBars(
@@ -2790,117 +1901,6 @@ export class DashboardApp {
       .join('');
     el.innerHTML = html;
   }
-
-  private donutChart(
-    targetId: string,
-    items: CountItem[],
-    totalOverride?: number,
-    colorOverride?: string,
-    labelFormatter?: (name: string) => string,
-  ): void {
-    const el = document.getElementById(targetId);
-    if (!el) return;
-    el.className = '';
-    const a = (items || []).filter((x) => Number(x.count || 0) > 0);
-    if (a.length === 0) {
-      el.innerHTML = '<div style="color:var(--m);padding:14px 0;font-size:12px;text-align:center">暂无数据</div>';
-      return;
-    }
-    const total = totalOverride || a.reduce((s, x) => s + Number(x.count || 0), 0) || 1;
-    const r = 55;
-    const circ = 2 * Math.PI * r;
-    let currentAngle = 0;
-    let slicesHtml = '';
-    let legendHtml = '';
-
-    a.forEach((item, idx) => {
-      const count = Number(item.count || 0);
-      const ratio = count / total;
-      const strokeDash = (ratio * circ).toFixed(2);
-      const startAngle = currentAngle;
-      currentAngle += ratio * 360;
-      const c = colorOverride || getBrandColor(item.name);
-      const rawLbl = labelFormatter ? labelFormatter(item.name) : formatHumanLabel(item.name);
-      const pctStr = (ratio * 100).toFixed(1) + '%';
-      slicesHtml += `<circle class="donut-slice" cx="80" cy="80" r="${r}" fill="none" stroke="${c}" stroke-width="22" stroke-dasharray="${strokeDash} ${circ.toFixed(2)}" transform="rotate(${startAngle.toFixed(2)} 80 80)" data-idx="${idx}" data-val="${fmt(count)}" data-pct="${pctStr}" data-lbl="${esc(rawLbl)}"></circle>`;
-      legendHtml += `
-        <div class="donut-item" data-idx="${idx}" data-val="${fmt(count)}" data-pct="${pctStr}" data-lbl="${esc(rawLbl)}">
-          <div class="donut-item-left" title="${esc(item.name)}"><span class="b-dot" style="background:${c}"></span><span>${esc(rawLbl)}</span></div>
-          <div class="donut-item-right"><span class="val">${fmt(count)}</span><span class="pct">${pctStr}</span></div>
-        </div>
-      `;
-    });
-
-    el.innerHTML = `
-      <div class="donut-wrap">
-        <div class="donut-graphic">
-          <svg class="donut-svg" viewBox="0 0 160 160">
-            <circle cx="80" cy="80" r="${r}" fill="none" stroke="var(--l)" stroke-width="22" opacity="0.35"></circle>
-            ${slicesHtml}
-          </svg>
-          <div class="donut-center">
-            <div class="donut-center-val">${fmt(total)}</div>
-            <div class="donut-center-lbl">总计</div>
-          </div>
-        </div>
-        <div class="donut-legend">${legendHtml}</div>
-      </div>
-    `;
-
-    const centerVal = el.querySelector('.donut-center-val') as HTMLElement;
-    const centerLbl = el.querySelector('.donut-center-lbl') as HTMLElement;
-    const slices = el.querySelectorAll('.donut-slice') as NodeListOf<SVGCircleElement>;
-    const legItems = el.querySelectorAll('.donut-item') as NodeListOf<HTMLElement>;
-    const legendEl = el.querySelector('.donut-legend') as HTMLElement | null;
-
-    const setFocus = (val: string, p: string, lbl: string) => {
-      if (centerVal) centerVal.textContent = p;
-      if (centerLbl) centerLbl.textContent = `${lbl} · ${val}`;
-    };
-    const resetFocus = () => {
-      if (centerVal) centerVal.textContent = fmt(total);
-      if (centerLbl) centerLbl.textContent = '总计';
-      slices.forEach((s) => {
-        s.style.opacity = '1';
-        s.style.strokeWidth = '22';
-      });
-      legItems.forEach((it) => (it.style.background = 'transparent'));
-    };
-
-    slices.forEach((s) => {
-      s.addEventListener('mouseenter', () => {
-        slices.forEach((o) => {
-          o.style.opacity = o === s ? '1' : '0.4';
-          o.style.strokeWidth = o === s ? '26' : '22';
-        });
-        legItems.forEach((it) => (it.style.background = it.dataset.idx === s.dataset.idx ? 'color-mix(in srgb,var(--p) 85%,var(--a))' : 'transparent'));
-        setFocus(s.dataset.val || '', s.dataset.pct || '', s.dataset.lbl || '');
-      });
-      s.addEventListener('mouseleave', resetFocus);
-    });
-
-    legItems.forEach((it) => {
-      it.addEventListener('mouseenter', () => {
-        const idx = it.dataset.idx;
-        slices.forEach((s) => {
-          s.style.opacity = s.dataset.idx === idx ? '1' : '0.4';
-          s.style.strokeWidth = s.dataset.idx === idx ? '26' : '22';
-        });
-        legItems.forEach((other) => {
-          other.style.background = other === it ? 'color-mix(in srgb,var(--p) 85%,var(--a))' : 'transparent';
-        });
-        setFocus(it.dataset.val || '', it.dataset.pct || '', it.dataset.lbl || '');
-      });
-    });
-
-    if (legendEl) {
-      legendEl.addEventListener('mouseleave', () => {
-        slices.forEach((s) => (s.style.strokeWidth = '22'));
-        resetFocus();
-      });
-    }
-  }
-
 
   private rankedTable(
     targetId: string,
@@ -2945,1958 +1945,528 @@ export class DashboardApp {
     `;
   }
 
-  private renderComponent(key: string): void {
-    if (!this.currentSlice) return;
-    const b = this.currentSlice.breakdowns;
-    const env = this.currentSlice.environment;
-    const d = this.currentSlice.distributions;
-    const geo = this.currentSlice.geo;
 
-    if (key === 'trend') {
-      this.drawCanvasChart();
-    } else if (key === 'webTrend') {
-      this.drawWebTrendChart();
-    } else if (key === 'platform') {
-      if (this.chartViews['platform'] === 'donut') this.donutChart('platformBars', d.platforms);
-      else this.renderBars('platformBars', d.platforms);
-    } else if (key === 'client') {
-      if (this.chartViews['client'] === 'donut') this.donutChart('clientBars', d.clients);
-      else this.renderBars('clientBars', d.clients);
-    } else if (key === 'country') {
-      if (this.chartViews['country'] === 'table') this.rankedTable('countryBars', geo.countries, '独立访客 (UV)');
-      else this.renderBars('countryBars', geo.countries);
-    } else if (key === 'region') {
-      if (this.chartViews['region'] === 'table') this.rankedTable('regionBars', geo.regions, '独立访客 (UV)');
-      else this.renderBars('regionBars', geo.regions);
-    } else if (key === 'device') {
-      if (this.chartViews['device'] === 'donut') this.donutChart('deviceBars', env.devices, undefined, undefined, formatDeviceLabel);
-      else this.renderBars('deviceBars', env.devices, undefined, undefined, formatDeviceLabel);
-    } else if (key === 'latency') {
-      if (this.chartViews['latency'] === 'donut') this.donutChart('latencyBars', b['latency_bucket'] || []);
-      else this.renderBars('latencyBars', b['latency_bucket'] || []);
-    } else if (key === 'exportFormat') {
-      if (this.chartViews['exportFormat'] === 'donut') this.donutChart('exportFormatBars', b['export_format'] || []);
-      else this.renderBars('exportFormatBars', b['export_format'] || []);
-    } else if (key === 'clipboard') {
-      if (this.chartViews['clipboard'] === 'donut') this.donutChart('clipboardModeBars', b['clipboard_mode'] || []);
-      else this.renderBars('clipboardModeBars', b['clipboard_mode'] || []);
-    } else if (key === 'requestedType') {
-      if (this.chartViews['requestedType'] === 'donut') this.donutChart('requestedTypeBars', b['requested_type'] || []);
-      else this.renderBars('requestedTypeBars', b['requested_type'] || []);
-    } else if (key === 'webCountry') {
-      const list = this.currentSlice.webGeo?.countries || geo.countries;
-      if (this.chartViews['webCountry'] === 'table') this.rankedTable('webCountryBars', list, '独立访客 (UV)');
-      else this.renderBars('webCountryBars', list);
-    } else if (key === 'webRegion') {
-      const list = this.currentSlice.webGeo?.regions || geo.regions;
-      if (this.chartViews['webRegion'] === 'table') this.rankedTable('webRegionBars', list, '独立访客 (UV)');
-      else this.renderBars('webRegionBars', list);
-    }
+  private metricCards(id: string, items: { label: string; value: string; note: string; delta?: string; tone?: string; spark?: (number | null)[] }[]): void {
+    const node = document.getElementById(id)!;
+    node.innerHTML = items.map((item) => {
+      const samples = item.spark || [];
+      const max = Math.max(1, ...samples.map((p) => p ?? 0));
+      const spark = samples.length > 1 && samples.some((p) => p !== null && p > 0)
+        ? `<svg class="mini-trend" viewBox="0 0 64 18" aria-hidden="true"><polyline fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" points="${samples.map((p, i) => p === null ? '' : `${i / (samples.length - 1) * 64},${17 - 15 * p / max}`).join(' ')}"/></svg>` : '';
+      return `<div class="card kpi-card">
+        <div class="kpi-label">${esc(item.label)}</div>
+        <div class="kpi-val">${esc(item.value)}</div>
+        <div class="kpi-caption"><span class="kpi-sub">${esc(item.note)}</span>${spark}</div>
+        ${item.delta ? `<span class="metric-note ${item.tone || ''}">${esc(item.delta)}</span>` : ''}
+      </div>`;
+    }).join('');
   }
 
   private renderOverviewTab(): void {
-    if (!this.currentSlice) return;
-    const ov = this.currentSlice.overview;
-    const dq = this.currentSlice.dataQuality;
-    const prev = this.currentSlice.previousOverview;
+    const slice = this.currentSlice!;
+    const o = slice.overview;
+    const completeComparison = this.comparePeriods ? slice.comparison : undefined;
+    const prev = completeComparison ? slice.previousOverview : undefined;
+    const current = slice.timeseries;
+    const success = o.playlist_success + o.user_success;
+    const successRate = o.resolve_request && success <= o.resolve_request ? pct(o.success_rate) : '—';
+    const validRequests = (r: Record<string, string | number>) => 'resolve_request' in r;
+    const delta = (now: number, before?: number) => !prev || before === undefined ? '' : countDelta(now, before);
+    const rateChange = prev?.resolve_request && successRate !== '—' ? rateDelta(o.success_rate, prev.success_rate) : '';
+    this.metricCards('overviewKpis', [
+      { label: '解析请求', value: fmt(o.resolve_request), note: '全端请求次数', delta: delta(o.resolve_request, prev?.resolve_request),
+        spark: current.slice(-16).map((r) => validRequests(r) ? Number(r.resolve_request) : null) },
+      { label: '解析成功率', value: successRate, note: fmt(o.resolve_failure) + ' 次失败', delta: rateChange,
+        tone: o.success_rate >= (prev?.success_rate ?? 0) ? 'best' : 'risk' },
+      { label: '处理曲目', value: fmt(o.tracks_processed), note: '按成功解析累计', delta: delta(o.tracks_processed, prev?.tracks_processed) },
+      { label: '导出与复制', value: fmt(o.export + o.clipboard),
+        note: `${fmt(o.export)} 导出 · ${fmt(o.clipboard)} 复制`,
+        delta: delta(o.export + o.clipboard, prev ? prev.export + prev.clipboard : undefined),
+        spark: current.slice(-16).map((r) => Number(r.export || 0) + Number(r.clipboard || 0)) },
+    ]);
 
-    // 1. Action Alerts Banner
-    const alertsEl = document.getElementById('overviewAlerts');
-    if (alertsEl) {
-      const alertItems: string[] = [];
-      if (ov.pending_feedback > 0) {
-        alertItems.push(`
-          <div class="card" style="display:flex;align-items:center;justify-content:space-between;padding:10px 14px;background:color-mix(in srgb,var(--r) 10%,var(--p));border:1px solid var(--r);border-radius:6px">
-            <div style="display:flex;align-items:center;gap:8px">
-              <span style="font-size:16px">🐛</span>
-              <span><strong>待审歌单待处理:</strong> 发现 <strong>${ov.pending_feedback}</strong> 条用户上报失败歌单，需排查修复。</span>
-            </div>
-            <button class="ghost btn-sm" data-action-jump="feedback" style="cursor:pointer;color:var(--r);font-weight:600">前往排查处理 ▶</button>
-          </div>
-        `);
-      }
-      if (dq.status === 'error') {
-        const badCount = dq.checks.filter((c) => !c.ok).length;
-        alertItems.push(`
-          <div class="card" style="display:flex;align-items:center;justify-content:space-between;padding:10px 14px;background:color-mix(in srgb,var(--w) 12%,var(--p));border:1px solid var(--w);border-radius:6px">
-            <div style="display:flex;align-items:center;gap:8px">
-              <span style="font-size:16px">🚨</span>
-              <span><strong>数据守恒告警:</strong> 发现 <strong>${badCount}</strong> 项守恒校验未通过，数据可能存在断层或双重统计。</span>
-            </div>
-            <button class="ghost btn-sm" data-action-expand-dq="true" style="cursor:pointer;color:var(--w);font-weight:600">展开核验详情 ▼</button>
-          </div>
-        `);
-      }
-      if (ov.resolve_request > 0 && ov.success_rate < 80) {
-        alertItems.push(`
-          <div class="card" style="display:flex;align-items:center;justify-content:space-between;padding:10px 14px;background:color-mix(in srgb,var(--w) 10%,var(--p));border:1px solid var(--w);border-radius:6px">
-            <div style="display:flex;align-items:center;gap:8px">
-              <span style="font-size:16px">⚠️</span>
-              <span><strong>解析成功率偏低:</strong> 当前成功率仅 <strong>${pct(ov.success_rate)}</strong>，低于 80% 预警阈值。</span>
-            </div>
-            <button class="ghost btn-sm" data-action-jump="reliability" style="cursor:pointer;color:var(--w);font-weight:600">查看失败链路 ▶</button>
-          </div>
-        `);
-      }
-      alertsEl.innerHTML = alertItems.join('');
-      alertsEl.style.display = alertItems.length > 0 ? 'flex' : 'none';
-      alertsEl.style.flexDirection = 'column';
-      alertsEl.style.gap = '8px';
+    const withFailures = slice.resolveMatrix
+      .filter((row) => row.requests >= LOW_SAMPLE && row.failures > 0)
+      .sort((a, b) => (prev ? (b.failures - (b.previous?.failures || 0)) - (a.failures - (a.previous?.failures || 0)) : 0)
+        || b.failures - a.failures);
+    const top = withFailures[0];
+    const increase = top ? top.failures - (top.previous?.failures || 0) : 0;
+    const summary = document.getElementById('overviewSummary')!;
+    if (!o.resolve_request) {
+      summary.textContent = '所选时段没有已记录的解析请求。可换一个日期范围查看。';
+    } else {
+      summary.innerHTML = `所选时段共解析 <strong>${fmt(o.resolve_request)}</strong> 次，成功率 <strong>${successRate}</strong>。` +
+        (prev && top && increase > 0 ? ` 失败增量最多的是 <strong>${esc(formatHumanLabel(top.category))} · ${esc(formatHumanLabel(top.channel))}</strong>（+${fmt(increase)} 次）。` : '');
+    }
+    this.renderResolvePlot('overviewTrend', true);
 
-      alertsEl.querySelectorAll('[data-action-jump]').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          const target = (btn as HTMLElement).dataset.actionJump;
-          if (target) this.switchPage(target);
-        });
-      });
-      alertsEl.querySelectorAll('[data-action-expand-dq]').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          const details = document.getElementById('qualityDetails') as HTMLDetailsElement | null;
-          if (details) details.open = true;
-        });
+    const tasks: { title: string; detail: string; tone: string; go: () => void }[] = [];
+    if (top && (!prev || increase > 0)) {
+      tasks.push({
+        title: formatHumanLabel(top.category) + ' · ' + formatHumanLabel(top.channel),
+        detail: `${fmt(top.failures)} 次失败 / ${fmt(top.requests)} 次请求${prev && increase > 0 ? '，比上期多 ' + fmt(increase) + ' 次' : ''}`,
+        tone: 'risk', go: () => this.drillTo('reliability', { platform: top.category, channel: top.channel }),
       });
     }
+    if (o.pending_feedback > 0) tasks.push({
+      title: fmt(o.pending_feedback) + ' 条反馈待处理', detail: '当前积压，不受总览日期限制', tone: 'warn',
+      go: () => {
+        this.currentFbStatus = 'pending';
+        this.currentFbErrorCode = '';
+        this.setPreset('all', false);
+        this.drillTo('feedback', {});
+      },
+    });
+    if (o.rate_limited > 0) tasks.push({
+      title: fmt(o.rate_limited) + ' 次 429 限流', detail: '打开限流与隔离查看端点；不代表全是异常流量', tone: 'normal',
+      go: () => this.drillTo('security', {}),
+    });
+    const stale = snapshotStatus(slice.generatedAt, slice.dataQuality.latestDate);
+    if (stale === 'stale') tasks.push({
+      title: '当前快照较旧', detail: '查看统计日或手动刷新快照', tone: 'warn', go: () => {
+        const menu = document.getElementById('dataMenu') as HTMLDetailsElement;
+        menu.open = true;
+        menu.querySelector('summary')?.focus();
+        menu.scrollIntoView({ block: 'start' });
+      },
+    });
+    if (slice.dataQuality.status === 'error') tasks.push({
+      title: '统计口径需要核对', detail: '核心计数或数据完整性检查未通过', tone: 'risk', go: () => {
+        const quality = document.getElementById('qualityDetails') as HTMLDetailsElement;
+        quality.open = true;
+        quality.querySelector('summary')?.focus();
+        quality.scrollIntoView({ block: 'start' });
+      },
+    });
+    const alerts = document.getElementById('overviewAlerts')!;
+    alerts.innerHTML = tasks.length ? tasks.map((task) => `<button type="button" class="signal" data-tone="${task.tone}">
+      <i aria-hidden="true"></i><span><strong>${esc(task.title)}</strong><small>${esc(task.detail)}</small></span><span class="signal-arrow" aria-hidden="true">↗</span>
+    </button>`).join('') : `<div class="insights-empty">${current.length ? '暂无需要处理的事项' : '当前范围无统计，暂无可判断的异常'}</div>`;
+    alerts.querySelectorAll<HTMLButtonElement>('button').forEach((button, i) => {
+      button.onclick = (event) => { event.stopPropagation(); tasks[i].go(); };
+    });
 
-    // 2. Actionable KPIs with Period Comparison Deltas
-    const calcDelta = (curr: number, prevVal: number | undefined, isRate = false): { text: string; color: string } => {
-      if (prevVal === undefined || prevVal === null) return { text: '—', color: 'var(--m)' };
-      const diff = curr - prevVal;
-      if (diff === 0) return { text: '— 持平', color: 'var(--m)' };
-      const sign = diff > 0 ? '+' : '';
-      if (isRate) {
-        const text = `${sign}${diff.toFixed(1)}% vs 上期`;
-        return { text, color: diff > 0 ? 'var(--g)' : 'var(--r)' };
-      }
-      const pctVal = prevVal > 0 ? ((diff / prevVal) * 100).toFixed(1) + '%' : null;
-      const text = pctVal ? `${sign}${pctVal} vs 上期` : `${sign}${diff} vs 上期`;
-      return { text, color: diff > 0 ? 'var(--g)' : 'var(--r)' };
+    this.renderMatrix();
+    this.renderMovers();
+    const qualityLabels: Record<string, string> = {
+      resolve_invariant: '解析请求与终态合计', export_breakdown: '导出量与格式合计',
+      clipboard_breakdown: '复制量与模式合计', forbidden_rollups: '原始汇总键检查',
     };
-
-    const reqDelta = calcDelta(ov.resolve_request, prev?.resolve_request);
-    const succRateDelta = calcDelta(ov.success_rate, prev?.success_rate, true);
-    const exportTotal = ov.export + ov.clipboard;
-    const prevExportTotal = prev ? prev.export + prev.clipboard : undefined;
-    const exportDelta = calcDelta(exportTotal, prevExportTotal);
-    const uvDelta = calcDelta(ov.visitor_unique, prev?.visitor_unique);
-    const fbDelta = prev ? ov.pending_feedback - prev.pending_feedback : 0;
-    const rateLimitDelta = calcDelta(ov.rate_limited, prev?.rate_limited);
-
-    const kpiItems = [
-      {
-        label: '解析请求总量',
-        val: fmt(ov.resolve_request),
-        sub: '歌单解析总请求',
-        delta: reqDelta.text,
-        deltaColor: reqDelta.color,
-        color: 'var(--t)',
-        jump: 'usage',
-        actionHint: '使用偏好 →',
-      },
-      {
-        label: '端到端成功率',
-        val: pct(ov.success_rate),
-        sub: `失败 ${fmt(ov.resolve_failure)} 次`,
-        delta: succRateDelta.text,
-        deltaColor: succRateDelta.color,
-        color: ov.success_rate >= 80 ? 'var(--g)' : 'var(--w)',
-        jump: 'reliability',
-        actionHint: '排查异常 →',
-      },
-      {
-        label: '导出与快速复制',
-        val: fmt(exportTotal),
-        sub: `${fmt(ov.export)} 导出 · ${fmt(ov.clipboard)} 剪贴`,
-        delta: exportDelta.text,
-        deltaColor: exportDelta.color,
-        color: 'var(--a)',
-        jump: 'usage',
-        actionHint: '格式偏好 →',
-      },
-      {
-        label: '官网访客 (UV)',
-        val: fmt(ov.visitor_unique),
-        sub: `${fmt(ov.page_view)} 浏览量 (PV)`,
-        delta: uvDelta.text,
-        deltaColor: uvDelta.color,
-        color: 'var(--a)',
-        jump: 'web',
-        actionHint: '官网流量 →',
-      },
-      {
-        label: '待排查歌单反馈',
-        val: fmt(ov.pending_feedback),
-        sub: ov.pending_feedback > 0 ? '需要跟进修复' : '暂无待处理',
-        delta: fbDelta === 0 ? '— 持平' : `${fbDelta > 0 ? '+' : ''}${fbDelta} 待办`,
-        deltaColor: ov.pending_feedback > 0 ? 'var(--r)' : 'var(--g)',
-        color: ov.pending_feedback > 0 ? 'var(--r)' : 'var(--g)',
-        jump: 'feedback',
-        actionHint: '处理工作台 →',
-      },
-      {
-        label: '安全异常与拦截',
-        val: fmt(ov.rate_limited),
-        sub: ov.rate_limited > 0 ? '触发 429 频控' : '未触发限流',
-        delta: rateLimitDelta.text,
-        deltaColor: ov.rate_limited > (prev?.rate_limited || 0) ? 'var(--w)' : 'var(--g)',
-        color: ov.rate_limited > 0 ? 'var(--w)' : 'var(--t)',
-        jump: 'security',
-        actionHint: '风控日志 →',
-      },
-    ];
-
-    const kpiEl = document.getElementById('overviewKpis');
-    if (kpiEl) {
-      kpiEl.innerHTML = kpiItems
-        .map(
-          (k) => `
-          <div class="card kpi-card" data-jump="${k.jump}" style="cursor:pointer;transition:transform 0.15s, border-color 0.15s" title="点击进入 ${k.jump} 详情">
-            <div style="display:flex;justify-content:space-between;align-items:center">
-              <div class="kpi-label">${esc(k.label)}</div>
-              <div style="font-size:11px;font-weight:600;color:${k.deltaColor}">${esc(k.delta)}</div>
-            </div>
-            <div class="kpi-val" style="color:${k.color}">${esc(k.val)}</div>
-            <div style="display:flex;justify-content:space-between;align-items:center;font-size:11px">
-              <span class="kpi-sub">${esc(k.sub)}</span>
-              <span style="color:var(--t);font-size:10px">${esc(k.actionHint)}</span>
-            </div>
-          </div>
-        `,
-        )
-        .join('');
-
-      kpiEl.querySelectorAll('.kpi-card[data-jump]').forEach((el) => {
-        el.addEventListener('click', () => {
-          const target = (el as HTMLElement).dataset.jump;
-          if (target) this.switchPage(target);
-        });
-      });
-    }
-
-    // Pending feedback nav badge
-    const navBadge = document.getElementById('navPendingBadge');
-    if (navBadge) {
-      if (ov.pending_feedback > 0) {
-        navBadge.style.display = 'inline-block';
-        navBadge.textContent = String(ov.pending_feedback);
-      } else {
-        navBadge.style.display = 'none';
-      }
-    }
-
-    // Multi-view charts
-    this.renderComponent('platform');
-    this.renderComponent('client');
-    this.renderComponent('country');
-    this.renderComponent('region');
-
-    // 3. Compact Data Quality Summary & Collapsible Details
-    const qSumEl = document.getElementById('qualitySummary');
-    const qDetails = document.getElementById('qualityDetails') as HTMLDetailsElement | null;
-    const isHealthy = dq.status === 'healthy';
-    if (qSumEl) {
-      if (isHealthy) {
-        qSumEl.innerHTML = `
-          <div style="padding:10px 12px;background:color-mix(in srgb,var(--g) 8%,var(--p));border:1px solid color-mix(in srgb,var(--g) 25%,transparent);border-radius:6px;font-size:12px;color:var(--g);display:flex;align-items:center;gap:8px">
-            <span style="font-size:16px">✅</span>
-            <span>数据守恒与完整性校验全部正常 (8/8 Passed) · 聚合闭环完整</span>
-          </div>
-        `;
-        if (qDetails) qDetails.open = false;
-      } else {
-        const badCount = dq.checks.filter((c) => !c.ok).length;
-        qSumEl.innerHTML = `
-          <div style="padding:10px 12px;background:color-mix(in srgb,var(--r) 10%,var(--p));border:1px solid var(--r);border-radius:6px;font-size:12px;color:var(--r);display:flex;align-items:center;gap:8px">
-            <span style="font-size:16px">⚠️</span>
-            <span>发现 <strong>${badCount}</strong> 项守恒异常，已自动展开下方校验明细</span>
-          </div>
-        `;
-        if (qDetails) qDetails.open = true;
-      }
-    }
-
-    const qEl = document.getElementById('qualityChecks');
-    if (qEl) {
-      qEl.innerHTML = dq.checks
-        .map(
-          (c) => `
-          <div style="display:flex;justify-content:space-between;align-items:center;padding:6px 0;border-bottom:1px solid var(--l);font-size:12px">
-            <div>
-              <span style="font-weight:600;font-family:var(--mono)">${esc(c.id)}</span>
-              <div class="muted" style="font-size:11px">${esc(c.note)}</div>
-            </div>
-            <span class="badge ${c.ok ? 'resolved' : 'pending'}" style="font-size:11px">${c.ok ? '✔ PASSED' : '✖ MISMATCH'}</span>
-          </div>
-        `,
-        )
-        .join('');
-    }
+    const checks = slice.dataQuality.checks;
+    document.getElementById('qualitySummary')!.textContent = current.length || slice.dataQuality.status === 'error'
+      ? `· ${checks.filter((x) => x.ok && !x.skipped).length} 项通过 · ${checks.filter((x) => !x.ok && !x.skipped).length} 项待核对 · ${checks.filter((x) => x.skipped).length} 项跳过`
+      : '· 当前无统计';
+    document.getElementById('qualityChecks')!.innerHTML = checks.map((item) =>
+      `<p class="muted"><strong>${esc(qualityLabels[item.id] || item.id)}</strong> · ${item.skipped ? '当前筛选下不检查' : item.ok ? '计数一致' :
+        '预期 ' + fmt(item.expected) + '，记录 ' + fmt(item.actual)}</p>`).join('');
   }
 
-  private drawCanvasChart(): void {
-    if (!this.currentSlice) return;
-    const canvas = document.getElementById('trendCanvas') as HTMLCanvasElement;
-    if (!canvas) return;
-
-    const data =
-      this.currentSlice.hourlyTimeseries.length > 0
-        ? this.currentSlice.hourlyTimeseries
-        : this.currentSlice.timeseries;
-
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-
-    const dpr = window.devicePixelRatio || 1;
-    const rect = canvas.getBoundingClientRect();
-    canvas.width = rect.width * dpr;
-    canvas.height = rect.height * dpr;
-    ctx.scale(dpr, dpr);
-
-    const w = rect.width;
-    const h = rect.height;
-    ctx.clearRect(0, 0, w, h);
-
-    if (data.length === 0) {
-      ctx.fillStyle = '#94a3b8';
-      ctx.font = '12px system-ui';
-      ctx.textAlign = 'center';
-      ctx.fillText('当前时间范围无趋势数据', w / 2, h / 2);
-      return;
-    }
-
-    const padLeft = 40;
-    const padRight = 20;
-    const padTop = 20;
-    const padBottom = 30;
-
-    const isBarView = this.chartViews['trend'] === 'bar';
-    let maxVal = 1;
-    for (const d of data) {
-      const ok = Number(d.playlist_success || 0) + Number(d.user_success || 0);
-      const fail = Number(d.resolve_failure || 0);
-      const ref = Math.max(ok, fail);
-      if (ref > maxVal) maxVal = ref;
-    }
-    maxVal = Math.ceil(maxVal * 1.15);
-
-    const plotW = w - padLeft - padRight;
-    const plotH = h - padTop - padBottom;
-    const halfH = plotH / 2;
-    const yBase = padTop + halfH;
-
-    const getX = (i: number) => {
-      if (data.length <= 1) return padLeft + plotW / 2;
-      return padLeft + (plotW / (data.length - 1)) * i;
-    };
-    const getY = (val: number) => padTop + plotH - (val / maxVal) * plotH;
-
-    if (isBarView) {
-      // Draw grid lines: 2 dashed levels above baseline, 1 solid baseline, 2 dashed levels below baseline
-      ctx.strokeStyle = 'rgba(226, 232, 240, 0.6)';
-      ctx.lineWidth = 1;
-      ctx.fillStyle = '#94a3b8';
-      ctx.font = '10px monospace';
-      ctx.textAlign = 'right';
-
-      ctx.setLineDash([3, 3]);
-      const levels = [
-        { y: padTop, label: String(maxVal) },
-        { y: padTop + halfH / 2, label: String(Math.round(maxVal / 2)) },
-        { y: yBase + halfH / 2, label: String(Math.round(maxVal / 2)) },
-        { y: padTop + plotH, label: String(maxVal) },
-      ];
-      levels.forEach((l) => {
-        ctx.beginPath();
-        ctx.moveTo(padLeft, l.y);
-        ctx.lineTo(w - padRight, l.y);
-        ctx.stroke();
-        ctx.fillText(l.label, padLeft - 6, l.y + 3);
-      });
-      ctx.setLineDash([]);
-
-      // Central baseline
-      ctx.strokeStyle = 'rgba(148, 163, 184, 0.75)';
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.moveTo(padLeft, yBase);
-      ctx.lineTo(w - padRight, yBase);
-      ctx.stroke();
-      ctx.fillText('0', padLeft - 6, yBase + 3);
-
-      const stepX = plotW / Math.max(1, data.length);
-      const barW = Math.max(4, Math.min(22, stepX * 0.65));
-      data.forEach((d, i) => {
-        const ok = Number(d.playlist_success || 0) + Number(d.user_success || 0);
-        const fail = Number(d.resolve_failure || 0);
-        const cx = getX(i);
-        const x0 = cx - barW / 2;
-        const okH = (ok / maxVal) * halfH;
-        const failH = (fail / maxVal) * halfH;
-
-        // Success: green bar extends UP from yBase
-        if (okH > 0) {
-          ctx.fillStyle = '#10b981';
-          ctx.fillRect(x0, yBase - okH, barW, okH);
-        }
-        // Failure: red bar extends DOWN from yBase
-        if (failH > 0) {
-          ctx.fillStyle = '#ef4444';
-          ctx.fillRect(x0, yBase, barW, failH);
-        }
-
-        if (this.activeTrendIdx === i) {
-          ctx.strokeStyle = '#3b82f6';
-          ctx.lineWidth = 1.5;
-          const boxTop = okH > 0 ? yBase - okH : yBase;
-          const boxHeight = (okH > 0 ? okH : 0) + (failH > 0 ? failH : 0);
-          ctx.strokeRect(x0 - 2, boxTop - 2, barW + 4, Math.max(4, boxHeight + 4));
-        }
-      });
-    } else {
-      // Draw grid lines
-      ctx.strokeStyle = 'rgba(226, 232, 240, 0.6)';
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      for (let i = 0; i <= 4; i++) {
-        const y = padTop + (plotH / 4) * i;
-        ctx.moveTo(padLeft, y);
-        ctx.lineTo(w - padRight, y);
-
-        ctx.fillStyle = '#94a3b8';
-        ctx.font = '10px monospace';
-        ctx.textAlign = 'right';
-        const labelVal = Math.round(maxVal * (1 - i / 4));
-        ctx.fillText(String(labelVal), padLeft - 6, y + 3);
-      }
-      ctx.stroke();
-
-      // Draw Success Line
-      ctx.strokeStyle = '#10b981';
-      ctx.lineWidth = 2.5;
-      ctx.beginPath();
-      data.forEach((d, i) => {
-        const ok = Number(d.playlist_success || 0) + Number(d.user_success || 0);
-        const x = getX(i);
-        const y = getY(ok);
-        if (i === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
-      });
-      ctx.stroke();
-
-      // Draw Failure Line
-      ctx.strokeStyle = '#ef4444';
-      ctx.lineWidth = 2.5;
-      ctx.beginPath();
-      data.forEach((d, i) => {
-        const fail = Number(d.resolve_failure || 0);
-        const x = getX(i);
-        const y = getY(fail);
-        if (i === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
-      });
-      ctx.stroke();
-
-      if (this.activeTrendIdx >= 0 && this.activeTrendIdx < data.length) {
-        const snapX = getX(this.activeTrendIdx);
-        ctx.strokeStyle = '#3b82f6';
-        ctx.lineWidth = 1.5;
-        ctx.setLineDash([4, 4]);
-        ctx.beginPath();
-        ctx.moveTo(snapX, padTop);
-        ctx.lineTo(snapX, padTop + plotH);
-        ctx.stroke();
-        ctx.setLineDash([]);
-      }
-    }
-
-    // Draw X-axis labels
-    ctx.fillStyle = '#94a3b8';
-    ctx.font = '10px system-ui';
-    ctx.textAlign = 'center';
-    const step = Math.ceil(data.length / 8);
-    data.forEach((d, i) => {
-      if (i % step === 0 || i === data.length - 1) {
-        const x = getX(i);
-        const label = d.hour !== undefined ? `${d.hour}:00` : String(d.date || '').slice(5);
-        ctx.fillText(label, x, h - 8);
-      }
+  private renderResolvePlot(id: string, drill = false): void {
+    const slice = this.currentSlice!;
+    const points = trendPoints(slice, 'resolve', this.comparePeriods);
+    renderPlot(document.getElementById(id)!, points, {
+      label: '解析请求与失败率', primary: '成功解析', secondary: '失败', stacked: true, quality: true,
+      previous: points.some((p) => p.previous != null) ? '上期请求' : undefined,
+      onDay: drill ? (date) => this.drillTo('reliability', {}, date) : undefined,
     });
   }
 
-  private drawWebTrendChart(): void {
-    if (!this.currentSlice) return;
-    const canvas = document.getElementById('webTrendCanvas') as HTMLCanvasElement | null;
-    if (!canvas) return;
-
-    const isSingleDay = this.currentSlice.filters.from === this.currentSlice.filters.to;
-    const data = isSingleDay
-      ? (this.currentSlice.webHourlyTimeseries || [])
-      : (this.currentSlice.webTimeseries || []);
-    const prevData = isSingleDay
-      ? (this.currentSlice.previousWebHourlyTimeseries || [])
-      : (this.currentSlice.previousWebTimeseries || []);
-
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-
-    const dpr = window.devicePixelRatio || 1;
-    const rect = canvas.getBoundingClientRect();
-    canvas.width = rect.width * dpr;
-    canvas.height = rect.height * dpr;
-    ctx.scale(dpr, dpr);
-
-    const w = rect.width;
-    const h = rect.height;
-    ctx.clearRect(0, 0, w, h);
-
-    if (data.length === 0) {
-      ctx.fillStyle = '#94a3b8';
-      ctx.font = '12px system-ui';
-      ctx.textAlign = 'center';
-      ctx.fillText('当前时间范围无官网流量趋势数据', w / 2, h / 2);
+  private renderMatrix(): void {
+    const slice = this.currentSlice!;
+    const known = ['web', 'cli', 'plugin', 'api'];
+    const others = Array.from(new Set(slice.resolveMatrix
+      .filter((row) => row.requests > 0 && !known.includes(row.channel))
+      .map((row) => row.channel)));
+    const channels = [...known, ...others];
+    const platforms = platformMovers(slice.resolveMatrix).filter((p) => p.requests > 0)
+      .sort((a, b) => b.requests - a.requests);
+    const cells = new Map(slice.resolveMatrix.map((row) => [JSON.stringify([row.category, row.channel]), row]));
+    const select = document.getElementById('matrixMetric') as HTMLSelectElement;
+    const target = document.getElementById('resolveMatrix')!;
+    if (!platforms.length) {
+      target.innerHTML = '<div class="insights-empty">没有可对比的平台请求</div>';
       return;
     }
+    target.innerHTML = `<table class="matrix">
+      <caption>色块按成功率分段（98% / 93%）；少于 ${LOW_SAMPLE} 次不着色，“—”表示无请求。</caption>
+      <thead><tr><th scope="col">音乐平台</th>${channels.map((c) => `<th scope="col">${esc(channelLabel(c))}</th>`).join('')}</tr></thead>
+      <tbody>${platforms.map((p) => `<tr><th scope="row">${esc(formatHumanLabel(p.category))}</th>${channels.map((channel) => {
+        const entry = cells.get(JSON.stringify([p.category, channel]));
+        const desc = describeCell(entry);
+        const label = channelLabel(channel);
+        if (!entry?.requests) return `<td data-label="${esc(label)}"><span class="cell absent">—</span></td>`;
+        const value = select.value === 'requests' ? fmt(entry.requests) : select.value === 'failures' ? fmt(entry.failures) : desc.label;
+        const note = select.value === 'requests' ? desc.label : fmt(entry.requests) + ' 次';
+        const title = `${formatHumanLabel(p.category)} · ${label}：${fmt(entry.requests)} 请求 / ${fmt(entry.success)} 成功 / ${fmt(entry.failures)} 失败` +
+          (entry.requests < LOW_SAMPLE ? ' · 低样本' : '') +
+          (this.comparePeriods && slice.comparison ? ` · 上期 ${fmt(entry.previous?.requests)} 请求` : '');
+        return `<td data-label="${esc(label)}"><button type="button" class="cell ${desc.kind}" title="${esc(title)}"
+          aria-label="${esc(title)}，查看解析质量" data-platform="${esc(p.category)}" data-channel="${esc(channel)}">
+          <strong>${value}</strong><small>${note}</small></button></td>`;
+      }).join('')}</tr>`).join('')}</tbody>
+    </table>`;
+    target.querySelectorAll<HTMLButtonElement>('button').forEach((btn) => {
+      btn.onclick = () => this.drillTo('reliability', { platform: btn.dataset.platform, channel: btn.dataset.channel });
+    });
+  }
 
-    const padLeft = 45;
-    const padRight = 20;
-    const padTop = 20;
-    const padBottom = 30;
-    const plotW = w - padLeft - padRight;
-    const plotH = h - padTop - padBottom;
-
-    let maxVal = 1;
-    for (const d of data) {
-      const pv = Number(d.page_view || 0);
-      const uv = Number(d.visitor_unique || 0);
-      if (pv > maxVal) maxVal = pv;
-      if (uv > maxVal) maxVal = uv;
+  private renderMovers(): void {
+    const slice = this.currentSlice!;
+    const canCompare = Boolean(this.comparePeriods && slice.comparison);
+    const rows = platformMovers(slice.resolveMatrix)
+      .filter((p) => canCompare ? p.delta !== 0 : p.failures > 0)
+      .sort((a, b) => (canCompare ? Math.abs(b.delta) - Math.abs(a.delta) : b.failures - a.failures))
+      .slice(0, 6);
+    const host = document.getElementById('platformMovers')!;
+    if (!rows.length) {
+      host.innerHTML = `<div class="insights-empty">${canCompare ? '未出现平台请求量变化' : '无可比上期或没有失败记录'}</div>`;
+      return;
     }
-    if (this.webCompareMode && prevData) {
-      for (const d of prevData) {
-        const pv = Number(d.page_view || 0);
-        const uv = Number(d.visitor_unique || 0);
-        if (pv > maxVal) maxVal = pv;
-        if (uv > maxVal) maxVal = uv;
-      }
-    }
-    maxVal = Math.ceil(maxVal * 1.15);
-
-    const getX = (i: number, len = data.length) => {
-      if (len <= 1) return padLeft + plotW / 2;
-      return padLeft + (plotW / (len - 1)) * i;
-    };
-    const getY = (val: number) => padTop + plotH - (val / maxVal) * plotH;
-
-    // Grid lines
-    ctx.strokeStyle = 'rgba(226, 232, 240, 0.6)';
-    ctx.lineWidth = 1;
-    ctx.fillStyle = '#94a3b8';
-    ctx.font = '10px monospace';
-    ctx.textAlign = 'right';
-
-    for (let i = 0; i <= 4; i++) {
-      const y = padTop + (plotH / 4) * i;
-      ctx.beginPath();
-      ctx.moveTo(padLeft, y);
-      ctx.lineTo(w - padRight, y);
-      ctx.stroke();
-
-      const labelVal = Math.round(maxVal * (1 - i / 4));
-      ctx.fillText(String(labelVal), padLeft - 6, y + 3);
-    }
-
-    const isBar = this.chartViews['webTrend'] === 'bar';
-
-    if (isBar) {
-      const stepX = plotW / Math.max(1, data.length);
-      const barW = Math.max(2, Math.min(14, stepX * 0.38));
-      data.forEach((d, i) => {
-        const pv = Number(d.page_view || 0);
-        const uv = Number(d.visitor_unique || 0);
-        const cx = getX(i);
-        const pvH = (pv / maxVal) * plotH;
-        const uvH = (uv / maxVal) * plotH;
-
-        // PV bar (blue)
-        ctx.fillStyle = '#206bc4';
-        ctx.fillRect(cx - barW - 1, padTop + plotH - pvH, barW, pvH);
-
-        // UV bar (green)
-        ctx.fillStyle = '#10b981';
-        ctx.fillRect(cx + 1, padTop + plotH - uvH, barW, uvH);
-
-        if (this.activeWebTrendIdx === i) {
-          ctx.strokeStyle = '#3b82f6';
-          ctx.lineWidth = 1.5;
-          ctx.strokeRect(cx - barW - 3, padTop, barW * 2 + 6, plotH);
-        }
-      });
-    } else {
-      // Line view
-      if (this.webCompareMode && prevData.length > 0) {
-        ctx.setLineDash([4, 4]);
-
-        // Previous PV
-        ctx.strokeStyle = 'rgba(32, 107, 196, 0.4)';
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        prevData.forEach((d, i) => {
-          const val = Number(d.page_view || 0);
-          const x = getX(i, prevData.length);
-          const y = getY(val);
-          if (i === 0) ctx.moveTo(x, y);
-          else ctx.lineTo(x, y);
-        });
-        ctx.stroke();
-
-        // Previous UV
-        ctx.strokeStyle = 'rgba(16, 185, 129, 0.4)';
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        prevData.forEach((d, i) => {
-          const val = Number(d.visitor_unique || 0);
-          const x = getX(i, prevData.length);
-          const y = getY(val);
-          if (i === 0) ctx.moveTo(x, y);
-          else ctx.lineTo(x, y);
-        });
-        ctx.stroke();
-
-        ctx.setLineDash([]);
-      }
-
-      // Current PV Line (Blue)
-      ctx.strokeStyle = '#206bc4';
-      ctx.lineWidth = 2.5;
-      ctx.beginPath();
-      data.forEach((d, i) => {
-        const val = Number(d.page_view || 0);
-        const x = getX(i);
-        const y = getY(val);
-        if (i === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
-      });
-      ctx.stroke();
-
-      // Current UV Line (Green)
-      ctx.strokeStyle = '#10b981';
-      ctx.lineWidth = 2.5;
-      ctx.beginPath();
-      data.forEach((d, i) => {
-        const val = Number(d.visitor_unique || 0);
-        const x = getX(i);
-        const y = getY(val);
-        if (i === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
-      });
-      ctx.stroke();
-
-      // Active Hover crosshair
-      if (this.activeWebTrendIdx >= 0 && this.activeWebTrendIdx < data.length) {
-        const snapX = getX(this.activeWebTrendIdx);
-        ctx.strokeStyle = '#3b82f6';
-        ctx.lineWidth = 1.5;
-        ctx.setLineDash([4, 4]);
-        ctx.beginPath();
-        ctx.moveTo(snapX, padTop);
-        ctx.lineTo(snapX, padTop + plotH);
-        ctx.stroke();
-        ctx.setLineDash([]);
-
-        const d = data[this.activeWebTrendIdx];
-        const pvY = getY(Number(d.page_view || 0));
-        const uvY = getY(Number(d.visitor_unique || 0));
-
-        ctx.fillStyle = '#206bc4';
-        ctx.beginPath();
-        ctx.arc(snapX, pvY, 4, 0, Math.PI * 2);
-        ctx.fill();
-
-        ctx.fillStyle = '#10b981';
-        ctx.beginPath();
-        ctx.arc(snapX, uvY, 4, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    }
-
-    // X-axis labels
-    ctx.fillStyle = '#94a3b8';
-    ctx.font = '10px system-ui';
-    ctx.textAlign = 'center';
-    const step = Math.max(1, Math.ceil(data.length / (isSingleDay ? 8 : 7)));
-    data.forEach((d, i) => {
-      if (i % step === 0 || i === data.length - 1) {
-        const x = getX(i);
-        const label = d.hour !== undefined ? `${d.hour}:00` : String(d.date || '').slice(5);
-        ctx.fillText(label, x, h - 8);
-      }
+    const max = Math.max(1, ...rows.map((p) => canCompare ? Math.abs(p.delta) : p.failures));
+    host.innerHTML = `<p class="muted">${canCompare ? '解析请求相对上期的增减' : '没有可比上期时，显示当前失败次数。'}</p>` +
+      rows.map((p) => {
+        const count = canCompare ? p.delta : p.failures;
+        return `<div class="mover" data-drop="${canCompare && count < 0}">
+          <button type="button" class="rank-action" data-mover="${esc(p.category)}">${esc(formatHumanLabel(p.category))}</button>
+          <strong>${count > 0 && canCompare ? '+' : ''}${fmt(count)}</strong>
+          <div class="track" aria-hidden="true"><div class="fill" style="width:${100 * Math.abs(count) / max}%"></div></div>
+        </div>`;
+      }).join('');
+    host.querySelectorAll<HTMLButtonElement>('[data-mover]').forEach((btn) => {
+      btn.onclick = () => this.drillTo(canCompare ? 'usage' : 'reliability', { platform: btn.dataset.mover });
     });
   }
 
   private renderWebTab(): void {
-    if (!this.currentSlice) return;
-    const b = this.currentSlice.breakdowns;
-    const env = this.currentSlice.environment;
-    const ov = this.currentSlice.overview;
-    const prevWeb = this.currentSlice.previousWebOverview;
-    const isSingleDay = this.currentSlice.filters.from === this.currentSlice.filters.to;
-    const pv = ov.page_view || 0;
-    const uv = ov.visitor_unique || 0;
-    const depth = uv > 0 ? (pv / uv).toFixed(1) : '1.0';
-
-    const calcDelta = (curr: number, prevVal: number | undefined): { text: string; color: string } => {
-      if (prevVal === undefined || prevVal === null) return { text: '—', color: 'var(--m)' };
-      const diff = curr - prevVal;
-      if (diff === 0) return { text: '— 持平', color: 'var(--m)' };
-      const sign = diff > 0 ? '+' : '';
-      const pctVal = prevVal > 0 ? ((diff / prevVal) * 100).toFixed(1) + '%' : null;
-      const text = pctVal ? `${sign}${pctVal} vs 上期` : `${sign}${diff} vs 上期`;
-      return { text, color: diff > 0 ? 'var(--g)' : 'var(--r)' };
-    };
-
-    const pvDelta = calcDelta(pv, prevWeb?.page_view);
-    const uvDelta = calcDelta(uv, prevWeb?.visitor_unique);
-    const prevDepth = prevWeb && prevWeb.visitor_unique > 0 ? (prevWeb.page_view / prevWeb.visitor_unique).toFixed(1) : undefined;
-    const depthDelta = prevDepth !== undefined ? (Number(depth) - Number(prevDepth)).toFixed(1) : undefined;
-    const depthDeltaText = depthDelta !== undefined ? `${Number(depthDelta) >= 0 ? '+' : ''}${depthDelta} vs 上期` : '—';
-    const depthDeltaColor = depthDelta !== undefined && Number(depthDelta) !== 0 ? (Number(depthDelta) > 0 ? 'var(--g)' : 'var(--r)') : 'var(--m)';
-
-    const uvLabel = isSingleDay ? '当日独立访客 (UV)' : '日去重访客累计人次';
-    const uvSub = isSingleDay ? '官网当日去重访客' : '多日去重访客求和（跨日可能重复）';
-    const depthLabel = isSingleDay ? '当日人均浏览深度' : '人均浏览深度 (PV / visitor-day)';
-    const depthSub = isSingleDay ? '平均每位访客浏览量' : '平均每个 visitor-day 浏览量';
-
-    const webCountries = this.currentSlice.webGeo?.countries || this.currentSlice.geo.countries;
-    const webRegions = this.currentSlice.webGeo?.regions || this.currentSlice.geo.regions;
-    const webEnv = this.currentSlice.webEnvironment || env;
-
-    const webKpiItems = [
-      { label: '页面访问总量 (PV)', val: fmt(pv), sub: '官网页面浏览量', delta: pvDelta.text, deltaColor: pvDelta.color, color: 'var(--t)' },
-      { label: uvLabel, val: fmt(uv), sub: uvSub, delta: uvDelta.text, deltaColor: uvDelta.color, color: 'var(--a)' },
-      { label: depthLabel, val: depth, sub: depthSub, delta: depthDeltaText, deltaColor: depthDeltaColor, color: 'var(--g)' },
-      { label: '访问来源种类', val: String((b['referrer_source'] || []).length), sub: 'Referrer 渠道', delta: '—', deltaColor: 'var(--m)', color: 'var(--t)' },
-      { label: '覆盖国家分布', val: String(webCountries.length), sub: '全球访问国家', delta: '—', deltaColor: 'var(--m)', color: 'var(--t)' },
-      { label: '覆盖省州地区', val: String(webRegions.length), sub: '全球省份/州级地域', delta: '—', deltaColor: 'var(--m)', color: 'var(--t)' },
-    ];
-    const webKpiEl = document.getElementById('webKpis');
-    if (webKpiEl) {
-      webKpiEl.innerHTML = webKpiItems
-        .map(
-          (k) => `
-          <div class="card kpi-card">
-            <div class="kpi-label">${esc(k.label)}</div>
-            <div class="kpi-val" style="color:${k.color}">${esc(k.val)}</div>
-            ${k.delta !== '—' ? `<div style="font-size:11px;font-weight:600;color:${k.deltaColor};margin-top:2px">${esc(k.delta)}</div>` : ''}
-            <div class="kpi-sub">${esc(k.sub)}</div>
-          </div>
-        `,
-        )
-        .join('');
-    }
-
-    const cCountEl = document.getElementById('webCountryCount');
-    if (cCountEl) cCountEl.textContent = String(webCountries.length);
-    const rCountEl = document.getElementById('webRegionCount');
-    if (rCountEl) rCountEl.textContent = String(webRegions.length);
-
-    this.drawWebTrendChart();
-
-    const webBrowsers = (webEnv.browsers || []).filter((x) => {
-      const n = String(x.name || '').toLowerCase();
-      return !n.startsWith('plugin:') && !['musicfree', 'bbplayer', 'anonymous_api', 'official_cli', 'internal'].includes(n);
+    const slice = this.currentSlice!;
+    const { page_view: pv, visitor_unique: uv } = slice.overview;
+    const single = slice.filters.from === slice.filters.to;
+    const base = this.comparePeriods && slice.comparison ? slice.previousWebOverview : undefined;
+    const baseHasCoverage = base && Boolean(slice.previousWebTimeseries?.length);
+    this.metricCards('webKpis', [
+      { label: '页面浏览量 (PV)', value: fmt(pv), note: '仅官网访问事件', delta: baseHasCoverage ? countDelta(pv, base.page_view) : '' },
+      { label: single ? '当日独立访客 (UV)' : '日去重访客累计', value: fmt(uv), note: single ? '当日 Web 去重' : '跨日可重复 · 人次',
+        delta: baseHasCoverage ? countDelta(uv, base.visitor_unique) : '' },
+      { label: '浏览深度', value: uv > 0 ? (pv / uv).toFixed(2) : '—', note: single ? 'PV / 当日 UV' : 'PV / 访客人次' },
+    ]);
+    const webCompare = Boolean(baseHasCoverage);
+    const points = trendPoints(slice, 'web', webCompare);
+    document.getElementById('webHourNote')!.hidden = !single || !slice.webHourlyTimeseries?.length;
+    renderPlot(document.getElementById('websiteTrend')!, points, {
+      label: '官网访问与日去重访客', primary: '页面浏览 (PV)', secondary: single ? '访客 (UV)' : '日去重访客',
+      previous: points.some((p) => p.previous != null) ? '上期访客' : undefined,
     });
-
-    this.renderBars('referrerBars', b['referrer_source'] || [], undefined, undefined, formatReferrerLabel);
-    this.renderBars('browserBars', webBrowsers, undefined, undefined, formatBrowserLabel);
-    if (this.chartViews['device'] === 'donut') this.donutChart('deviceBars', webEnv.devices, undefined, undefined, formatDeviceLabel);
-    else this.renderBars('deviceBars', webEnv.devices, undefined, undefined, formatDeviceLabel);
-    this.renderBars('osBars', webEnv.operatingSystems, undefined, undefined, formatOsLabel);
-
-    if (this.chartViews['webCountry'] === 'table') this.rankedTable('webCountryBars', webCountries, isSingleDay ? '独立访客 (UV)' : '日去重访客求和 (人次)');
-    else this.renderBars('webCountryBars', webCountries);
-
-    if (this.chartViews['webRegion'] === 'table') this.rankedTable('webRegionBars', webRegions, isSingleDay ? '独立访客 (UV)' : '日去重访客求和 (人次)');
-    else this.renderBars('webRegionBars', webRegions);
-
-    const countryEl = document.getElementById('webCountryBars');
-    if (countryEl) {
-      countryEl.querySelectorAll('.bar').forEach((bar) => {
-        const text = bar.textContent || '';
-        if (text.includes('中国') || text.includes('CN')) {
-          bar.setAttribute('style', 'cursor:pointer');
-          bar.setAttribute('title', '点击下钻查看中国各省份/直辖市独立访客分布 🔍');
-          bar.addEventListener('click', () => {
-            const regionBtn = document.getElementById('geoTabRegionBtn');
-            if (regionBtn) regionBtn.click();
-          });
-        }
-      });
+    const isRegion = this.choice.webGeo === 'region' || Boolean(slice.filters.region);
+    const noProvince = Boolean(slice.filters.country && slice.filters.country !== 'CN');
+    const geography = this.container.querySelector<HTMLButtonElement>('[data-choice="webGeo"] button[data-key="region"]');
+    if (geography) geography.disabled = noProvince;
+    this.choice.webGeo = isRegion && !noProvince ? 'region' : 'country';
+    const list = this.choice.webGeo === 'region' ? slice.webGeo.regions : slice.webGeo.countries;
+    if (this.choice.webGeoView === 'table') {
+      this.rankedTable('webGeoBars', list, single ? '当日访客 (UV)' : '访客人次');
+    } else {
+      this.renderBars('webGeoBars', list, undefined, 'var(--volume)');
     }
+    const environment = slice.webEnvironment!;
+    const mode = this.choice.environment;
+    const envRows = mode === 'browsers' ? environment.browsers : mode === 'operatingSystems' ? environment.operatingSystems : environment.devices;
+    const formatter = mode === 'browsers' ? formatBrowserLabel : mode === 'operatingSystems' ? formatOsLabel : formatDeviceLabel;
+    if (mode === 'devices') this.renderComposition('webEnvironmentBars', envRows, '事件', formatter);
+    else this.renderBars('webEnvironmentBars', envRows, undefined, 'var(--volume)', formatter);
+    this.renderBars('referrerBars', slice.webReferrers, undefined, 'var(--volume)', formatReferrerLabel);
+    document.getElementById('webReferrerScope')!.hidden = !(slice.filters.country || slice.filters.region);
+    document.getElementById('webEnvironmentScope')!.hidden = !(slice.filters.country || slice.filters.region);
+    for (const key of ['webGeo', 'webGeoView', 'environment'] as const) this.syncChoice(key);
   }
 
-
   private renderUsageTab(): void {
-    if (!this.currentSlice) return;
-    const ov = this.currentSlice.overview;
-    const b = this.currentSlice.breakdowns;
-    const d = this.currentSlice.distributions;
-
-    const conversionRate = ov.resolve_request > 0
-      ? ((ov.export + ov.clipboard) / ov.resolve_request * 100).toFixed(1) + '%'
-      : '0.0%';
-
-    const usageKpiItems = [
-      { label: '解析请求总量', val: fmt(ov.resolve_request), sub: '歌曲/歌单解析调用', color: 'var(--t)' },
-      { label: '本地文件导出', val: fmt(ov.export), sub: 'XLSX/CSV/TXT/JSON等', color: 'var(--a)' },
-      { label: '剪贴板快捷复制', val: fmt(ov.clipboard), sub: '一键文本复制', color: 'var(--a)' },
-      { label: '迁移跳转调用', val: fmt(ov.migration_handoff), sub: '跨播放器快捷导入', color: 'var(--g)' },
-      { label: '处理曲目总量', val: fmt(ov.tracks_processed), sub: '成功解析总曲目', color: 'var(--p)' },
-      { label: '导出完成转化率', val: conversionRate, sub: '导出+剪贴 / 解析请求', color: 'var(--g)' },
-    ];
-
-    const kpiEl = document.getElementById('usageKpis');
-    if (kpiEl) {
-      kpiEl.innerHTML = usageKpiItems
-        .map(
-          (k) => `
-          <div class="card kpi-card">
-            <div class="kpi-label">${esc(k.label)}</div>
-            <div class="kpi-val" style="color:${k.color}">${esc(k.val)}</div>
-            <div class="kpi-sub">${esc(k.sub)}</div>
-          </div>
-        `,
-        )
-        .join('');
-    }
-
-    this.renderBars('usagePlatformBars', d.platforms);
-    this.renderComponent('requestedType');
-    this.renderBars('exportSizeBars', b['export_playlist_size'] || []);
-    this.renderComponent('exportFormat');
-    this.renderComponent('clipboard');
-    this.renderBars('usageMigrationBars', b['migration_destination'] || []);
+    const slice = this.currentSlice!;
+    const o = slice.overview;
+    const b = slice.breakdowns;
+    this.metricCards('usageKpis', [
+      { label: '导出文件', value: fmt(o.export), note: '记录到的导出操作' },
+      { label: '快捷复制', value: fmt(o.clipboard), note: '记录到的复制操作' },
+      { label: '处理曲目', value: fmt(o.tracks_processed), note: '不做歌曲去重' },
+      { label: '迁移跳转', value: fmt(o.migration_handoff), note: '交接或唤起次数' },
+    ]);
+    this.renderBars('usagePlatformBars', slice.distributions.platforms, undefined, 'var(--volume)');
+    this.renderBars('requestedTypeBars', b[this.choice.input] || [], undefined, 'var(--volume)');
+    this.renderBars('outputFormatBars', b[this.choice.output] || [], undefined, 'var(--volume)');
+    this.renderBars('usageMigrationBars', b.migration_destination || [], undefined, 'var(--volume)');
+    this.renderBars('usageMigrationProviderBars', b.migration_provider || [], undefined, 'var(--volume)');
+    this.renderBars('requestGeoBars', this.choice.requestGeo === 'country' ? slice.requestGeo.countries : slice.requestGeo.regions, undefined, 'var(--volume)');
+    const sizes = b.export_playlist_size || [];
+    renderPlot(document.getElementById('exportSizePlot')!, sizes.length ?
+      columnsForBuckets(['1-50', '51-200', '201-500', '501-1000', '1000+'], sizes) : [], { label: '导出曲目数分布', primary: '导出事件' });
+    for (const key of ['input', 'output', 'requestGeo'] as const) this.syncChoice(key);
   }
 
   private renderReliabilityTab(): void {
-    if (!this.currentSlice) return;
-    const b = this.currentSlice.breakdowns;
-    const ov = this.currentSlice.overview;
-
-    const latencyBuckets = b['latency_bucket'] || [];
-    let totalLatency = 0;
-    let slowLatency = 0;
-    for (const item of latencyBuckets) {
-      totalLatency += item.count;
-      if (item.name === '3-5s' || item.name === '5s+') {
-        slowLatency += item.count;
-      }
-    }
-    const slowPct = totalLatency > 0 ? ((slowLatency / totalLatency) * 100).toFixed(1) + '%' : '0.0%';
-    const topFailure = b['failure_code']?.[0]?.name || '无';
-
-    const relKpiItems = [
-      { label: '解析请求总量', val: fmt(ov.resolve_request), sub: '总解析调用', color: 'var(--t)' },
-      { label: '端到端成功率', val: pct(ov.success_rate), sub: '成功请求占比', color: ov.success_rate >= 80 ? 'var(--g)' : 'var(--w)' },
-      { label: '解析失败量', val: fmt(ov.resolve_failure), sub: '最终未成功解析', color: ov.resolve_failure > 0 ? 'var(--r)' : 'var(--g)' },
-      { label: '慢请求占比 (>3s)', val: slowPct, sub: '高耗时延迟请求比例', color: slowLatency > 0 ? 'var(--w)' : 'var(--g)' },
-      { label: '最频发错误', val: esc(formatHumanLabel(topFailure)), sub: '主要异常错误码', color: 'var(--m)' },
-      { label: '异常拦截数', val: fmt(ov.rate_limited), sub: 'HTTP 429 限流保护', color: ov.rate_limited > 0 ? 'var(--w)' : 'var(--t)' },
-    ];
-    const relKpiEl = document.getElementById('reliabilityKpis');
-    if (relKpiEl) {
-      relKpiEl.innerHTML = relKpiItems
-        .map(
-          (k) => `
-          <div class="card kpi-card">
-            <div class="kpi-label">${esc(k.label)}</div>
-            <div class="kpi-val" style="color:${k.color}">${esc(k.val)}</div>
-            <div class="kpi-sub">${esc(k.sub)}</div>
-          </div>
-        `,
-        )
-        .join('');
-    }
-
-    this.renderBars('failureCodeBars', b['failure_code'] || []);
-    this.renderBars('failureReasonBars', b['failure_reason'] || []);
-    this.renderBars('failureStageBars', b['failure_stage'] || []);
-    this.renderComponent('latency');
-    this.renderBars('providerBars', b['provider_failure_path'] || []);
-    this.renderBars('endpointBars', b['endpoint'] || []);
+    const slice = this.currentSlice!;
+    const o = slice.overview;
+    const b = slice.breakdowns;
+    const latency = b.latency_bucket || [];
+    const measured = latency.reduce((total, r) => total + r.count, 0);
+    const slow = countNamed(latency, '3-5s') + countNamed(latency, '5s+');
+    const previous = this.comparePeriods && slice.comparison ? slice.previousOverview : undefined;
+    this.metricCards('reliabilityKpis', [
+      { label: '解析失败', value: fmt(o.resolve_failure), note: fmt(o.resolve_request) + ' 次请求',
+        delta: previous ? countDelta(o.resolve_failure, previous.resolve_failure) : '' },
+      { label: '解析成功率', value: o.resolve_request && o.playlist_success + o.user_success <= o.resolve_request ? pct(o.success_rate) : '—',
+        note: fmt(o.playlist_success + o.user_success) + ' 次成功',
+        delta: previous?.resolve_request && o.resolve_request ? rateDelta(o.success_rate, previous.success_rate) : '' },
+      { label: '≥3 秒占比', value: measured ? pct(100 * slow / measured) : '—', note: fmt(measured) + ' 条耗时样本' },
+    ]);
+    this.renderResolvePlot('reliabilityTrend');
+    this.renderBars('failureBreakdownBars', b[this.choice.failure] || [], undefined, 'var(--fail)');
+    this.renderBars('providerBars', b.provider_failure_path || [], undefined, 'var(--volume)');
+    this.renderBars('endpointBars', b.endpoint || [], undefined, 'var(--volume)');
+    this.syncChoice('failure');
+    renderPlot(document.getElementById('latencyPlot')!, measured ? columnsForBuckets(LATENCY_BUCKET_ORDER, latency) : [],
+      { label: '解析耗时区间', primary: '请求样本', formatAxis: (x) => x.replace('500-1000ms', '0.5–1s') });
+    const platforms = platformMovers(slice.resolveMatrix).filter((x) => x.failures).sort((x, y) => y.failures - x.failures);
+    const target = document.getElementById('failurePlatforms')!;
+    target.innerHTML = platforms.length ? platforms.map((p) =>
+      `<button type="button" class="signal" data-tone="risk" data-platform="${esc(p.category)}"><i aria-hidden="true"></i>
+      <span><strong>${esc(formatHumanLabel(p.category))}</strong><small>${fmt(p.failures)} 次失败 / ${fmt(p.requests)} 次请求</small></span>
+      <span class="signal-arrow" aria-hidden="true">↗</span></button>`).join('') : '<div class="insights-empty">所选范围没有解析失败</div>';
+    target.className = 'event-list';
+    target.querySelectorAll<HTMLButtonElement>('button').forEach((btn) => {
+      btn.onclick = () => {
+        this.selectDimension('platform', btn.dataset.platform || '');
+        this.applyFilters();
+      };
+    });
   }
 
   private renderIntegrationsTab(): void {
-    if (!this.currentSlice) return;
-    const b = this.currentSlice.breakdowns;
-    const ov = this.currentSlice.overview;
-    const clients = this.currentSlice.integrationClients || [];
-
-    // 1. KPI cards
-    const pluginReq = clients.filter((c) => c.channel === 'plugin').reduce((acc, c) => acc + c.requests, 0);
-    const apiReq = clients.filter((c) => c.channel === 'api').reduce((acc, c) => acc + c.requests, 0);
-    const migrationCount = ov.migration_handoff || (b['migration_destination'] || []).reduce((acc, c) => acc + c.count, 0);
-
-    const intKpiItems = [
-      { label: '活跃接入端类别', val: String(clients.length), sub: '调用过解析的 Client', color: 'var(--t)' },
-      { label: '插件生态请求', val: fmt(pluginReq), sub: 'MusicFree 等播放器插件', color: '#8b5cf6' },
-      { label: 'API 开放调用', val: fmt(apiReq), sub: '开发与开放接口调用', color: 'var(--a)' },
-      { label: '跨端迁移跳转', val: fmt(migrationCount), sub: '唤起第三方播放器', color: 'var(--g)' },
-    ];
-    const kpiEl = document.getElementById('integrationKpis');
-    if (kpiEl) {
-      kpiEl.innerHTML = intKpiItems
-        .map(
-          (k) => `
-          <div class="card kpi-card">
-            <div class="kpi-label">${esc(k.label)}</div>
-            <div class="kpi-val" style="color:${k.color}">${esc(k.val)}</div>
-            <div class="kpi-sub">${esc(k.sub)}</div>
-          </div>
-        `,
-        )
-        .join('');
-    }
-
-    // 2. Count badge
-    const badgeEl = document.getElementById('clientTableCountBadge');
-    if (badgeEl) badgeEl.textContent = `共 ${clients.length} 个接入端`;
-
-    // 3. Dynamic Client Table
-    const tbody = document.getElementById('integrationClientRows');
-    if (tbody) {
-      if (clients.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;padding:24px;color:var(--m)">暂无客户端接入调用记录</td></tr>';
-      } else {
-        // Ensure selected client is valid
-        if (!this.selectedIntegrationClient || !clients.some((c) => c.clientId === this.selectedIntegrationClient)) {
-          this.selectedIntegrationClient = clients[0].clientId;
+    const slice = this.currentSlice!;
+    const sort = (document.getElementById('clientSort') as HTMLSelectElement).value;
+    const clients = [...slice.integrationClients || []].sort((a, b) => sort === 'failures' ? b.failures - a.failures :
+      sort === 'rate' ? a.successRate - b.successRate : b.requests - a.requests);
+    const channels = slice.distributions.channels;
+    this.metricCards('integrationKpis', [
+      { label: '有请求的接入端', value: fmt(clients.length), note: '按渠道及客户端区分' },
+      { label: '插件解析请求', value: fmt(countNamed(channels, 'plugin')), note: '业务调用，不是活跃人数' },
+      { label: 'API 解析请求', value: fmt(countNamed(channels, 'api')), note: '不算入日活' },
+    ]);
+    const body = document.getElementById('integrationClientRows')!;
+    const panel = document.getElementById('clientDrilldownPanel')!;
+    const id = (client: (typeof clients)[number]) => JSON.stringify([client.clientId, client.channel]);
+    const selected = clients.find((client) => id(client) === this.selectedIntegrationClient);
+    panel.hidden = !selected;
+    const show = Boolean(this.comparePeriods && slice.comparison);
+    body.innerHTML = clients.length ? clients.map((client) => {
+      const key = id(client);
+      const lowSample = client.requests < LOW_SAMPLE;
+      return `<tr${selected && key === id(selected) ? ' class="item-selected"' : ''}>
+        <td data-label="客户端"><strong>${esc(formatHumanLabel(client.clientId))}</strong></td>
+        <td data-label="渠道">${esc(formatHumanLabel(client.channel))}</td>
+        <td data-label="解析请求">${fmt(client.requests)}</td>
+        <td data-label="成功率">${client.successRate <= 100 ? pct(client.successRate) : '待核对'}${lowSample ? ' <small class="muted">低样本</small>' : ''}</td>
+        <td data-label="失败">${fmt(client.failures)}</td>
+        <td data-label="对比上期">${show ? esc(client.requestDeltaText) : '—'}</td>
+        <td><button class="mini client-detail" type="button" data-key="${esc(key)}" aria-expanded="${key === this.selectedIntegrationClient}">查看环境</button></td>
+      </tr>`;
+    }).join('') : '<tr><td colspan="7" class="muted">所选范围内没有客户端解析记录</td></tr>';
+    body.querySelectorAll<HTMLButtonElement>('.client-detail').forEach((button) => {
+      button.onclick = () => {
+        this.selectedIntegrationClient = button.dataset.key === this.selectedIntegrationClient ? '' : button.dataset.key || '';
+        this.renderIntegrationsTab();
+        const key = this.selectedIntegrationClient;
+        if (key) {
+          document.getElementById('diagnoseClient')?.focus({ preventScroll: true });
+          panel.scrollIntoView({ block: 'nearest' });
         }
-
-        tbody.innerHTML = clients
-          .map((c) => {
-            const isSelected = c.clientId === this.selectedIntegrationClient;
-            const brandColor = getBrandColor(c.clientId);
-            const clientLabel = formatHumanLabel(c.clientId);
-            const succColor = c.requests === 0 ? 'var(--m)' : (c.successRate >= 80 ? 'var(--g)' : (c.successRate >= 50 ? 'var(--w)' : 'var(--r)'));
-
-            let channelBadge = '<span class="badge" style="background:var(--l)">开放 API</span>';
-            if (c.channel === 'web') channelBadge = '<span class="badge" style="background:color-mix(in srgb,#206bc4 15%,var(--p));color:#206bc4">网页端</span>';
-            else if (c.channel === 'plugin') channelBadge = '<span class="badge" style="background:color-mix(in srgb,#8b5cf6 15%,var(--p));color:#8b5cf6">播放器插件</span>';
-            else if (c.channel === 'cli') channelBadge = '<span class="badge" style="background:color-mix(in srgb,#10b981 15%,var(--p));color:#10b981">CLI 终端</span>';
-
-            const topMeta = [c.topVersion ? `v: ${c.topVersion}` : '', c.topHost ? `os: ${c.topHost}` : ''].filter(Boolean).join(' · ') || '—';
-
-            return `
-              <tr class="client-row ${isSelected ? 'selected-row' : ''}" data-client-id="${esc(c.clientId)}" style="cursor:pointer;background:${isSelected ? 'color-mix(in srgb,var(--a) 8%,var(--p))' : 'transparent'}">
-                <td>
-                  <div style="display:flex;align-items:center;gap:6px">
-                    <span class="b-dot" style="background:${brandColor}"></span>
-                    <div>
-                      <strong style="color:var(--t)">${esc(clientLabel)}</strong>
-                      <div class="muted" style="font-size:10.5px;font-family:var(--mono)">${esc(c.clientId)}</div>
-                    </div>
-                  </div>
-                </td>
-                <td>${channelBadge}</td>
-                <td style="text-align:right;font-family:var(--mono);font-weight:700">${fmt(c.requests)}</td>
-                <td style="text-align:right;font-family:var(--mono);font-weight:700;color:${succColor}">${pct(c.successRate)}</td>
-                <td style="text-align:right;font-size:11px;font-weight:600;color:${c.requestDeltaColor}">${esc(c.requestDeltaText)}</td>
-                <td style="font-size:11px;color:var(--m)"><span title="${esc(topMeta)}">${esc(topMeta)}</span></td>
-                <td style="text-align:right">
-                  <button class="btn-sm client-select-btn" data-client-id="${esc(c.clientId)}" style="${isSelected ? 'background:var(--a);color:#fff;border-color:var(--a)' : ''}">${isSelected ? '当前查看 ✔' : '查看详情 🔍'}</button>
-                </td>
-              </tr>
-            `;
-          })
-          .join('');
-
-        tbody.querySelectorAll('.client-row').forEach((row) => {
-          row.addEventListener('click', () => {
-            const id = (row as HTMLElement).dataset.clientId;
-            if (id && id !== this.selectedIntegrationClient) {
-              this.selectedIntegrationClient = id;
-              this.renderIntegrationsTab();
-            }
-          });
-        });
-      }
-    }
-
-    // 4. Drilldown Panel for Selected Client
-    const activeClient = clients.find((c) => c.clientId === this.selectedIntegrationClient) || clients[0];
-    if (activeClient) {
-      const dotEl = document.getElementById('drilldownClientDot');
-      if (dotEl) dotEl.style.background = getBrandColor(activeClient.clientId);
-
-      const titleEl = document.getElementById('drilldownClientTitle');
-      if (titleEl) {
-        titleEl.textContent = `${formatHumanLabel(activeClient.clientId)} (${activeClient.clientId}) 深度下钻分析`;
-      }
-
-      const subEl = document.getElementById('drilldownClientSub');
-      if (subEl) {
-        subEl.textContent = `渠道: ${formatHumanLabel(activeClient.channel)} · 解析请求量: ${fmt(activeClient.requests)} · 成功率: ${pct(activeClient.successRate)} · 环比: ${activeClient.requestDeltaText}`;
-      }
-
-      const badgesEl = document.getElementById('drilldownClientBadges');
-      if (badgesEl) {
-        badgesEl.innerHTML = `
-          <span class="badge" style="background:var(--l);font-size:11px">${esc(activeClient.channel)}</span>
-          <span class="badge" style="background:color-mix(in srgb,var(--a) 15%,var(--p));color:var(--a);font-size:11px">${pct(activeClient.successRate)} 成功率</span>
-        `;
-      }
-
-      this.renderBars('clientVersionBars', activeClient.versionDistribution);
-      this.renderBars('clientHostBars', activeClient.hostDistribution);
-    }
-
-    // 5. Migration Ecosystem
-    this.renderBars('migrationBars', b['migration_destination'] || []);
-    this.renderBars('migrationProviderBars', b['migration_provider'] || []);
-  }
-
-  private normalizeDauCompareMode(isSingle: boolean): void {
-    this.dauCompareMode = normalizeDauCompareMode(this.dauCompareMode, isSingle);
-    if (!isSingle && this.dauCompareMode === 'none') {
-      this.dauActiveSeries.delete('prevPeriod');
+      };
+    });
+    if (selected) {
+      document.getElementById('clientDrilldownLabel')!.textContent =
+        formatHumanLabel(selected.clientId) + ' · ' + formatHumanLabel(selected.channel);
+      this.renderBars('clientVersionBars', selected.versionDistribution, undefined, 'var(--volume)');
+      this.renderBars('clientHostBars', selected.hostDistribution, undefined, 'var(--volume)');
+      document.getElementById('diagnoseClient')!.onclick = () =>
+        this.drillTo('reliability', { client: selected.clientId, channel: selected.channel });
     }
   }
+
 
   private renderDauTab(): void {
-    if (!this.currentSlice) return;
-    const dau = this.currentSlice.dau;
-    const isSingle = dau.isSingleDay;
-    this.normalizeDauCompareMode(isSingle);
+    const slice = this.currentSlice!;
+    const d = slice.dau;
+    const single = d.singleDay;
+    const compareSelect = document.getElementById('dauCompareSelect') as HTMLSelectElement;
+    const siteDay = slice.generatedAt?.slice(0, 10) || this.isoDayOffset(0);
+    const observed = new Set(slice.recordedDays);
+    const geoActive = Boolean(slice.filters.country || slice.filters.region);
+    const availableHours = new Set((geoActive ? [] : this.snapshot?.hourlyCore || []).filter((row) =>
+      ((row.metric === 'active_user' && (row.channel === 'cli' || row.channel === 'plugin')) ||
+        (row.metric === 'visitor_unique' && row.channel === 'web')) &&
+      (!slice.filters.channel || row.channel === slice.filters.channel) &&
+      (!slice.filters.client || row.client_id === slice.filters.client),
+    ).map((row) => row.date));
+    const chooseCompare = normalizeDauCompareMode(this.dauCompareMode, d.isSingleDay);
+    const options = d.isSingleDay ? [
+      ['auto', '前一天'], ['seven_day_baseline', '近 7 日同期'], ['none', '不对比'],
+    ] : [['auto', '上一等长周期'], ['none', '不对比']];
+    compareSelect.replaceChildren(...options.map(([key, name]) => new Option(name, key)));
+    compareSelect.value = options.some((x) => x[0] === chooseCompare) ? chooseCompare : 'auto';
+    compareSelect.onchange = () => {
+      this.dauCompareMode = compareSelect.value as DauCompareMode;
+      this.renderDauTab();
+      compareSelect.focus({ preventScroll: true });
+    };
 
-    // 1. Mode Badge
-    const modeBadge = document.getElementById('dauModeBadge');
-    if (modeBadge) {
-      if (isSingle) {
-        const isToday = dau.targetDate === this.isoDayOffset(0);
-        modeBadge.textContent = isToday ? `单日分析模式 · 今日 (${dau.targetDate})` : `单日分析模式 · (${dau.targetDate})`;
-        modeBadge.style.background = '#0284c7';
-      } else {
-        modeBadge.textContent = `趋势分析模式 · 近 ${dau.series.length} 天 (${dau.series[0]?.date || ''} ~ ${dau.series[dau.series.length - 1]?.date || ''})`;
-        modeBadge.style.background = '#8b5cf6';
-      }
-    }
-
-    // 1.5 Compare Toolbar (Interactive Selector)
-    const compareToolbar = document.getElementById('dauCompareToolbar');
-    if (compareToolbar) {
-      if (isSingle) {
-        compareToolbar.innerHTML = `
-          <div style="display:flex;align-items:center;gap:6px;font-size:12px">
-            <span class="muted">对比基准:</span>
-            <select id="dauCompareSelect" style="padding:2px 8px;border-radius:4px;border:1px solid var(--l);background:var(--p);font-size:12px">
-              <option value="auto" ${this.dauCompareMode === 'auto' ? 'selected' : ''}>自动 (昨日同期)</option>
-              <option value="seven_day_baseline" ${this.dauCompareMode === 'seven_day_baseline' ? 'selected' : ''}>近 7 日同期基准</option>
-              <option value="none" ${this.dauCompareMode === 'none' ? 'selected' : ''}>不对比</option>
-            </select>
-          </div>
-        `;
-      } else {
-        compareToolbar.innerHTML = `
-          <div style="display:flex;align-items:center;gap:6px;font-size:12px">
-            <span class="muted">对比基准:</span>
-            <select id="dauCompareSelect" style="padding:2px 8px;border-radius:4px;border:1px solid var(--l);background:var(--p);font-size:12px">
-              <option value="auto" ${this.dauCompareMode === 'auto' || this.dauCompareMode === 'prev_period' ? 'selected' : ''}>上一等长周期</option>
-              <option value="none" ${this.dauCompareMode === 'none' ? 'selected' : ''}>不对比</option>
-            </select>
-          </div>
-        `;
-      }
-      const cmpSelect = document.getElementById('dauCompareSelect') as HTMLSelectElement | null;
-      if (cmpSelect) {
-        cmpSelect.onchange = () => {
-          const val = cmpSelect.value;
-          if (val === 'auto' || val === 'seven_day_baseline' || val === 'prev_period' || val === 'none') {
-            this.dauCompareMode = val;
-          }
-          if (this.dauCompareMode === 'none') {
-            this.dauActiveSeries.delete('prevPeriod');
-          } else if (this.dauCompareMode === 'auto' && !isSingle) {
-            this.dauActiveSeries.add('prevPeriod');
-          }
-          this.renderDauTab();
-          this.drawDauChart();
-        };
-      }
-    }
-
-    // 2. Scope Banner
-    const scopeBanner = document.getElementById('dauScopeBanner');
-    if (scopeBanner) {
-      const activeFilters: string[] = [];
-      const params = this.getFilterParams();
-      if (params.channel) activeFilters.push(`渠道: <strong>${esc(formatHumanLabel(params.channel))}</strong>`);
-      if (params.client) activeFilters.push(`接入端: <strong>${esc(formatHumanLabel(params.client))}</strong>`);
-      if (params.country) activeFilters.push(`国家: <strong>${esc(formatHumanLabel(params.country))}</strong>`);
-      if (params.region) activeFilters.push(`地区: <strong>${esc(formatHumanLabel(params.region))}</strong>`);
-
-      if (activeFilters.length > 0) {
-        scopeBanner.style.display = 'flex';
-        scopeBanner.innerHTML = `
-          <div style="display:flex;align-items:center;gap:8px">
-            <span>🔍 当前生效过滤：</span>
-            <span>${activeFilters.join(' · ')}</span>
-          </div>
-          <button id="dauClearScopeBtn" class="ghost btn-sm" style="padding:2px 8px;font-size:11px;cursor:pointer">✕ 清除筛选</button>
-        `;
-        const clearBtn = document.getElementById('dauClearScopeBtn');
-        if (clearBtn) {
-          clearBtn.onclick = () => {
-            ['filterChannel', 'filterClient', 'filterCountry', 'filterRegion'].forEach((id) => {
-              const el = document.getElementById(id) as HTMLSelectElement;
-              if (el) el.value = '';
-            });
-            this.applyFilters();
-          };
-        }
-      } else {
-        scopeBanner.style.display = 'none';
-      }
-    }
-
-    // 3. Core KPIs (Controlled at 4 cards, decision-oriented)
-    const comp = dau.comparison;
-    const sStats = dau.singleDay;
-    const mStats = dau.multiDay;
-    const isToday = isSingle && dau.targetDate === this.isoDayOffset(0);
-    const effH = comp?.effectiveHour ?? sStats?.effectiveHour ?? null;
-    const effHStr = effH != null ? (String(effH).padStart(2, '0') + ':00') : null;
-
-    let kpiItems: Array<{ label: string; val: string; sub: string; color: string }>;
-
-    if (isSingle) {
-      const card1Label = isToday
-        ? (effHStr ? `今日活跃人次 (截至 ${effHStr})` : '今日活跃人次 (进行中)')
-        : `当日活跃人次 (${dau.targetDate.slice(5)})`;
-      const card1Val = fmt(comp?.targetCount ?? dau.today.total);
-      const card1Sub = isToday
-        ? (effH != null
-            ? `Web ${fmt(sStats?.targetCumulative[effH]?.targetWeb ?? dau.today.web)} · 插件 ${fmt(sStats?.targetCumulative[effH]?.targetPlugin ?? dau.today.plugin)} · CLI ${fmt(sStats?.targetCumulative[effH]?.targetCli ?? dau.today.cli)}`
-            : '今日首个完整小时进行中，暂无整点累计')
-        : `网页: ${fmt(dau.today.web)} · 插件: ${fmt(dau.today.plugin)} · CLI: ${fmt(dau.today.cli)}`;
-
-      const peakHourCard = {
-        label: '首次活跃峰值时段 (UTC)',
-        val: sStats?.peakHour != null ? `${String(sStats.peakHour.hour).padStart(2, '0')}:00` : '—',
-        sub: sStats?.peakHour != null
-          ? `新增 ${fmt(sStats.peakHour.count)} 人次 (北京时间 ${((sStats.peakHour.hour + 8) % 24).toString().padStart(2, '0')}:00)`
-          : '当日各小时平稳',
-        color: 'var(--g)',
-      };
-
-      if (this.dauCompareMode === 'none') {
-        kpiItems = [
-          { label: card1Label, val: card1Val, sub: card1Sub, color: '#0284c7' },
-          {
-            label: '数据比较模式',
-            val: '已停用',
-            sub: '可在右上角对比工具栏重新启用对比基准',
-            color: 'var(--m)',
-          },
-          peakHourCard,
-          {
-            label: '当日活跃客户端',
-            val: `${dau.clients.filter((c) => (c.targetCount ?? c.today) > 0).length} 种客户端`,
-            sub: '跨端独立去重 · Web / Plugin / CLI',
-            color: 'var(--t)',
-          },
-        ];
-      } else if (this.dauCompareMode === 'seven_day_baseline') {
-        kpiItems = [
-          { label: card1Label, val: card1Val, sub: card1Sub, color: '#0284c7' },
-          {
-            label: isToday && effHStr ? `近 7 日同期基准 (00:00~${effHStr})` : '近 7 日同期基准 (均值)',
-            val: comp?.baselineCount != null && (effH != null || !isToday) ? fmt(comp.baselineCount) : '—',
-            sub: comp?.baselineDeltaPercent != null && (effH != null || !isToday)
-              ? `波动 ${comp.baselineDeltaPercent >= 0 ? '+' : ''}${comp.baselineDeltaPercent.toFixed(1)}% · 同步小时平均`
-              : '所选日缺少足够历史同期',
-            color: '#f59e0b',
-          },
-          {
-            label: isToday ? (effHStr ? `昨日同期参考 (00:00~${effHStr})` : '昨日同期对比') : `前一天参考 (${dau.comparisonDate.slice(5)})`,
-            val: (effH != null || !isToday) ? fmt(comp?.comparisonCount ?? dau.yesterday.total) : '—',
-            sub: (effH != null || !isToday)
-              ? `较同期 ${comp?.deltaPercent != null ? (comp.deltaPercent >= 0 ? '+' : '') + comp.deltaPercent.toFixed(1) + '%' : '—'} (${comp?.deltaCount != null ? (comp.deltaCount >= 0 ? '+' : '') + fmt(comp.deltaCount) : '—'})`
-              : '今日首个完整小时进行中',
-            color: 'var(--t)',
-          },
-          peakHourCard,
-        ];
-      } else {
-        // 'auto' / 'prev_day'
-        kpiItems = [
-          { label: card1Label, val: card1Val, sub: card1Sub, color: '#0284c7' },
-          {
-            label: isToday ? (effHStr ? `昨日同期 (00:00~${effHStr})` : '昨日同期对比') : `前一天对比 (${dau.comparisonDate.slice(5)})`,
-            val: (effH != null || !isToday) ? fmt(comp?.comparisonCount ?? dau.yesterday.total) : '—',
-            sub: (effH != null || !isToday)
-              ? (comp?.comparable === false
-                  ? '<span style="color:var(--r)">⚠️ 覆盖范围变化不可直接比较</span>'
-                  : `较同期 ${comp?.deltaPercent != null ? (comp.deltaPercent >= 0 ? '+' : '') + comp.deltaPercent.toFixed(1) + '%' : '—'} (${comp?.deltaCount != null ? (comp.deltaCount >= 0 ? '+' : '') + fmt(comp.deltaCount) : '—'})`)
-              : '今日首个完整小时进行中，暂无同期可比',
-            color: 'var(--t)',
-          },
-          {
-            label: '近 7 日同期基准 (均值)',
-            val: comp?.baselineCount != null && (effH != null || !isToday) ? fmt(comp.baselineCount) : '—',
-            sub: comp?.baselineDeltaPercent != null && (effH != null || !isToday)
-              ? `波动 ${comp.baselineDeltaPercent >= 0 ? '+' : ''}${comp.baselineDeltaPercent.toFixed(1)}% · 同步小时平均`
-              : '所选日缺少足够历史同期',
-            color: '#f59e0b',
-          },
-          peakHourCard,
-        ];
-      }
+    const requestedCompare = compareSelect.value !== 'none';
+    const chan = slice.filters.channel;
+    const subtotal = (day: (typeof d.series)[number]) =>
+      chan === 'web' ? !day.webUncollected : chan === 'plugin' ? !day.pluginUncollected :
+        chan === 'cli' ? !day.cliUncollected : !(day.webUncollected && day.pluginUncollected && day.cliUncollected);
+    const collected = d.series.filter((day) => observed.has(day.date) && subtotal(day));
+    const complete = collected.filter((day) => day.date < siteDay);
+    const latest = complete[complete.length - 1];
+    const mean = complete.length ? complete.reduce((total, row) => total + row.total, 0) / complete.length : null;
+    const top = complete.reduce<typeof latest | undefined>((p, row) => !p || row.total > p.total ? row : p, undefined);
+    const baselineDays = single ? Array.from({ length: 7 }, (_, index) => this.shiftDateStr(single.targetDate, -1 - index)) : [];
+    const baseline = compareSelect.value === 'seven_day_baseline';
+    const hasHours = Boolean(single && availableHours.has(single.targetDate));
+    const comparable = Boolean(requestedCompare && d.comparison?.comparable && (
+      single ? observed.has(single.targetDate) &&
+        (single.isToday ? hasHours && d.comparison.hasFullHour : observed.has(single.targetDate)) &&
+        (baseline ? baselineDays.every((date) => availableHours.has(date)) :
+          single.isToday ? availableHours.has(single.comparisonDate) : observed.has(single.comparisonDate))
+      : Boolean(slice.comparison && complete.length === d.multiDay?.fullDayCount)
+    ));
+    const comparativeCount = comparable ? (baseline ? d.comparison?.baselineCount : d.comparison?.comparisonCount) : undefined;
+    const currentCount = single ? d.comparison?.targetCount ?? d.today.total : mean;
+    const hourly = single ? single.targetCumulative : [];
+    const activeTitle = single ? single.isToday ? '今日已记录的活跃' : '当日活跃' : '日均活跃';
+    const cutoff = single && comparable && single.isToday && d.comparison?.effectiveHour != null ?
+      `截至 UTC ${String(d.comparison.effectiveHour + 1).padStart(2, '0')}:00` : '';
+    this.metricCards('dauKpis', [
+      { label: activeTitle, value: single ? (observed.has(single.targetDate) ? fmt(d.today.total) : '—') : mean == null ? '—' : fmt(Math.round(mean)),
+        note: single ? 'Web / 插件 / CLI · 人次' : complete.length + ' 个有记录的完整日' },
+      { label: single ? '同期变化' : '较上期日均', value: currentCount != null && comparativeCount != null ? countDelta(currentCount, comparativeCount) : '—',
+        note: comparativeCount != null ? (cutoff || (baseline ? '近 7 日同期基准 ' : '基准人次 ') + fmt(comparativeCount)) : '无可比数据或未启用' },
+      { label: single ? '首次活跃最多的小时' : '最近一个完整日',
+        value: single ? hasHours && single.peakHour ? String(single.peakHour.hour).padStart(2, '0') + ':00' : '—' :
+          latest ? fmt(latest.total) : '—',
+        note: single ? hasHours && single.peakHour ? fmt(single.peakHour.count) + ' 人次 · UTC' : '没有小时记录' : latest?.date || '没有完整日' },
+      ...(!single ? [{ label: '区间单日峰值', value: top ? fmt(top.total) : '—', note: top?.date || '没有完整日' }] : []),
+    ]);
+    const plot = document.getElementById('dauTrend')!;
+    let points: PlotPoint[];
+    if (single) {
+      points = hasHours ? hourly.map((point) => ({
+        label: String(point.hour).padStart(2, '0') + ':00',
+        value: point.targetTotal,
+        previous: comparable && (baseline || availableHours.has(single.comparisonDate)) &&
+          (!single.isToday || point.hour <= (d.comparison?.effectiveHour ?? -1)) ?
+          (baseline ? point.baselineTotal ?? null : point.comparisonTotal) : null,
+        note: point.isFuture ? '快照之后，尚未采集' : undefined,
+      })) : [];
     } else {
-      // Multi-day
-      const multiCompCard = this.dauCompareMode === 'none'
-        ? {
-            label: '周期对比',
-            val: '已停用',
-            sub: '在右上角对比工具栏重新启用周期基准',
-            color: 'var(--m)',
-          }
-        : {
-            label: '与上一等长周期相比',
-            val: comp?.deltaPercent != null ? `${comp.deltaPercent >= 0 ? '+' : ''}${comp.deltaPercent.toFixed(1)}%` : '—',
-            sub: comp?.comparable === false
-              ? '<span style="color:var(--r)">⚠️ 覆盖范围变化不可直接比较</span>'
-              : `前一周期日均 ${comp?.comparisonCount != null ? fmt(comp.comparisonCount) : '—'} 人次`,
-            color: 'var(--g)',
-          };
+      const previous = d.multiDay?.previousPeriodSeries || [];
+      points = d.series.map((day, i) => ({
+        label: day.date, axis: day.date.slice(5), date: day.date,
+        value: observed.has(day.date) && subtotal(day) ? day.total : null,
+        secondary: observed.has(day.date) && day.date < siteDay &&
+          Array.from({ length: 7 }, (_, offset) => this.shiftDateStr(day.date, -offset)).every((date) => observed.has(date))
+          ? day.ma7 ?? null : null,
+        previous: comparable ? previous[i]?.total ?? null : null,
+        note: day.date === siteDay ? '快照中的当日数据尚未完整' : undefined,
+      }));
+    }
+    renderPlot(plot, points, {
+      label: single ? '单日累计活跃' : '每日活跃趋势', primary: single ? '累计活跃人次' : '每日活跃人次',
+      secondary: points.some((p) => p.secondary != null) ? '7 日均线' : undefined,
+      previous: points.some((p) => p.previous != null) ? (baseline ? '7 日同期基准' : single ? '前一日同期' : '上期') : undefined,
+      onDay: single ? undefined : (day) => this.drillTo('dau', { channel: chan, client: slice.filters.client,
+        country: slice.filters.country, region: slice.filters.region }, day),
+    });
 
-      kpiItems = [
-        {
-          label: '区间日均活跃人次',
-          val: fmt(mStats?.dailyAverage ?? Math.round(dau.windowTotals.total / Math.max(1, dau.series.length))),
-          sub: mStats?.rangeIncludesToday
-            ? `基于 ${mStats.fullDayCount} 个完整日均值 (已排除今日残缺日)`
-            : `跨端独立去重 · 周期累计 ${fmt(dau.windowTotals.total)} 人次`,
-          color: '#0284c7',
-        },
-        {
-          label: '最新完整日活跃',
-          val: mStats?.latestFullDay != null ? fmt(mStats.latestFullDay.total) : '—',
-          sub: `日期 ${mStats?.latestFullDay?.date || '—'} (UTC 完整天)`,
-          color: 'var(--t)',
-        },
-        multiCompCard,
-        {
-          label: '区间最高日活峰值',
-          val: mStats?.peakDay != null ? fmt(mStats.peakDay.total) : '—',
-          sub: `日期 ${mStats?.peakDay?.date || '—'} · 单日最高活跃`,
-          color: '#f59e0b',
-        },
-      ];
+    const scope = document.getElementById('dauScopeBanner')!;
+    const coverageNotes = d.coverage ?
+      `采集起始：Web ${d.coverage.web.earliestDate || '未采集'} · 插件 ${d.coverage.plugin.earliestDate || '未采集'} · CLI ${d.coverage.cli.earliestDate || '未采集'}。` : '';
+    scope.textContent = (geoActive ? '地区维度只有日汇总，不展示小时。' :
+      requestedCompare && !comparable ? (d.comparison?.incomparableReason || '缺少可比较的完整同期记录。') : '') + ' ' + coverageNotes;
+    const totals = single ? d.today : d.windowTotals;
+    const composition = [
+      { name: 'web', count: totals.web }, { name: 'plugin', count: totals.plugin }, { name: 'cli', count: totals.cli },
+    ].filter((item) => item.count > 0);
+    this.renderComposition('dauComposition', composition, '活跃人次');
+    renderPlot(document.getElementById('dauHourPlot')!, hasHours ?
+      (single?.hourlyIncrements || []).map((hour) => ({
+        label: String(hour.hour).padStart(2, '0') + ':00', value: hour.isFuture ? null : hour.total,
+      })) : [], { label: '首次活跃时段', primary: '此小时首次活跃' });
+    if (!single) {
+      document.getElementById('dauHourPlot')!.innerHTML = '<div class="viz-empty">在趋势上点选一天，可查看该日首次活跃时段。</div>';
     }
 
-    const kpiEl = document.getElementById('dauKpis');
-    if (kpiEl) {
-      kpiEl.innerHTML = kpiItems
-        .map(
-          (k) => `
-          <div class="card kpi-card">
-            <div class="kpi-label">${esc(k.label)}</div>
-            <div class="kpi-val" style="color:${k.color}">${esc(k.val)}</div>
-            <div class="kpi-sub">${k.sub}</div>
-          </div>
-        `,
-        )
-        .join('');
-    }
-
-    // 4. Main Chart Head & Legend
-    const mainTitle = document.getElementById('dauMainChartTitle');
-    const mainSub = document.getElementById('dauMainChartSub');
-    if (mainTitle && mainSub) {
-      if (isSingle) {
-        mainTitle.textContent = `📈 单日累计活跃趋势 (${dau.targetDate})`;
-        mainSub.textContent = 'X 轴为 00:00–23:00 (UTC) · Y 轴为截至该小时的累计去重活跃人次 · 实线为所选日，虚线为对比日同期';
-      } else {
-        mainTitle.textContent = `📈 每日活跃趋势 (Daily Active Trends)`;
-        mainSub.textContent = '点击图表上任意日期直接下钻进入单日分析模式 · 点击右上方图例可显示/隐藏对应数据流';
-      }
-    }
-
-    const legendEl = document.getElementById('dauChartLegend');
-    if (legendEl) {
-      if (isSingle) {
-        const hasBase = (sStats?.sevenDayBaseline && sStats.sevenDayBaseline.length > 0) || (dau.sevenDayBaseline && dau.sevenDayBaseline.length > 0);
-        const isAuto = this.dauCompareMode === 'auto' || this.dauCompareMode === 'prev_period';
-        const isBase = this.dauCompareMode === 'seven_day_baseline';
-        legendEl.innerHTML = `
-          <div style="display:flex;align-items:center;gap:12px;font-size:11px">
-            <span style="display:inline-flex;align-items:center;gap:5px"><span style="width:14px;height:3px;background:#0284c7;display:inline-block;border-radius:2px"></span> 所选日累计</span>
-            ${isAuto ? '<span style="display:inline-flex;align-items:center;gap:5px"><span style="width:14px;height:2px;border-top:2px dashed #64748b;display:inline-block"></span> 昨日同期</span>' : ''}
-            ${(isBase && hasBase) ? '<span style="display:inline-flex;align-items:center;gap:5px"><span style="width:14px;height:2px;border-top:2px dotted #f59e0b;display:inline-block"></span> 近7日同期基准</span>' : ''}
-          </div>
-        `;
-      } else {
-        const seriesDefs: Array<{ key: 'total' | 'web' | 'plugin' | 'cli' | 'ma7' | 'prevPeriod'; label: string; color: string }> = [
-          { key: 'total', label: '总活跃', color: '#f97316' },
-          { key: 'web', label: '网页端', color: '#0284c7' },
-          { key: 'plugin', label: '插件端', color: '#8b5cf6' },
-          { key: 'cli', label: 'CLI 终端', color: '#10b981' },
-          { key: 'ma7', label: '7日均线', color: '#f59e0b' },
-          { key: 'prevPeriod', label: '上一周期', color: '#64748b' },
-        ];
-        legendEl.innerHTML = `
-          <div style="display:flex;align-items:center;gap:6px;font-size:11px">
-            ${seriesDefs
-              .map((s) => {
-                const active = this.dauActiveSeries.has(s.key);
-                const isBlocked = s.key === 'prevPeriod' && this.dauCompareMode === 'none';
-                const opacity = isBlocked ? '0.2' : (active ? '1' : '0.35');
-                const cursor = isBlocked ? 'not-allowed' : 'pointer';
-                const titleAttr = isBlocked ? 'title="对比基准已设为不对比，可在右上角切换对比基准"' : '';
-                return `
-                  <button type="button" class="btn-toggle-series ghost btn-sm" data-series="${s.key}" ${titleAttr} style="padding:1px 7px;font-size:11px;cursor:${cursor};opacity:${opacity};border-color:${active && !isBlocked ? s.color : 'var(--l)'}">
-                    <span style="width:8px;height:8px;border-radius:50%;background:${s.color};display:inline-block;margin-right:4px"></span>${s.label}
-                  </button>
-                `;
-              })
-              .join('')}
-          </div>
-        `;
-        legendEl.querySelectorAll('.btn-toggle-series').forEach((btn) => {
-          (btn as HTMLElement).onclick = (e) => {
-            e.stopPropagation();
-            const sKey = (btn as HTMLElement).dataset.series as 'total' | 'web' | 'plugin' | 'cli' | 'ma7' | 'prevPeriod';
-            if (sKey) {
-              if (sKey === 'prevPeriod' && this.dauCompareMode === 'none') {
-                return; // Cannot enable previous period when compare is none
-              }
-              if (this.dauActiveSeries.has(sKey)) {
-                if (this.dauActiveSeries.size > 1) {
-                  this.dauActiveSeries.delete(sKey);
-                }
-              } else {
-                this.dauActiveSeries.add(sKey);
-              }
-              this.renderDauTab();
-              this.drawDauChart();
-            }
-          };
-        });
-      }
-    }
-
-    // 5. Chart Footnote (Coverage & Annotations)
-    const footnote = document.getElementById('dauChartFootnote');
-    if (footnote) {
-      footnote.style.display = 'block';
-      const parts: string[] = [];
-      const cov = dau.coverage;
-      if (cov) {
-        parts.push(`📡 <strong>统计覆盖追踪：</strong>网页端自 <code>${cov.web?.earliestDate || '初始'}</code> 起 · 播放器插件自 <code>${cov.plugin?.earliestDate || '—'}</code> 起 · CLI 终端自 <code>${cov.cli?.earliestDate || '—'}</code> 起`);
-      }
-      if (comp && comp.comparable === false) {
-        parts.push(`<span style="color:var(--r);font-weight:600">⚠️ 跨期对比提醒：${esc(comp.incomparableReason || '对比周期跨越统计上线节点，不可直接做百分比比较。')}</span>`);
-      }
-      if (dau.annotations && dau.annotations.length > 0) {
-        const annStrs = dau.annotations.map(
-          (a) => `📌 <strong>${a.date}</strong> ${esc(a.title)}: ${esc(a.description)}`,
-        );
-        parts.push(`<strong>事件标注：</strong>${annStrs.join('；')}`);
-      }
-      footnote.innerHTML = parts.join('<div style="height:4px"></div>');
-    }
-
-    // 6. Sub-chart (Single-day: Hourly First-Active; Multi-day: Channel Composition)
-    const subTitle = document.getElementById('dauSubChartHeadTitle');
-    const subSub = document.getElementById('dauSubChartHeadSub');
-    const subContainer = document.getElementById('dauSubChartContainer');
-    if (subTitle && subSub && subContainer) {
-      if (isSingle) {
-        subTitle.textContent = '🕐 每小时首次活跃 (First Active by Hour)';
-        subSub.textContent = '该小时首次被记录为当天活跃的人次，不代表该小时同时在线人数';
-        const hours = dau.hours;
-        if (hours.length === 0) {
-          subContainer.innerHTML = '<div style="color:var(--m);padding:8px 0;font-size:12px">暂无小时分布数据</div>';
-        } else {
-          const max = Math.max(...hours.map((h) => h.total), 1);
-          subContainer.innerHTML = `
-            <div id="dauHourBars" class="bars">
-              ${hours
-                .map((h) => {
-                  const p = Math.min(100, Math.round((h.total / max) * 1000) / 10);
-                  const localHour = (h.hour + 8) % 24;
-                  return `
-                    <div class="bar">
-                      <div class="bn" title="UTC ${String(h.hour).padStart(2, '0')}:00 / 北京时间 ${String(localHour).padStart(2, '0')}:00">
-                        <span>${String(h.hour).padStart(2, '0')}:00</span>
-                        <span class="muted" style="font-size:10px;margin-left:4px">(${String(localHour).padStart(2, '0')}h)</span>
-                      </div>
-                      <div class="track"><div class="fill" style="width:${p}%;background:var(--a)"></div></div>
-                      <div class="num" title="Web: ${fmt(h.web || 0)} · Plugin: ${fmt(h.plugin || 0)} · CLI: ${fmt(h.cli || 0)}">
-                        <span class="val">${fmt(h.total)}</span>
-                      </div>
-                    </div>
-                  `;
-                })
-                .join('')}
-            </div>
-          `;
-        }
-      } else {
-        subTitle.textContent = '📊 各渠道活跃贡献构成 (Channel Composition)';
-        subSub.textContent = '所选时间区间内 Web、Plugin、CLI 去重人次累计与占比贡献';
-        const tot = Math.max(1, dau.windowTotals.total);
-        const webPct = Math.round((dau.windowTotals.web / tot) * 1000) / 10;
-        const plugPct = Math.round((dau.windowTotals.plugin / tot) * 1000) / 10;
-        const cliPct = Math.round((dau.windowTotals.cli / tot) * 1000) / 10;
-        const days = Math.max(1, dau.series.length);
-        subContainer.innerHTML = `
-          <div style="display:flex;flex-direction:column;gap:14px;padding:12px 0">
-            <div class="bar">
-              <div class="bn" style="width:130px"><span class="b-dot" style="background:#0284c7"></span><span>网页端 (Web)</span></div>
-              <div class="track"><div class="fill" style="width:${webPct}%;background:#0284c7"></div></div>
-              <div class="num"><span class="val">${fmt(dau.windowTotals.web)}</span><span class="pct">${webPct}%</span><span class="muted" style="font-size:11px;margin-left:6px">日均 ${fmt(Math.round(dau.windowTotals.web / days))}</span></div>
-            </div>
-            <div class="bar">
-              <div class="bn" style="width:130px"><span class="b-dot" style="background:#8b5cf6"></span><span>播放器插件 (Plugin)</span></div>
-              <div class="track"><div class="fill" style="width:${plugPct}%;background:#8b5cf6"></div></div>
-              <div class="num"><span class="val">${fmt(dau.windowTotals.plugin)}</span><span class="pct">${plugPct}%</span><span class="muted" style="font-size:11px;margin-left:6px">日均 ${fmt(Math.round(dau.windowTotals.plugin / days))}</span></div>
-            </div>
-            <div class="bar">
-              <div class="bn" style="width:130px"><span class="b-dot" style="background:#10b981"></span><span>命令行 (CLI)</span></div>
-              <div class="track"><div class="fill" style="width:${cliPct}%;background:#10b981"></div></div>
-              <div class="num"><span class="val">${fmt(dau.windowTotals.cli)}</span><span class="pct">${cliPct}%</span><span class="muted" style="font-size:11px;margin-left:6px">日均 ${fmt(Math.round(dau.windowTotals.cli / days))}</span></div>
-            </div>
-          </div>
-        `;
-      }
-    }
-
-    // 7. Client Table
-    const thCol1 = document.getElementById('thDauCol1');
-    const thCol2 = document.getElementById('thDauCol2');
-    if (thCol1) {
-      thCol1.textContent = isSingle
-        ? (isToday ? `当日活跃 (至 ${effHStr})` : `当日活跃 (${dau.targetDate.slice(5)})`)
-        : '本周期日均';
-    }
-    if (thCol2) {
-      thCol2.textContent = isSingle
-        ? (isToday ? `对比同期 (至 ${effHStr})` : `前日同期 (${dau.comparisonDate.slice(5)})`)
-        : '上周期日均';
-    }
-
-    const tbody = document.getElementById('dauClientRows');
-    if (tbody) {
-      const rows = dau.clients
-        .map((c) => {
-          const deltaStr =
-            c.deltaPercent != null
-              ? `<span style="color:${c.deltaPercent >= 0 ? 'var(--g)' : 'var(--r)'};font-weight:600">${c.deltaPercent >= 0 ? '+' : ''}${c.deltaPercent.toFixed(1)}%</span>`
-              : '<span class="muted">—</span>';
-          const shareStr = c.sharePercent != null ? `${c.sharePercent.toFixed(1)}%` : '—';
-          const channelLabel =
-            c.channel === 'web'
-              ? '网页端'
-              : c.channel === 'plugin'
-                ? '插件端'
-                : c.channel === 'cli'
-                  ? 'CLI 终端'
-                  : formatHumanLabel(c.channel);
-          const col1Val = isSingle ? (c.targetCount ?? c.today) : (c.currentPeriodDailyAvg ?? c.total);
-          const col2Val = isSingle ? (c.comparisonCount ?? c.yesterday) : (c.previousPeriodDailyAvg ?? 0);
-          return `
-            <tr>
-              <td>
-                <span style="font-weight:600;color:${getBrandColor(c.client)}">${esc(formatHumanLabel(c.client))}</span>
-                <div class="muted" style="font-size:11px;font-family:var(--mono)">${esc(c.client)}</div>
-              </td>
-              <td><span class="badge" style="background:var(--l)">${esc(channelLabel)}</span></td>
-              <td style="text-align:right;font-family:var(--mono);font-weight:700">${fmt(col1Val)}</td>
-              <td style="text-align:right;font-family:var(--mono)">${fmt(col2Val)}</td>
-              <td style="text-align:right;font-family:var(--mono)">${deltaStr}</td>
-              <td style="text-align:right;font-family:var(--mono)">${shareStr}</td>
-              <td style="text-align:center">
-                <button class="ghost btn-sm btn-drill-client" data-client="${esc(c.client)}" title="过滤仅看此客户端" style="padding:1px 6px;font-size:11px;cursor:pointer">下钻</button>
-              </td>
-            </tr>
-          `;
-        })
-        .join('');
-      tbody.innerHTML =
-        rows ||
-        '<tr><td colspan="7" style="text-align:center;padding:14px;color:var(--m)">暂无客户端活跃记录</td></tr>';
-
-      tbody.querySelectorAll('.btn-drill-client').forEach((btn) => {
-        (btn as HTMLElement).onclick = (e) => {
-          e.stopPropagation();
-          const targetClient = (btn as HTMLElement).dataset.client;
-          if (targetClient) {
-            const select = document.getElementById('filterClient') as HTMLSelectElement;
-            if (select) {
-              select.value = targetClient;
-              this.applyFilters();
-            }
-          }
-        };
+    const list = document.getElementById('dauClientRows')!;
+    document.getElementById('dauColLabel')!.textContent = single ? '当日活跃' : '累计活跃';
+    document.getElementById('dauCompareCol')!.textContent = single ? '前一期' : '上期日均';
+    const clients = d.clients.filter((x) => Boolean(single ? x.today || x.yesterday : x.total));
+    list.innerHTML = clients.length ? clients.map((client) =>
+      `<tr>
+        <td data-label="接入端"><strong>${esc(formatHumanLabel(client.client))}</strong></td>
+        <td data-label="渠道">${esc(formatHumanLabel(client.channel))}</td>
+        <td data-label="${single ? '当日活跃' : '累计活跃'}">${fmt(single ? client.today : client.total)}</td>
+        <td data-label="${single ? '前一期' : '上期日均'}">${comparable && !baseline ? fmt(single ? client.comparisonCount : client.previousPeriodDailyAvg) : '—'}</td>
+        <td data-label="人次占比">${totals.total > 0 ? pct((single ? client.today : client.total) / totals.total * 100) : '—'}</td>
+        <td><button class="mini btn-drill-client" type="button" data-client="${esc(client.client)}" data-channel="${esc(client.channel)}">仅看该端</button></td>
+      </tr>`).join('') : '<tr><td colspan="6" class="muted">当前区间没有接入端活跃记录</td></tr>';
+    list.querySelectorAll<HTMLButtonElement>('.btn-drill-client').forEach((btn) => {
+      btn.onclick = () => this.drillTo('dau', {
+        channel: btn.dataset.channel, client: btn.dataset.client,
+        country: slice.filters.country, region: slice.filters.region,
       });
-    }
-
-    // 8. Geographic Distribution
-    const geoEl = document.getElementById('dauGeoBars');
-    const geoTitle = document.getElementById('dauGeoTitle');
-    const geoSub = document.getElementById('dauGeoSub');
-    const geoBackBtn = document.getElementById('dauGeoBackBtn');
-    if (geoEl) {
-      if (this.dauDrilldownRegion === 'CN') {
-        if (geoTitle) geoTitle.textContent = '🏙️ 中国省份 / 地区活跃分布 (Provinces)';
-        if (geoSub) geoSub.textContent = '中国境内各省份独立活跃分布 (UV)';
-        if (geoBackBtn) geoBackBtn.style.display = 'inline-block';
-        this.renderBars('dauGeoBars', dau.regions);
-      } else {
-        if (geoTitle) geoTitle.textContent = '🌍 活跃地域分布 (Top Countries)';
-        if (geoSub) geoSub.textContent = '点击中国 (CN) 可下钻省份明细';
-        if (geoBackBtn) geoBackBtn.style.display = 'none';
-        this.renderBars('dauGeoBars', dau.countries);
-
-        geoEl.querySelectorAll('.bar').forEach((barEl) => {
-          const text = barEl.textContent || '';
-          if (text.includes('中国') || text.includes('CN')) {
-            (barEl as HTMLElement).style.cursor = 'pointer';
-            (barEl as HTMLElement).title = '点击下钻查看中国各省份分布';
-            (barEl as HTMLElement).onclick = () => {
-              this.dauDrilldownRegion = 'CN';
-              this.renderDauTab();
-            };
-          }
-        });
-      }
-    }
-    if (geoBackBtn) {
-      geoBackBtn.onclick = () => {
-        this.dauDrilldownRegion = null;
-        this.renderDauTab();
-      };
-    }
+    });
+    const region = this.container.querySelector<HTMLButtonElement>('[data-choice="dauGeo"] button[data-key="region"]')!;
+    const noProvince = Boolean(slice.filters.country && slice.filters.country !== 'CN');
+    region.disabled = noProvince;
+    if (noProvince) this.choice.dauGeo = 'country';
+    this.renderBars('dauGeoBars', this.choice.dauGeo === 'region' || slice.filters.region ? d.regions : d.countries,
+      undefined, 'var(--volume)');
+    this.syncChoice('dauGeo');
   }
 
-  private drawDauChart(): void {
-    if (!this.currentSlice) return;
-    const canvas = document.getElementById('dauTrendCanvas') as HTMLCanvasElement;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-
-    const dau = this.currentSlice.dau;
-    const dpr = window.devicePixelRatio || 1;
-    const rect = canvas.getBoundingClientRect();
-    canvas.width = rect.width * dpr;
-    canvas.height = rect.height * dpr;
-    ctx.scale(dpr, dpr);
-
-    const w = rect.width;
-    const h = rect.height;
-    ctx.clearRect(0, 0, w, h);
-
-    const padLeft = 45;
-    const padRight = 25;
-    const padTop = 20;
-    const padBottom = 30;
-    const plotW = w - padLeft - padRight;
-    const plotH = h - padTop - padBottom;
-
-    if (dau.isSingleDay) {
-      // === SINGLE-DAY CUMULATIVE ACTIVE CHART ===
-      const targetPts: DauCumulativeHourlyPoint[] =
-        dau.singleDay?.targetCumulative || dau.targetCumulative || [];
-      const basePts: { hour: number; total: number }[] =
-        dau.singleDay?.sevenDayBaseline || dau.sevenDayBaseline || [];
-
-      let maxVal = 1;
-      for (const p of targetPts) {
-        if (p.targetTotal != null && p.targetTotal > maxVal) maxVal = p.targetTotal;
-        if (p.comparisonTotal != null && p.comparisonTotal > maxVal) maxVal = p.comparisonTotal;
-        if (p.baselineTotal != null && p.baselineTotal > maxVal) maxVal = p.baselineTotal;
-      }
-      for (const p of basePts) {
-        if (p.total != null && p.total > maxVal) maxVal = p.total;
-      }
-      maxVal = Math.ceil(maxVal * 1.15);
-
-      // Y-grid & labels
-      ctx.strokeStyle = 'rgba(226, 232, 240, 0.6)';
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      for (let i = 0; i <= 4; i++) {
-        const y = padTop + (plotH / 4) * i;
-        ctx.moveTo(padLeft, y);
-        ctx.lineTo(w - padRight, y);
-        ctx.fillStyle = '#94a3b8';
-        ctx.font = '10px monospace';
-        ctx.textAlign = 'right';
-        ctx.fillText(String(Math.round(maxVal * (1 - i / 4))), padLeft - 6, y + 3);
-      }
-      ctx.stroke();
-
-      const stepX = plotW / 23;
-
-      // 1. Seven-day Baseline (dotted amber)
-      const drawBaseline = this.dauCompareMode === 'seven_day_baseline';
-      if (drawBaseline && basePts.length === 24) {
-        ctx.strokeStyle = '#f59e0b';
-        ctx.lineWidth = 1.5;
-        ctx.setLineDash([2, 3]);
-        ctx.beginPath();
-        let started = false;
-        basePts.forEach((p: { hour: number; total: number }, i: number) => {
-          if (p.total != null) {
-            const x = padLeft + i * stepX;
-            const y = padTop + plotH - (p.total / maxVal) * plotH;
-            if (!started) {
-              ctx.moveTo(x, y);
-              started = true;
-            } else {
-              ctx.lineTo(x, y);
-            }
-          }
-        });
-        ctx.stroke();
-        ctx.setLineDash([]);
-      }
-
-      // 2. Comparison Day (dashed slate)
-      const drawYesterday = this.dauCompareMode === 'auto' || this.dauCompareMode === 'prev_period';
-      if (drawYesterday && targetPts.length === 24) {
-        ctx.strokeStyle = '#64748b';
-        ctx.lineWidth = 1.8;
-        ctx.setLineDash([5, 4]);
-        ctx.beginPath();
-        let started = false;
-        targetPts.forEach((p: DauCumulativeHourlyPoint, i: number) => {
-          if (p.comparisonTotal != null) {
-            const x = padLeft + i * stepX;
-            const y = padTop + plotH - (p.comparisonTotal / maxVal) * plotH;
-            if (!started) {
-              ctx.moveTo(x, y);
-              started = true;
-            } else {
-              ctx.lineTo(x, y);
-            }
-          }
-        });
-        ctx.stroke();
-        ctx.setLineDash([]);
-      }
-
-      // 3. Target Day Cumulative (solid blue line + gradient fill)
-      const validTargetPts: Array<{ x: number; y: number; total: number; hour: number }> = [];
-      targetPts.forEach((p: DauCumulativeHourlyPoint, i: number) => {
-        if (p.targetTotal != null) {
-          const x = padLeft + i * stepX;
-          const y = padTop + plotH - (p.targetTotal / maxVal) * plotH;
-          validTargetPts.push({ x, y, total: p.targetTotal, hour: p.hour });
-        }
-      });
-
-      if (validTargetPts.length > 0) {
-        // Gradient fill
-        const grad = ctx.createLinearGradient(0, padTop, 0, padTop + plotH);
-        grad.addColorStop(0, 'rgba(2, 132, 199, 0.22)');
-        grad.addColorStop(1, 'rgba(2, 132, 199, 0.01)');
-        ctx.fillStyle = grad;
-        ctx.beginPath();
-        ctx.moveTo(validTargetPts[0].x, padTop + plotH);
-        validTargetPts.forEach((pt) => ctx.lineTo(pt.x, pt.y));
-        ctx.lineTo(validTargetPts[validTargetPts.length - 1].x, padTop + plotH);
-        ctx.closePath();
-        ctx.fill();
-
-        // Stroke line
-        ctx.strokeStyle = '#0284c7';
-        ctx.lineWidth = 2.5;
-        ctx.beginPath();
-        validTargetPts.forEach((pt, idx) => {
-          if (idx === 0) ctx.moveTo(pt.x, pt.y);
-          else ctx.lineTo(pt.x, pt.y);
-        });
-        ctx.stroke();
-
-        // Points
-        ctx.fillStyle = '#0284c7';
-        validTargetPts.forEach((pt) => {
-          ctx.beginPath();
-          ctx.arc(pt.x, pt.y, 2.5, 0, Math.PI * 2);
-          ctx.fill();
-        });
-
-        // Glow on latest recorded hour
-        const lastPt = validTargetPts[validTargetPts.length - 1];
-        ctx.strokeStyle = 'rgba(2, 132, 199, 0.4)';
-        ctx.lineWidth = 4;
-        ctx.beginPath();
-        ctx.arc(lastPt.x, lastPt.y, 5, 0, Math.PI * 2);
-        ctx.stroke();
-      }
-
-      // 4. Hover active hour vertical guideline
-      if (this.activeDauHour >= 0 && this.activeDauHour <= 23) {
-        const hx = padLeft + this.activeDauHour * stepX;
-        ctx.strokeStyle = 'rgba(2, 132, 199, 0.5)';
-        ctx.lineWidth = 1;
-        ctx.setLineDash([3, 3]);
-        ctx.beginPath();
-        ctx.moveTo(hx, padTop);
-        ctx.lineTo(hx, padTop + plotH);
-        ctx.stroke();
-        ctx.setLineDash([]);
-
-        const targetPt = targetPts[this.activeDauHour];
-        if (targetPt && targetPt.targetTotal != null) {
-          const hy = padTop + plotH - (targetPt.targetTotal / maxVal) * plotH;
-          ctx.fillStyle = '#0284c7';
-          ctx.beginPath();
-          ctx.arc(hx, hy, 5, 0, Math.PI * 2);
-          ctx.fill();
-        }
-      }
-
-      // X-axis Hour labels (00, 04, 08, 12, 16, 20, 23)
-      ctx.fillStyle = '#94a3b8';
-      ctx.font = '10px monospace';
-      ctx.textAlign = 'center';
-      [0, 4, 8, 12, 16, 20, 23].forEach((hr) => {
-        const x = padLeft + hr * stepX;
-        ctx.fillText(`${String(hr).padStart(2, '0')}:00`, x, h - 8);
-      });
-    } else {
-      // === MULTI-DAY TREND CHART ===
-      const data = dau.series;
-      if (data.length === 0) {
-        ctx.fillStyle = '#94a3b8';
-        ctx.font = '12px system-ui';
-        ctx.textAlign = 'center';
-        ctx.fillText('当前筛选无活跃数据', w / 2, h / 2);
-        return;
-      }
-
-      let maxVal = 1;
-      for (const d of data) {
-        if (this.dauActiveSeries.has('total') && d.total > maxVal) maxVal = d.total;
-        if (this.dauActiveSeries.has('web') && d.web > maxVal) maxVal = d.web;
-        if (this.dauActiveSeries.has('plugin') && d.plugin > maxVal) maxVal = d.plugin;
-        if (this.dauActiveSeries.has('cli') && d.cli > maxVal) maxVal = d.cli;
-        if (this.dauActiveSeries.has('ma7') && d.ma7 != null && d.ma7 > maxVal) maxVal = d.ma7;
-      }
-      if (this.dauActiveSeries.has('prevPeriod') && dau.multiDay?.previousPeriodSeries) {
-        for (const pd of dau.multiDay.previousPeriodSeries) {
-          if (pd.total > maxVal) maxVal = pd.total;
-        }
-      }
-      maxVal = Math.ceil(maxVal * 1.15);
-
-      // Y-grid & labels
-      ctx.strokeStyle = 'rgba(226, 232, 240, 0.6)';
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      for (let i = 0; i <= 4; i++) {
-        const y = padTop + (plotH / 4) * i;
-        ctx.moveTo(padLeft, y);
-        ctx.lineTo(w - padRight, y);
-        ctx.fillStyle = '#94a3b8';
-        ctx.font = '10px monospace';
-        ctx.textAlign = 'right';
-        ctx.fillText(String(Math.round(maxVal * (1 - i / 4))), padLeft - 6, y + 3);
-      }
-      ctx.stroke();
-
-      const stepX = data.length === 1 ? 0 : plotW / (data.length - 1);
-      const getX = (idx: number) => (data.length === 1 ? padLeft + plotW / 2 : padLeft + idx * stepX);
-
-      // Annotations (vertical markers on matching dates)
-      if (dau.annotations && dau.annotations.length > 0) {
-        for (const ann of dau.annotations) {
-          const annIdx = data.findIndex((d) => d.date === ann.date);
-          if (annIdx >= 0) {
-            const ax = getX(annIdx);
-            ctx.strokeStyle = '#a855f7';
-            ctx.lineWidth = 1.2;
-            ctx.setLineDash([4, 3]);
-            ctx.beginPath();
-            ctx.moveTo(ax, padTop);
-            ctx.lineTo(ax, padTop + plotH);
-            ctx.stroke();
-            ctx.setLineDash([]);
-
-            // Marker badge
-            ctx.fillStyle = '#a855f7';
-            ctx.font = '9px system-ui';
-            ctx.textAlign = 'center';
-            ctx.fillText('📌 ' + ann.title, ax, padTop - 6);
-          }
-        }
-      }
-
-      // Draw series lines
-      const drawLine = (
-        key: 'total' | 'web' | 'plugin' | 'cli' | 'ma7',
-        color: string,
-        lineWidth: number,
-        dashed = false,
-      ) => {
-        if (!this.dauActiveSeries.has(key)) return;
-        ctx.strokeStyle = color;
-        ctx.lineWidth = lineWidth;
-        if (dashed) ctx.setLineDash([4, 3]);
-        else ctx.setLineDash([]);
-
-        ctx.beginPath();
-        let started = false;
-        data.forEach((d, i) => {
-          let val: number | null = null;
-          if (key === 'ma7') {
-            val = d.ma7 ?? null;
-          } else if (key === 'web' && d.webUncollected) {
-            val = null;
-          } else if (key === 'plugin' && d.pluginUncollected) {
-            val = null;
-          } else if (key === 'cli' && d.cliUncollected) {
-            val = null;
-          } else {
-            val = Number(d[key] || 0);
-          }
-
-          if (val != null) {
-            const x = getX(i);
-            const y = padTop + plotH - (val / maxVal) * plotH;
-            if (!started) {
-              ctx.moveTo(x, y);
-              started = true;
-            } else {
-              ctx.lineTo(x, y);
-            }
-          }
-        });
-        ctx.stroke();
-        ctx.setLineDash([]);
-
-        // Points
-        ctx.fillStyle = color;
-        data.forEach((d, i) => {
-          let val: number | null = null;
-          if (key === 'ma7') {
-            val = d.ma7 ?? null;
-          } else if (key === 'web' && d.webUncollected) {
-            val = null;
-          } else if (key === 'plugin' && d.pluginUncollected) {
-            val = null;
-          } else if (key === 'cli' && d.cliUncollected) {
-            val = null;
-          } else {
-            val = Number(d[key] || 0);
-          }
-          if (val != null) {
-            const x = getX(i);
-            const y = padTop + plotH - (val / maxVal) * plotH;
-            ctx.beginPath();
-            ctx.arc(x, y, 2.2, 0, Math.PI * 2);
-            ctx.fill();
-          }
-        });
-      };
-
-      const prevData = dau.multiDay?.previousPeriodSeries || [];
-      if (this.dauActiveSeries.has('prevPeriod') && prevData.length > 0) {
-        ctx.strokeStyle = '#64748b';
-        ctx.lineWidth = 1.8;
-        ctx.setLineDash([4, 3]);
-        ctx.beginPath();
-        let started = false;
-        prevData.forEach((pd, i) => {
-          if (i < data.length) {
-            const val = Number(pd.total || 0);
-            const x = getX(i);
-            const y = padTop + plotH - (val / maxVal) * plotH;
-            if (!started) {
-              ctx.moveTo(x, y);
-              started = true;
-            } else {
-              ctx.lineTo(x, y);
-            }
-          }
-        });
-        ctx.stroke();
-        ctx.setLineDash([]);
-
-        // Points
-        ctx.fillStyle = '#64748b';
-        prevData.forEach((pd, i) => {
-          if (i < data.length) {
-            const val = Number(pd.total || 0);
-            const x = getX(i);
-            const y = padTop + plotH - (val / maxVal) * plotH;
-            ctx.beginPath();
-            ctx.arc(x, y, 2.2, 0, Math.PI * 2);
-            ctx.fill();
-          }
-        });
-      }
-
-      drawLine('ma7', '#f59e0b', 1.8, true);
-      drawLine('cli', '#10b981', 1.8);
-      drawLine('plugin', '#8b5cf6', 1.8);
-      drawLine('web', '#0284c7', 1.8);
-      drawLine('total', '#f97316', 2.4);
-
-      // Active Hover Guideline
-      if (this.activeDauIdx >= 0 && this.activeDauIdx < data.length) {
-        const hx = getX(this.activeDauIdx);
-        ctx.strokeStyle = '#3b82f6';
-        ctx.lineWidth = 1;
-        ctx.setLineDash([3, 3]);
-        ctx.beginPath();
-        ctx.moveTo(hx, padTop);
-        ctx.lineTo(hx, padTop + plotH);
-        ctx.stroke();
-        ctx.setLineDash([]);
-
-        const row = data[this.activeDauIdx];
-        if (this.dauActiveSeries.has('total')) {
-          const hy = padTop + plotH - (Number(row.total || 0) / maxVal) * plotH;
-          ctx.fillStyle = '#f97316';
-          ctx.beginPath();
-          ctx.arc(hx, hy, 5, 0, Math.PI * 2);
-          ctx.fill();
-        }
-
-        if (this.dauActiveSeries.has('prevPeriod') && prevData[this.activeDauIdx]) {
-          const py = padTop + plotH - (Number(prevData[this.activeDauIdx].total || 0) / maxVal) * plotH;
-          ctx.fillStyle = '#64748b';
-          ctx.beginPath();
-          ctx.arc(hx, py, 4, 0, Math.PI * 2);
-          ctx.fill();
-        }
-      }
-
-      // X-axis Date labels
-      ctx.fillStyle = '#94a3b8';
-      ctx.font = '10px system-ui';
-      ctx.textAlign = 'center';
-      const step = Math.ceil(data.length / 8);
-      data.forEach((d, i) => {
-        if (i % step === 0 || i === data.length - 1) {
-          ctx.fillText(String(d.date || '').slice(5), getX(i), h - 8);
-        }
-      });
+  private renderComposition(id: string, items: CountItem[], unit: string, label: (name: string) => string = formatHumanLabel): void {
+    const host = document.getElementById(id)!;
+    const entries = items.filter((row) => row.count > 0);
+    const total = entries.reduce((acc, row) => acc + row.count, 0);
+    if (!total) {
+      host.innerHTML = '<div class="insights-empty">当前范围无记录</div>';
+      return;
     }
+    const tones = ['var(--volume)', 'var(--chart-alt)', 'var(--fail)', 'var(--w)'];
+    host.innerHTML = `<div class="composition" aria-hidden="true">${entries.map((row, i) =>
+      `<i style="width:${row.count / total * 100}%;background:${tones[i % tones.length]}"></i>`).join('')}</div>
+      <div class="composition-key">${entries.map((row, i) =>
+        `<span><i class="b-dot" style="background:${tones[i % tones.length]}"></i><strong>${esc(label(row.name))}</strong>
+          <span>${fmt(row.count)} ${esc(unit)} · ${pct(row.count / total * 100)}</span></span>`).join('')}</div>`;
   }
 
   private renderFeedbackView(): void {
     if (!this.snapshot) return;
     const params = this.getFilterParams('feedback');
-    const fbSlice = buildFeedbackSlice(this.snapshot, {
-      ...params,
-      status: this.currentFbStatus,
-      error_code: this.currentFbErrorCode,
-      sort_by: this.currentFbSort,
+    const query = {
+      ...params, status: this.currentFbStatus, error_code: this.currentFbErrorCode,
+      sort_by: this.currentFbSort, limit: PAGE_SIZE,
+    };
+    let fbSlice = buildFeedbackSlice(this.snapshot, { ...query, offset: this.feedbackOffset });
+    if (this.feedbackOffset >= fbSlice.total && this.feedbackOffset > 0) {
+      this.feedbackOffset = Math.max(0, Math.floor((fbSlice.total - 1) / PAGE_SIZE) * PAGE_SIZE);
+      fbSlice = buildFeedbackSlice(this.snapshot, { ...query, offset: this.feedbackOffset });
+    }
+    this.renderPager('feedbackPager', fbSlice.total, this.feedbackOffset, (offset) => {
+      this.feedbackOffset = offset;
+      this.renderFeedbackView();
+    });
+    this.container.querySelectorAll<HTMLButtonElement>('.fb-tab').forEach((btn) => {
+      const active = btn.dataset.fbStatus === this.currentFbStatus;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-pressed', String(active));
     });
 
     const pendingCountEl = document.getElementById('fbCountPending');
@@ -4909,35 +2479,37 @@ export class DashboardApp {
     if (resolvedCountEl) resolvedCountEl.textContent = String(fbSlice.counts.resolved);
     if (ignoredCountEl) ignoredCountEl.textContent = String(fbSlice.counts.ignored);
 
-    // Render Feedback KPIs / stats
-    const kpiEl = document.getElementById('feedbackKpis');
-    if (kpiEl && fbSlice.stats) {
-      const topPlatformStr = fbSlice.stats.topPlatform !== '—' ? formatHumanLabel(fbSlice.stats.topPlatform) : '—';
-      const items = [
-        { label: '待处理歌单', val: fmt(fbSlice.counts.pending), sub: '等待复现与核验', color: fbSlice.counts.pending > 0 ? 'var(--r)' : 'var(--g)' },
-        { label: '累计报错人次', val: fmt(fbSlice.stats.totalReports), sub: '受影响用户上报总量', color: 'var(--t)' },
-        { label: '独立失败链接', val: fmt(fbSlice.stats.uniqueUrls), sub: '去重歌单 URL 条数', color: 'var(--a)' },
-        { label: '最频发平台', val: topPlatformStr, sub: '主要失败集中源', color: 'var(--a)' },
-        { label: '主要错误分类', val: fbSlice.stats.topErrorCode, sub: '最频发报错原因', color: 'var(--w)' },
-      ];
-      kpiEl.innerHTML = items
-        .map(
-          (k) => `
-          <div class="card kpi-card">
-            <div class="kpi-label">${esc(k.label)}</div>
-            <div class="kpi-val" style="color:${k.color}">${esc(k.val)}</div>
-            <div class="kpi-sub">${esc(k.sub)}</div>
-          </div>
-        `,
-        )
-        .join('');
-    }
+    this.metricCards('feedbackKpis', [
+      { label: '区间待处理', value: fmt(fbSlice.counts.pending), note: '最近上报在所选范围' },
+      { label: '反馈上报次数', value: fmt(fbSlice.stats?.totalReports), note: '匹配日期和地区的记录累计' },
+      { label: '独立失败链接', value: fmt(fbSlice.stats?.uniqueUrls), note: '匹配日期和地区的去重链接' },
+    ]);
+
+    const priority = document.getElementById('feedbackPriority')!;
+    const topPlatform = fbSlice.stats?.topPlatform;
+    const topError = fbSlice.stats?.topErrorCode;
+    priority.innerHTML = (topPlatform && topPlatform !== '—' && !params.platform ?
+      `<button type="button" class="mini" data-fb-priority="platform">最多反馈：${esc(formatHumanLabel(topPlatform))} →</button>` : '') +
+      (topError && topError !== '—' && !this.currentFbErrorCode ?
+      `<button type="button" class="mini" data-fb-priority="error">高频错误：${esc(formatHumanLabel(topError))} →</button>` : '');
+    priority.querySelectorAll<HTMLButtonElement>('button').forEach((button) => {
+      button.onclick = () => {
+        if (button.dataset.fbPriority === 'platform') {
+          this.selectDimension('platform', topPlatform || '');
+          this.applyFilters();
+        } else {
+          this.currentFbErrorCode = topError || '';
+          this.feedbackOffset = 0;
+          this.renderFeedbackView();
+        }
+      };
+    });
 
     // Populate error code dropdown
     const errSelect = document.getElementById('feedbackErrorCode') as HTMLSelectElement;
     if (errSelect && fbSlice.availableErrorCodes) {
       const oldVal = this.currentFbErrorCode;
-      errSelect.innerHTML = `<option value="">全部错误分类 (All Errors · ${fbSlice.total})</option>` +
+      errSelect.innerHTML = `<option value="">全部错误分类</option>` +
         fbSlice.availableErrorCodes
           .map((c) => `<option value="${esc(c.name)}" ${c.name === oldVal ? 'selected' : ''}>${esc(c.name)} (${c.count} 条)</option>`)
           .join('');
@@ -4977,15 +2549,15 @@ export class DashboardApp {
         let actions = '';
         if (x.status === 'pending') {
           actions = `
-            <button class="btn-sm ok status-btn" data-id="${x.id}" data-status="resolved">标记已修复</button>
-            <button class="btn-sm status-btn" data-id="${x.id}" data-status="ignored" style="margin-left:4px">忽略</button>
+            <button class="btn-sm ok status-btn" data-id="${esc(x.id)}" data-status="resolved">标记已修复</button>
+            <button class="btn-sm status-btn" data-id="${esc(x.id)}" data-status="ignored" style="margin-left:4px">忽略</button>
           `;
         } else if (x.status === 'resolved') {
-          actions = `<button class="btn-sm status-btn" data-id="${x.id}" data-status="pending">重置为待处理</button>`;
+          actions = `<button class="btn-sm status-btn" data-id="${esc(x.id)}" data-status="pending">重置为待处理</button>`;
         } else {
           actions = `
-            <button class="btn-sm ok status-btn" data-id="${x.id}" data-status="resolved">标记已修复</button>
-            <button class="btn-sm status-btn" data-id="${x.id}" data-status="pending" style="margin-left:4px">重置</button>
+            <button class="btn-sm ok status-btn" data-id="${esc(x.id)}" data-status="resolved">标记已修复</button>
+            <button class="btn-sm status-btn" data-id="${esc(x.id)}" data-status="pending" style="margin-left:4px">重置</button>
           `;
         }
 
@@ -4996,19 +2568,19 @@ export class DashboardApp {
           : `<span class="url-cell" title="${esc(targetUrl)}">${esc(targetUrl)}</span>`;
         return `
           <tr>
-            <td style="font-family:var(--mono)">#${esc(x.id)}</td>
-            <td><span style="font-weight:600;color:${getBrandColor(x.platform || 'unknown')}">${esc(formatHumanLabel(x.platform || 'unknown'))}</span></td>
+            <td data-label="记录" style="font-family:var(--mono)">#${esc(x.id)}</td>
+            <td data-label="目标平台"><span style="font-weight:600;color:${getBrandColor(x.platform || 'unknown')}">${esc(formatHumanLabel(x.platform || 'unknown'))}</span></td>
             <td>
               <div style="display:flex;align-items:center;gap:6px">
                 ${urlCellHtml}
                 <button class="btn-sm cp-btn" data-url="${esc(targetUrl)}" style="font-size:10px;padding:1px 5px">复制</button>
               </div>
             </td>
-            <td><span class="badge" style="background:var(--l);font-family:var(--mono)">${esc(x.error_code || '—')}</span></td>
-            <td style="font-size:11px;color:var(--m)"><span title="${esc(geoStr)}">${esc(geoStr)}</span></td>
-            <td style="text-align:center;font-weight:700;font-family:var(--mono)">${fmt(x.report_count)}</td>
-            <td class="muted" style="font-size:11px">${esc(String(x.last_reported_at || x.first_reported_at || '').replace('T', ' ').slice(0, 19))}</td>
-            <td><span class="badge ${stCls}">${stTxt}</span></td>
+            <td data-label="错误分类"><span class="badge" style="background:var(--l);font-family:var(--mono)">${esc(x.error_code || '—')}</span></td>
+            <td data-label="上报地域" style="font-size:11px;color:var(--m)"><span title="${esc(geoStr)}">${esc(geoStr)}</span></td>
+            <td data-label="上报次数" style="text-align:center;font-weight:700;font-family:var(--mono)">${fmt(x.report_count)}</td>
+            <td data-label="最近上报 · UTC" class="muted" style="font-size:11px">${esc(String(x.last_reported_at || x.first_reported_at || '').replace('T', ' ').slice(0, 19))}</td>
+            <td data-label="处理状态"><span class="badge ${stCls}">${stTxt}</span></td>
             <td style="text-align:right;white-space:nowrap">${actions}</td>
           </tr>
         `;
@@ -5031,25 +2603,30 @@ export class DashboardApp {
           return;
         }
 
-        (btn as HTMLButtonElement).disabled = true;
+        const token = this.token;
+        const rowButtons = btn.closest('tr')?.querySelectorAll<HTMLButtonElement>('.status-btn');
+        rowButtons?.forEach((button) => { button.disabled = true; });
         const origText = btn.textContent;
         btn.textContent = '同步中…';
 
         try {
-          await updateFeedbackStatus(this.token, id, status);
-          // Update in local memory snapshot
-          if (this.snapshot?.feedback) {
-            const target = this.snapshot.feedback.find((r) => r.id === id);
-            if (target) {
-              target.status = status as 'pending' | 'resolved' | 'ignored';
-              if (status !== 'resolved') target.resolved_at = null;
-            }
+          await updateFeedbackStatus(token, id, status);
+          if (this.token !== token || !this.snapshot) return;
+          const target = this.snapshot.feedback.find((row) => row.id === id);
+          if (target) {
+            target.status = status as 'pending' | 'resolved' | 'ignored';
+            target.resolved_at = status === 'resolved' ? new Date().toISOString() : null;
           }
-          this.renderFeedbackView();
+          this.sliceSnapshot = null;
+          this.updatePendingBadge();
+          this.notice(`反馈 #${id} 已标记为「${statusLabel}」。`, 'success');
+          if (this.currentPage === 'feedback') this.renderFeedbackView();
+          else this.applyFilters();
         } catch (err) {
+          if (this.token === token && !this.handleAuthError(err)) this.notice('更新反馈失败：' + (err as Error).message);
+        } finally {
           btn.textContent = origText;
-          (btn as HTMLButtonElement).disabled = false;
-          alert(`更新失败：${(err as Error).message}`);
+          rowButtons?.forEach((button) => { button.disabled = false; });
         }
       };
     });
@@ -5058,117 +2635,96 @@ export class DashboardApp {
     tbody.querySelectorAll('.cp-btn').forEach((btn) => {
       (btn as HTMLElement).onclick = () => {
         const url = (btn as HTMLElement).dataset.url || '';
+        if (!navigator.clipboard || !url) {
+          this.notice('当前无法访问剪贴板，可从链接单元格手动复制。');
+          return;
+        }
         navigator.clipboard.writeText(url).then(() => {
           const o = btn.textContent;
           btn.textContent = '已复制';
           setTimeout(() => { btn.textContent = o; }, 1200);
-        });
+        }).catch(() => this.notice('未能写入剪贴板，可从链接单元格手动复制。'));
+      };
+    });
+  }
+
+
+  private renderPager(id: string, total: number, offset: number, onPage: (offset: number) => void): void {
+    const el = document.getElementById(id)!;
+    el.innerHTML = `<span role="status">${total ? `${fmt(offset + 1)}–${fmt(Math.min(offset + PAGE_SIZE, total))} / ${fmt(total)} 条快照记录` : '0 条记录'}</span>
+      <div><button type="button" class="mini" data-dir="prev" ${offset <= 0 ? 'disabled' : ''}>上一页</button>
+      <button type="button" class="mini" data-dir="next" ${offset + PAGE_SIZE >= total ? 'disabled' : ''}>下一页</button></div>`;
+    el.querySelectorAll<HTMLButtonElement>('button').forEach((btn) => {
+      btn.onclick = () => {
+        const dir = btn.dataset.dir;
+        onPage(offset + (dir === 'next' ? PAGE_SIZE : -PAGE_SIZE));
+        el.querySelector<HTMLButtonElement>(`[data-dir="${dir}"]:not([disabled])`)?.focus();
       };
     });
   }
 
   private renderSecurityView(): void {
-    if (!this.snapshot) return;
+    const snapshot = this.snapshot!;
+    const slice = this.currentSlice!;
     const params = this.getFilterParams('security');
-    const qSlice = buildQuarantineSlice(this.snapshot, params);
-    const ov = this.currentSlice?.overview;
-    const b = this.currentSlice?.breakdowns || {};
-    const d = this.currentSlice?.distributions;
-
-    const rateLimitedCount = ov?.rate_limited || (b['rate_limit_endpoint'] || []).reduce((acc, c) => acc + c.count, 0);
-    const resolveReq = ov?.resolve_request || 0;
-    const normalizedRate = resolveReq > 0 ? (rateLimitedCount / resolveReq * 1000).toFixed(1) : '0.0';
-
-    const apiReq = d ? countNamed(d.channels, 'api') : 0;
-    const pluginReq = d ? countNamed(d.channels, 'plugin') : 0;
-
-    // Security KPIs
-    const kpiEl = document.getElementById('securityKpis');
-    if (kpiEl) {
-      const secKpis = [
-        { label: '429 速率拦截 (Count)', val: fmt(rateLimitedCount), sub: 'HTTP 429 频控拦截', color: rateLimitedCount > 0 ? 'var(--w)' : 'var(--t)' },
-        { label: '429 拦截率 (Normalized)', val: `${normalizedRate} / 1k req`, sub: '每千次请求触发限流率', color: Number(normalizedRate) > 5 ? 'var(--r)' : 'var(--g)' },
-        { label: '隔离存证拦截 (Events)', val: fmt(qSlice.totalEvents), sub: '爬虫与高频恶意请求拦截', color: 'var(--r)' },
-        { label: '隔离取证日志 (Records)', val: fmt(qSlice.totalRecords), sub: '沉淀至风控沙盒的记录条目', color: 'var(--a)' },
-        { label: '开放 API 调用 (Product)', val: fmt(apiReq), sub: '正常产品流量 · 非安全攻击', color: 'var(--t)' },
-        { label: '播放器插件流量 (Product)', val: fmt(pluginReq), sub: '正常插件调用 · 非安全攻击', color: 'var(--t)' },
-      ];
-      kpiEl.innerHTML = secKpis
-        .map(
-          (k) => `
-          <div class="card kpi-card">
-            <div class="kpi-label">${esc(k.label)}</div>
-            <div class="kpi-val" style="color:${k.color}">${esc(k.val)}</div>
-            <div class="kpi-sub">${esc(k.sub)}</div>
-          </div>
-        `,
-        )
-        .join('');
+    const scope = buildQuarantineSlice(snapshot, { ...params, limit: PAGE_SIZE, offset: this.quarantineOffset });
+    const select = document.getElementById('quarantineReason') as HTMLSelectElement;
+    if (!(scope.reasons || []).some((r) => r.name === this.quarantineReason)) this.quarantineReason = '';
+    select.replaceChildren(new Option('全部原因', ''), ...(scope.reasons || []).map((r) => new Option(formatHumanLabel(r.name), r.name)));
+    select.value = this.quarantineReason;
+    let q = this.quarantineReason ? buildQuarantineSlice(snapshot, {
+      ...params, reason: this.quarantineReason, limit: PAGE_SIZE, offset: this.quarantineOffset,
+    }) : scope;
+    if (this.quarantineOffset >= q.totalRecords && this.quarantineOffset > 0) {
+      this.quarantineOffset = Math.max(0, Math.floor((q.totalRecords - 1) / PAGE_SIZE) * PAGE_SIZE);
+      q = buildQuarantineSlice(snapshot, { ...params, reason: this.quarantineReason, limit: PAGE_SIZE, offset: this.quarantineOffset });
     }
+    this.renderPager('quarantinePager', q.totalRecords, this.quarantineOffset, (offset) => {
+      this.quarantineOffset = offset;
+      this.renderSecurityView();
+    });
 
-    const scopeEl = document.getElementById('securityScope');
-    if (scopeEl) {
-      scopeEl.textContent = '安全风控与隔离取证仅支持日期、目标平台及地域筛选；Channel 与 Client 为正常产品流量维度，不作用于安全防护层。';
-      scopeEl.style.display = 'block';
-    }
+    const hasGeo = Boolean(params.country || params.region);
+    this.metricCards('securityKpis', [
+      { label: '429 限流', value: fmt(slice.overview.rate_limited), note: hasGeo ? '仅该地区有记录的限流事件' : '所有有记录的限流端点' },
+      { label: '隔离事件次数', value: fmt(q.totalEvents), note: '相同记录可汇总多次拦截' },
+      { label: '隔离记录条数', value: fmt(q.totalRecords), note: '当前快照中的记录' },
+    ]);
+    const banner = document.getElementById('securityScope')!;
+    banner.hidden = !hasGeo;
+    banner.textContent = '地域筛选影响隔离记录与限流计数。下面的 429 端点排行不按地区筛选。';
+    document.getElementById('quarantineCountBadge')!.textContent = `${fmt(q.totalRecords)} 条记录 · ${fmt(q.totalEvents)} 次隔离事件`;
+    renderPlot(document.getElementById('quarantinePlot')!, securityPoints(q.timeseries || [], { from: params.from || '', to: params.to || '' }),
+      { label: '隔离事件时序', primary: '隔离事件次数' });
+    this.renderBars('quarantineSummary', scope.reasons || [], undefined, 'var(--fail)');
+    this.renderBars('rateBars', slice.breakdowns.rate_limit_endpoint || [], undefined, 'var(--volume)');
 
-    const badge = document.getElementById('quarantineCountBadge');
-    if (badge) badge.textContent = `${fmt(qSlice.totalRecords)} 条记录 · ${fmt(qSlice.totalEvents)} 次拦截`;
-
-    // Render timeseries trend bars
-    const trendItems = (qSlice.timeseries || []).map((t) => ({ name: t.date.slice(5), count: t.events }));
-    this.renderBars('quarantineTrendBars', trendItems);
-
-    // Summary bars by reason
-    this.renderBars('quarantineSummary', qSlice.reasons || []);
-    this.renderBars('rateBars', b['rate_limit_endpoint'] || []);
-
-    const tbody = document.getElementById('quarantineRows');
-    if (!tbody) return;
-
-    if (qSlice.quarantine.length === 0) {
-      tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;padding:24px;color:var(--m)">当前筛选范围内无拦截记录</td></tr>';
-      return;
-    }
-
-    tbody.innerHTML = qSlice.quarantine
-      .map((row: QuarantineRow) => {
-        const geoParts: string[] = [];
-        if (row.country && row.country !== 'UNKNOWN') geoParts.push(formatHumanLabel(row.country));
-        if (row.region && row.region !== 'UNKNOWN') geoParts.push(formatHumanLabel(row.region));
-        if (row.city && row.city !== 'UNKNOWN') geoParts.push(String(row.city));
-        const geoStr = geoParts.length ? geoParts.join(' · ') : '—';
-        const clientSummary = row.client_info || row.user_agent || '—';
-
-        return `
-          <tr>
-            <td style="font-family:var(--mono);font-size:11px">${esc(row.incident_date)}</td>
-            <td><span class="badge" style="background:color-mix(in srgb,var(--r) 15%,var(--p));color:var(--r)">${esc(row.reason)}</span></td>
-            <td style="font-size:11px;color:var(--m)">${esc(geoStr)}</td>
-            <td style="font-family:var(--mono);font-size:11px;max-width:140px;overflow:hidden;text-overflow:ellipsis" title="${esc(clientSummary)}">${esc(clientSummary)}</td>
-            <td><span style="font-weight:600;color:${getBrandColor(row.platform || '')}">${esc(row.platform || row.endpoint || '—')}</span></td>
-            <td style="text-align:center;font-weight:700;font-family:var(--mono)">${fmt(row.count)}</td>
-            <td style="text-align:right">
-              <button class="btn-sm view-forensic-btn" data-id="${row.id}">查看报文</button>
-            </td>
-          </tr>
-        `;
-      })
-      .join('');
-
-    tbody.querySelectorAll('.view-forensic-btn').forEach((btn) => {
-      (btn as HTMLElement).onclick = () => {
-        const id = Number((btn as HTMLElement).dataset.id);
-        const target = qSlice.quarantine.find((r) => r.id === id);
-        if (target) {
-          this.openForensicModal(target);
-        }
+    const list = document.getElementById('quarantineRows')!;
+    list.innerHTML = q.quarantine.length ? q.quarantine.map((row: QuarantineRow) => {
+      const geo = [row.country, row.region, row.city]
+        .filter((v): v is string => Boolean(v && v !== 'UNKNOWN'))
+        .map(formatHumanLabel).join(' · ') || '—';
+      const device = row.client_info || row.user_agent || '—';
+      return `<tr>
+        <td data-label="时间 · UTC">${esc(String(row.incident_date).replace('T', ' ').slice(0, 19))}</td>
+        <td data-label="原因">${esc(formatHumanLabel(row.reason))}</td>
+        <td data-label="来源地区">${esc(geo)}</td>
+        <td data-label="客户端" class="clip-record" title="${esc(device)}">${esc(device)}</td>
+        <td data-label="目标平台或端点">${esc(formatHumanLabel(row.platform || row.endpoint || '—'))}</td>
+        <td data-label="次数">${fmt(row.count)}</td>
+        <td><button class="mini view-forensic-btn" type="button" data-id="${esc(row.id)}">查看明细</button></td>
+      </tr>`;
+    }).join('') : '<tr><td colspan="7" class="muted">当前筛选范围内无隔离记录</td></tr>';
+    list.querySelectorAll<HTMLButtonElement>('.view-forensic-btn').forEach((btn) => {
+      btn.onclick = () => {
+        const row = q.quarantine.find((record) => Number(btn.dataset.id) === record.id);
+        if (row) this.openForensicModal(row);
       };
     });
   }
 
   private openForensicModal(row: QuarantineRow): void {
-    const modal = document.getElementById('forensicModal');
+    const modal = document.getElementById('forensicModal') as HTMLDialogElement | null;
     const content = document.getElementById('forensicContent');
     if (!modal || !content) return;
 
@@ -5185,15 +2741,6 @@ export class DashboardApp {
     }
 
     content.textContent = details;
-    modal.style.display = 'flex';
+    modal.showModal();
   }
-}
-
-// Boot Dashboard on DOM Ready
-if (typeof document !== 'undefined') {
-  const root = document.getElementById('app') || document.body;
-  const app = new DashboardApp(root);
-  app.start().catch((err) => {
-    console.error('Fatal Dashboard Error:', err);
-  });
 }

@@ -124,6 +124,7 @@ export interface CountItem {
 export interface QualityCheck {
   id: string;
   ok: boolean;
+  skipped?: boolean;
   expected: number;
   actual: number;
   note: string;
@@ -187,6 +188,7 @@ export interface IntegrationClientSummary {
   clientId: string;
   channel: string;
   requests: number;
+  failures: number;
   successRate: number;
   prevRequests?: number;
   prevSuccessRate?: number;
@@ -288,6 +290,18 @@ export interface DauSummary {
   sevenDayBaseline?: { hour: number; total: number }[];
 }
 
+export interface ResolveCounts {
+  requests: number;
+  success: number;
+  failures: number;
+}
+
+export interface ResolveCell extends ResolveCounts {
+  category: string;
+  channel: string;
+  previous?: ResolveCounts;
+}
+
 export interface AnalyticsSlice {
   version: number;
   filters: Record<string, string>;
@@ -329,6 +343,11 @@ export interface AnalyticsSlice {
     success_rate: number;
     pending_feedback: number;
   };
+  recordedDays: string[];
+  comparison?: { from: string; to: string };
+  resolveMatrix: ResolveCell[];
+  previousTimeseries?: Array<Record<string, string | number>>;
+  requestGeo: { countries: CountItem[]; regions: CountItem[] };
   dau: DauSummary;
   timeseries: Array<Record<string, string | number>>;
   hourlyTimeseries: Array<Record<string, string | number>>;
@@ -352,7 +371,8 @@ export interface AnalyticsSlice {
     operatingSystems: CountItem[];
     filterScope: string;
   };
-  webEnvironment?: {
+  webReferrers: CountItem[];
+  webEnvironment: {
     devices: CountItem[];
     browsers: CountItem[];
     operatingSystems: CountItem[];
@@ -374,6 +394,7 @@ export interface AnalyticsSlice {
     platforms: CountItem[];
     countries: CountItem[];
     regions: CountItem[];
+    dauClients: CountItem[];
   };
   integrationClients?: IntegrationClientSummary[];
   dataQuality: {
@@ -412,7 +433,7 @@ export const PAGE_FILTER_CAPABILITIES: Record<string, PageFilterCapability> = {
   },
   usage: {
     supportedDimensions: ['channel', 'client', 'platform'],
-    scopeNote: '使用偏好分析覆盖来源渠道、接入端与音乐平台维度。',
+    scopeNote: '按渠道、接入端和音乐平台筛选解析、导出与迁移动作。',
   },
   integrations: {
     supportedDimensions: ['client', 'channel'],
@@ -427,8 +448,8 @@ export const PAGE_FILTER_CAPABILITIES: Record<string, PageFilterCapability> = {
     scopeNote: '安全风控与拦截报文支持按攻击目标平台及来源地域筛选（客户端与渠道维度不适用）。',
   },
   dau: {
-    supportedDimensions: ['channel', 'country', 'region'],
-    scopeNote: '活跃趋势支持按活跃渠道（网页、插件、CLI）与地域筛选。',
+    supportedDimensions: ['channel', 'client', 'country', 'region'],
+    scopeNote: 'Web、插件、CLI 各自按 UTC 日去重；未匹配地域或接入端的旧数据不会计入筛选。',
   },
 };
 

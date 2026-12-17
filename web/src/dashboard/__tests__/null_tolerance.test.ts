@@ -112,13 +112,20 @@ describe('Dashboard Null & Undefined Tolerance (Regression Tests)', () => {
         (app as any).renderDashboard();
       }).not.toThrow();
 
+      // Inactive pages are not drawn until opened. This historical fixture is accessed with all dates.
+      expect(container.querySelector('#feedbackRows')?.children).toHaveLength(0);
+      (container.querySelector('[data-range="all"]') as HTMLButtonElement).click();
+      (app as any).switchPage('feedback', 'replace');
+
       // Check that the feedback row with null platform rendered with fallback label and color
       const feedbackRows = container.querySelector('#feedbackRows');
       expect(feedbackRows).not.toBeNull();
       expect(feedbackRows?.innerHTML).toContain('未识别平台');
       expect(feedbackRows?.innerHTML).toContain('https://example.com/failed-1');
 
+      (app as any).exitDashboard();
       container.remove();
+      history.replaceState(null, '', '/');
     });
   });
 });

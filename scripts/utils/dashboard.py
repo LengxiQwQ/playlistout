@@ -4819,14 +4819,14 @@ function render(){
   let prevWeb = A.previousWebOverview;
   let pv = Number(o.page_view || 0), uv = Number(o.visitor_unique || 0);
   let pvDelta = calcDelta(pv, prevWeb ? prevWeb.page_view : null);
-  let uvDelta = calcDelta(uv, prevWeb ? prevWeb.visitor_unique : null);
+  let webUvDelta = calcDelta(uv, prevWeb ? prevWeb.visitor_unique : null);
   let depth = uv > 0 ? (pv / uv).toFixed(1) : "1.0";
   let prevDepth = prevWeb && Number(prevWeb.visitor_unique || 0) > 0 ? (Number(prevWeb.page_view || 0) / Number(prevWeb.visitor_unique || 0)).toFixed(1) : null;
   let depthDiff = prevDepth !== null ? (Number(depth) - Number(prevDepth)).toFixed(1) : null;
   let depthDelta = depthDiff !== null ? (Number(depthDiff) >= 0 ? "+" : "") + depthDiff + " vs 上期" : "—";
 
   let uvLabel = isSingleDay ? "当日独立访客 (UV)" : "日去重访客累计人次";
-  let uvSub = isSingleDay ? "官网当日去重访客 · " + uvDelta : "多日去重访客求和（跨日可能重复） · " + uvDelta;
+  let uvSub = isSingleDay ? "官网当日去重访客 · " + webUvDelta : "多日去重访客求和（跨日可能重复） · " + webUvDelta;
   let depthLabel = isSingleDay ? "当日人均浏览深度" : "人均浏览深度 (PV / visitor-day)";
   let depthSub = isSingleDay ? "平均每位访客浏览量 · " + depthDelta : "平均每个 visitor-day 浏览量 · " + depthDelta;
 
@@ -4919,14 +4919,14 @@ function render(){
 
   // 4. Integrations Page
   let intClients = A.integrationClients || [];
-  let pluginReq = intClients.filter(c => c.channel === "plugin").reduce((acc, c) => acc + c.requests, 0);
-  let apiReq = intClients.filter(c => c.channel === "api").reduce((acc, c) => acc + c.requests, 0);
+  let pluginResolveReq = intClients.filter(c => c.channel === "plugin").reduce((acc, c) => acc + c.requests, 0);
+  let apiResolveReq = intClients.filter(c => c.channel === "api").reduce((acc, c) => acc + c.requests, 0);
   let migrationCount = o.migration_handoff || (b.migration_destination || []).reduce((acc, c) => acc + c.count, 0);
 
   kpis("#integrationKpis",[
     ["Client IDs", String(intClients.length), "活跃接入端类别 · Client IDs"],
-    ["插件生态请求", fmt(pluginReq), "MusicFree 等播放器插件"],
-    ["API 开放调用", fmt(apiReq), "开发与开放接口调用"],
+    ["插件生态请求", fmt(pluginResolveReq), "MusicFree 等播放器插件"],
+    ["API 开放调用", fmt(apiResolveReq), "开发与开放接口调用"],
     ["跨端迁移跳转", fmt(migrationCount), "唤起第三方播放器"]
   ]);
   scopeNote("#integrationScope","Requests 使用 resolve_request 口径；Version / Host 仅来自已声明的 plugin attribution，不代表用户或设备身份。",true,false);
@@ -5199,7 +5199,6 @@ async function feedbackCountCheck(){
   }catch(e){}
 }
 
-let currentFbStatus = "pending";
 let currentFbSort = "recent";
 let currentFbErrorCode = "";
 let currentFbData = null;

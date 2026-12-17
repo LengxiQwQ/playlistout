@@ -18,6 +18,8 @@ import type {
   CountItem,
   QualityCheck,
   IntegrationClientSummary,
+  ResolveCell,
+  ResolveCounts,
   DauChannelTotals,
   DauDailyPoint,
   DauHourlyPoint,
@@ -54,6 +56,17 @@ export const LATENCY_BUCKET_ORDER = [
   '3-5s',
   '5s+',
 ] as const;
+
+const resolveCounts = (): ResolveCounts => ({ requests: 0, success: 0, failures: 0 });
+const isResolveMetric = (metric: string) =>
+  metric === 'resolve_request' || metric === 'playlist_success' || metric === 'user_success' || metric === 'resolve_failure';
+
+function addResolveMetric(counts: ResolveCounts, row: SnapshotDailyCoreRow | SnapshotGeoRow): void {
+  const count = Number(row.count) || 0;
+  if (row.metric === 'resolve_request') counts.requests += count;
+  if (row.metric === 'playlist_success' || row.metric === 'user_success') counts.success += count;
+  if (row.metric === 'resolve_failure') counts.failures += count;
+}
 
 export function sumBy<T>(rows: T[], key: keyof T): CountItem[] {
   const totals = new Map<string, number>();
@@ -497,10 +510,10 @@ export function matchesFilter<
   if (dateValue < filters.from || dateValue > filters.to) {
     return false;
   }
-  if (options.omit !== 'channel' && filters.channel && row.channel !== undefined && row.channel !== filters.channel) {
+  if (options.omit !== 'channel' && filters.channel && row.channel !== filters.channel) {
     return false;
   }
-  if (options.omit !== 'client' && filters.client && row.client_id !== undefined && row.client_id !== filters.client) {
+  if (options.omit !== 'client' && filters.client && row.client_id !== filters.client) {
     return false;
   }
   if (
@@ -508,17 +521,16 @@ export function matchesFilter<
     !options.platformAgnostic &&
     options.omit !== 'platform' &&
     filters.platform &&
-    row.platform !== undefined &&
-    row.platform !== 'none' &&
-    row.platform !== filters.platform
+    row.platform !== filters.platform &&
+    !(row.platform === 'none' && ['visitor_unique', 'page_view', 'active_user'].includes(row.metric || ''))
   ) {
     return false;
   }
   if (options.includeGeo) {
-    if (options.omit !== 'country' && filters.country && row.country !== undefined && row.country !== filters.country) {
+    if (options.omit !== 'country' && filters.country && row.country !== filters.country) {
       return false;
     }
-    if (options.omit !== 'region' && filters.region && row.region !== undefined && row.region !== filters.region) {
+    if (options.omit !== 'region' && filters.region && row.region !== filters.region) {
       return false;
     }
   }
@@ -810,13 +822,14 @@ export function buildAnalyticsSlice(
     .map((k) => webByDay.get(k)!);
 
   let webHourlyTimeseries: Array<Record<string, string | number>> = [];
-  if (!geoActive && fromDate === toDate) {
+  if (!geoActive && fromDate === toDate && hourly.some((row) =>
+    row.channel === 'web' && (row.metric === 'page_view' || row.metric === 'visitor_unique') && matchesFilter(row, webFilters))) {
     const webByHour = new Map<number, Record<string, string | number>>();
     for (let h = 0; h < 24; h++) {
       webByHour.set(h, { date: fromDate, hour: h, page_view: 0, visitor_unique: 0 });
     }
     for (const row of hourly) {
-      if (row.channel !== 'web' && row.channel !== undefined) continue;
+      if (row.channel !== 'web') continue;
       if (!matchesFilter(row, webFilters)) continue;
       const h = Number(row.hour || 0);
       const metric = String(row.metric || '');
@@ -1727,7 +1740,8 @@ export function buildAnalyticsSlice(
     },
     {
       id: 'export_breakdown',
-      ok: geoActive || excludeMy || Number(overviewRaw['export'] || 0) === exportTotal,
+      skipped: geoActive || excludeMy,
+      ok: !geoActive && !excludeMy && Number(overviewRaw['export'] || 0) === exportTotal,
       expected: Number(overviewRaw['export'] || 0),
       actual: exportTotal,
       note:
@@ -1737,7 +1751,8 @@ export function buildAnalyticsSlice(
     },
     {
       id: 'clipboard_breakdown',
-      ok: geoActive || excludeMy || Number(overviewRaw['clipboard'] || 0) === clipboardTotal,
+      skipped: geoActive || excludeMy,
+      ok: !geoActive && !excludeMy && Number(overviewRaw['clipboard'] || 0) === clipboardTotal,
       expected: Number(overviewRaw['clipboard'] || 0),
       actual: clipboardTotal,
       note:
@@ -1763,6 +1778,24 @@ export function buildAnalyticsSlice(
   const successCount = Number(overviewRaw['playlist_success'] || 0) + Number(overviewRaw['user_success'] || 0);
 
   // Period comparison for Overview KPIs
+  const matrix = new Map<string, ResolveCell>();
+  const addToMatrix = (rows: (SnapshotDailyCoreRow | SnapshotGeoRow)[], previous = false) => {
+    for (const row of rows) {
+      if (!isResolveMetric(row.metric)) continue;
+      const category = row.platform || 'unknown';
+      const channel = row.channel || 'unknown';
+      const key = JSON.stringify([category, channel]);
+      let cell = matrix.get(key);
+      if (!cell) {
+        cell = { category, channel, ...resolveCounts() };
+        matrix.set(key, cell);
+      }
+      addResolveMetric(previous ? (cell.previous ??= resolveCounts()) : cell, row);
+    }
+  };
+  addToMatrix(filteredSource);
+  let comparison: AnalyticsSlice['comparison'];
+  let previousTimeseries: AnalyticsSlice['previousTimeseries'];
   let previousOverview: AnalyticsSlice['previousOverview'] = undefined;
   let previousWebOverview: AnalyticsSlice['previousWebOverview'] = undefined;
   let previousWebTimeseries: AnalyticsSlice['previousWebTimeseries'] = undefined;
@@ -1782,6 +1815,20 @@ export function buildAnalyticsSlice(
     const prevSource = source.filter((row) =>
       matchesFilter(row, prevFilters, { includeGeo: geoActive }),
     );
+    // A missing or partial UTC day must not be presented as a complete-day comparison.
+    if (toDate < todayUtc &&
+        allDates.filter((date) => date >= fromDate && date <= toDate).length === days &&
+        allDates.filter((date) => date >= prevFrom && date <= prevTo).length === days) {
+      comparison = { from: prevFrom, to: prevTo };
+      addToMatrix(prevSource, true);
+      const prevByDay = new Map<string, Record<string, string | number>>();
+      for (const row of prevSource) {
+        const day = prevByDay.get(row.date) || { date: row.date };
+        day[row.metric] = Number(day[row.metric] || 0) + Number(row.count || 0);
+        prevByDay.set(row.date, day);
+      }
+      previousTimeseries = Array.from(prevByDay.values());
+    }
     const prevRaw: Record<string, number> = {};
     for (const m of CORE_METRICS) prevRaw[m] = 0;
     for (const r of prevSource) {
@@ -1851,7 +1898,7 @@ export function buildAnalyticsSlice(
         prevWebByHour.set(h, { date: prevFrom, hour: h, page_view: 0, visitor_unique: 0 });
       }
       for (const row of hourly) {
-        if (row.channel !== 'web' && row.channel !== undefined) continue;
+        if (row.channel !== 'web') continue;
         if (!matchesFilter(row, prevWebFilters)) continue;
         const h = Number(row.hour || 0);
         const metric = String(row.metric || '');
@@ -1865,87 +1912,67 @@ export function buildAnalyticsSlice(
   }
 
   // ── Integration Clients Dynamic Summary ──
-  const clientStatsMap = new Map<string, { requests: number; success: number; channel: string }>();
-  for (const row of source) {
-    if (!matchesFilter(row, filters, { includeGeo: geoActive })) continue;
-    const cl = String(row.client_id || '').trim();
-    if (!cl || cl === 'none') continue;
-    let stat = clientStatsMap.get(cl);
-    if (!stat) {
-      stat = { requests: 0, success: 0, channel: String(row.channel || 'unknown') };
-      clientStatsMap.set(cl, stat);
-    }
-    const m = String(row.metric || '');
-    const cnt = Number(row.count || 0);
-    if (m === 'resolve_request') stat.requests += cnt;
-    if (m === 'playlist_success' || m === 'user_success') stat.success += cnt;
-    if (row.channel && (!stat.channel || stat.channel === 'unknown')) stat.channel = String(row.channel);
+  const clientStatsMap = new Map<string, ResolveCounts & { clientId: string; channel: string }>();
+  const previousClients = new Map<string, ResolveCounts>();
+  const clientKey = (clientId: string, channel: string) => JSON.stringify([clientId, channel]);
+  for (const row of filteredSource) {
+    if (!isResolveMetric(row.metric) || !row.client_id || row.client_id === 'none') continue;
+    const clientId = row.client_id;
+    const channel = row.channel || 'unknown';
+    const key = clientKey(clientId, channel);
+    const stat = clientStatsMap.get(key) || { ...resolveCounts(), clientId, channel };
+    addResolveMetric(stat, row);
+    clientStatsMap.set(key, stat);
   }
-
-  for (const it of clients) {
-    if (!clientStatsMap.has(it.name) && it.name && it.name !== 'none') {
-      clientStatsMap.set(it.name, { requests: it.count, success: 0, channel: 'unknown' });
-    }
-  }
-
-  const prevClientStatsMap = new Map<string, { requests: number; success: number }>();
-  if (prevFrom && prevTo) {
-    const prevClientFilters = { ...filters, from: prevFrom, to: prevTo };
+  if (comparison) {
     for (const row of source) {
-      if (!matchesFilter(row, prevClientFilters, { includeGeo: geoActive })) continue;
-      const cl = String(row.client_id || '').trim();
-      if (!cl || cl === 'none') continue;
-      let stat = prevClientStatsMap.get(cl);
-      if (!stat) {
-        stat = { requests: 0, success: 0 };
-        prevClientStatsMap.set(cl, stat);
-      }
-      const m = String(row.metric || '');
-      const cnt = Number(row.count || 0);
-      if (m === 'resolve_request') stat.requests += cnt;
-      if (m === 'playlist_success' || m === 'user_success') stat.success += cnt;
+      if (!isResolveMetric(row.metric) || !row.client_id || !matchesFilter(row, {
+        ...filters, from: comparison.from, to: comparison.to,
+      }, { includeGeo: geoActive })) continue;
+      const key = clientKey(row.client_id, row.channel || 'unknown');
+      const stat = previousClients.get(key) || resolveCounts();
+      addResolveMetric(stat, row);
+      previousClients.set(key, stat);
     }
   }
-
+  const profileRows = new Map<string, { row: SnapshotBreakdownRow; canonical: boolean; field: 'version' | 'host' }>();
+  for (const row of breakdownRows) {
+    const canonical = row.dimension === 'client_version' || row.dimension === 'host_platform';
+    const field = row.dimension === 'client_version' || row.dimension === `${row.client_id}_version` ? 'version' :
+      row.dimension === 'host_platform' || row.dimension === `${row.client_id}_host` ? 'host' : undefined;
+    if (!field || !matchesFilter(row, filters)) continue;
+    const key = JSON.stringify([row.date, row.channel, row.client_id, row.platform, field, row.value]);
+    if (canonical || !profileRows.has(key)) profileRows.set(key, { row, canonical, field });
+  }
+  const versionByClient = new Map<string, SnapshotBreakdownRow[]>();
+  const hostByClient = new Map<string, SnapshotBreakdownRow[]>();
+  for (const item of profileRows.values()) {
+    const data = item.field === 'version' ? versionByClient : hostByClient;
+    const row = item.row;
+    const key = clientKey(row.client_id, row.channel || 'unknown');
+    const entries = data.get(key) || [];
+    entries.push(row);
+    data.set(key, entries);
+  }
   const integrationClients: IntegrationClientSummary[] = Array.from(clientStatsMap.entries())
-    .map(([clientId, stat]) => {
-      const requests = stat.requests;
-      const successRate = requests > 0 ? Math.round((stat.success / requests) * 1000) / 10 : 0;
-      const prevStat = prevClientStatsMap.get(clientId);
-      const prevRequests = prevStat?.requests;
-      const prevSuccessRate = prevStat && prevStat.requests > 0
-        ? Math.round((prevStat.success / prevStat.requests) * 1000) / 10
-        : undefined;
-
-      let requestDeltaText = '—';
-      let requestDeltaColor = 'var(--m)';
-      if (prevRequests !== undefined && prevRequests !== null) {
-        const diff = requests - prevRequests;
-        if (diff === 0) {
-          requestDeltaText = '— 持平';
-        } else if (prevRequests === 0) {
-          requestDeltaText = '+100% vs 上期';
-          requestDeltaColor = 'var(--g)';
-        } else {
-          const pctVal = ((diff / prevRequests) * 100).toFixed(1);
-          requestDeltaText = `${diff > 0 ? '+' : ''}${pctVal}% vs 上期`;
-          requestDeltaColor = diff > 0 ? 'var(--g)' : 'var(--r)';
-        }
-      }
-
-      const clKey = String(clientId || '').toLowerCase();
-      const versionDist = breakdowns[`${clKey}_version`] || (clKey === 'musicfree' ? breakdowns['client_version'] : []) || [];
-      const hostDist = breakdowns[`${clKey}_host`] || (clKey === 'musicfree' ? breakdowns['host_platform'] : []) || [];
-
+    .filter(([, stat]) => stat.requests > 0)
+    .map(([key, stat]) => {
+      const previous = previousClients.get(key);
+      const prevRequests = comparison ? (previous?.requests ?? 0) : undefined;
+      const diff = prevRequests !== undefined ? stat.requests - prevRequests : 0;
+      const versionDist = sumBy(versionByClient.get(key) || [], 'value');
+      const hostDist = sumBy(hostByClient.get(key) || [], 'value');
       return {
-        clientId,
+        clientId: stat.clientId,
         channel: stat.channel,
-        requests,
-        successRate,
+        requests: stat.requests,
+        failures: stat.failures,
+        successRate: 100 * stat.success / stat.requests,
         prevRequests,
-        prevSuccessRate,
-        requestDeltaText,
-        requestDeltaColor,
+        prevSuccessRate: previous?.requests ? 100 * previous.success / previous.requests : undefined,
+        requestDeltaText: prevRequests === undefined ? '—' : prevRequests === 0 ? '新增' :
+          diff === 0 ? '持平' : `${diff > 0 ? '+' : ''}${(100 * diff / prevRequests).toFixed(1)}%`,
+        requestDeltaColor: diff > 0 ? 'var(--g)' : diff < 0 ? 'var(--r)' : 'var(--m)',
         topVersion: versionDist[0]?.name,
         topHost: hostDist[0]?.name,
         versionDistribution: versionDist,
@@ -2013,6 +2040,11 @@ export function buildAnalyticsSlice(
     timeseries,
     hourlyTimeseries,
 
+    recordedDays: allDates,
+    comparison,
+    resolveMatrix: Array.from(matrix.values()),
+    previousTimeseries,
+    requestGeo: { countries: reqCountries, regions: reqRegions },
     breakdowns,
     distributions: {
       channels: matchedChannels,
@@ -2026,6 +2058,9 @@ export function buildAnalyticsSlice(
       filterScope:
         'Environment supports date/channel/client filters. Platform and geography are intentionally separate privacy cubes.',
     },
+    webReferrers: sumBy(breakdownRows.filter((r) =>
+      r.channel === 'web' && r.dimension === 'referrer_source' && matchesFilter(r, filters),
+    ), 'value'),
     webEnvironment: {
       devices: webDevices,
       browsers: webBrowsers,
@@ -2049,10 +2084,17 @@ export function buildAnalyticsSlice(
       platforms,
       countries: sumBy(countryOptionRows, 'country'),
       regions: sumBy(regionOptionRows, 'region'),
+      dauClients: sumBy(
+        source.filter((row) =>
+          dauChannelFor(row.metric, String(row.channel || '')) !== null &&
+          matchesFilter(row, filters, { includeGeo: geoActive, omit: 'client' }),
+        ),
+        'client_id',
+      ),
     },
     integrationClients,
     dataQuality: {
-      status: checks.every((c) => c.ok) ? 'healthy' : 'error',
+      status: checks.every((c) => c.skipped || c.ok) ? 'healthy' : 'error',
       checks,
       latestDate: latest || null,
       legacyMixedShare:
@@ -2067,7 +2109,7 @@ export function buildAnalyticsSlice(
 
 export function buildQuarantineSlice(
   snapshot: AnalyticsSnapshot,
-  query: FilterParams & { reason?: string; limit?: number },
+  query: FilterParams & { reason?: string; limit?: number; offset?: number },
 ): QuarantineSlice {
   let rows = snapshot.quarantine || [];
   const excludeMy =
@@ -2091,7 +2133,7 @@ export function buildQuarantineSlice(
   const limit = Math.max(1, Math.min(500, query.limit || 100));
 
   const filtered = rows.filter((row) => {
-    const incDate = String(row.incident_date || '');
+    const incDate = String(row.incident_date || '').slice(0, 10);
     if (fromDate && incDate < fromDate) return false;
     if (toDate && incDate > toDate) return false;
     if (reason && row.reason !== reason) return false;
@@ -2134,7 +2176,7 @@ export function buildQuarantineSlice(
     .sort((a, b) => b.count - a.count);
 
   return {
-    quarantine: filtered.slice(0, limit),
+    quarantine: filtered.slice(query.offset ?? 0, (query.offset ?? 0) + limit),
     totalRecords: filtered.length,
     totalEvents: filtered.reduce((acc, r) => acc + Number(r.count || 0), 0),
     reasons,
