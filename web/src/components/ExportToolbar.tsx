@@ -8,6 +8,7 @@ import { trackClarityEvent, setClarityTag } from '../analytics/clarity';
 import { useTranslation } from '../i18n';
 import { useToast } from '../hooks/useToast';
 import { useViewportLayout } from '../hooks/useViewportLayout';
+import { CheckboxMark } from './ui/CheckboxMark';
 import { Sticker } from './ui/Sticker';
 import { MarkerButton } from './ui/MarkerButton';
 import { MigrationPanel } from './migration/MigrationPanel';
@@ -18,29 +19,6 @@ export interface ExportToolbarProps {
 }
 
 export type ExportFormat = 'xlsx' | 'json' | 'txt' | 'csv' | 'm3u8' | 'markdown';
-
-const HandDrawnCheck: React.FC<{ size?: number; color?: string }> = ({
-  size = 14,
-  color = 'var(--status-normal-text)',
-}) => (
-  <svg
-    width={size}
-    height={size}
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke={color}
-    strokeWidth="3.5"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    aria-hidden="true"
-    style={{
-      display: 'block',
-      transform: 'rotate(-4deg)',
-    }}
-  >
-    <path d="M4 12.5l5.2 5.5L20 6" />
-  </svg>
-);
 
 const FORMAT_CONFIG: {
   id: ExportFormat;
@@ -238,27 +216,7 @@ export const ExportToolbar: React.FC<ExportToolbarProps> = ({ playlist }) => {
                       }}
                       aria-label={item.label}
                     >
-                      <span
-                        className="hand-drawn-checkbox"
-                        style={{
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          width: '1.25rem',
-                          height: '1.25rem',
-                          borderRadius: '4px',
-                          border: isSelected
-                            ? '2px solid var(--line-ink)'
-                            : '1.5px dashed var(--line-strong)',
-                          backgroundColor: isSelected
-                            ? 'var(--tint-mint-bg)'
-                            : 'color-mix(in srgb, var(--bg-surface) 70%, transparent)',
-                          boxShadow: isSelected ? '1px 1px 0 var(--shadow-color)' : 'none',
-                          flexShrink: 0,
-                        }}
-                      >
-                        {isSelected ? <HandDrawnCheck size={14} color="var(--status-normal-text)" /> : null}
-                      </span>
+                      <CheckboxMark checked={isSelected} />
                       <span>{item.label}</span>
                     </Sticker>
                   );

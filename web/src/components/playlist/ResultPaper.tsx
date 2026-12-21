@@ -3,6 +3,7 @@ import type { ApiError, Playlist } from '../../api/types';
 import type { PlatformId } from '../../constants/platforms';
 import { useTranslation } from '../../i18n';
 import { Paper } from '../ui/Paper';
+import { CheckboxMark } from '../ui/CheckboxMark';
 import { Tape } from '../ui/Tape';
 import { PlaylistSummary } from '../PlaylistSummary';
 import { TrackTable } from '../TrackTable';
@@ -50,8 +51,6 @@ export const ResultPaper: React.FC<ResultPaperProps> = React.memo(({
   });
   const isApple = playlist.platform === 'applemusic';
   const english = language === 'en-US';
-  const changes = useMemo(() => isApple ? playlist.tracks.filter(t => t.appleStorefront) : [], [isApple, playlist]);
-  const [showChanges, setShowChanges] = useState(false);
   const [isReversed, setIsReversed] = useState(false);
 
   useEffect(() => {
@@ -72,6 +71,43 @@ export const ResultPaper: React.FC<ResultPaperProps> = React.memo(({
       })),
     };
   }, [playlist, isReversed, isApple, originalNames]);
+
+  const nameToggle = isApple ? (
+    <label className={`table-workbench-btn table-name-toggle font-handwriting${originalNames ? ' is-primary' : ''}`}>
+      <input
+        type="checkbox"
+        className="sr-only"
+        checked={originalNames}
+        onChange={event => {
+          const enabled = event.target.checked;
+          setOriginalNames(enabled);
+          try { localStorage.setItem(APPLE_NAMES_KEY, enabled ? 'original' : 'storefront'); }
+          catch { /* Keep the choice for this view when storage is unavailable. */ }
+        }}
+      />
+      <CheckboxMark checked={originalNames} />
+      {english ? 'Prefer original names' : '优先使用原名'}
+    </label>
+  ) : null;
+
+  const orderToggle = playlist.tracks.length > 1 ? (
+    <button
+      type="button"
+      data-testid="track-order-toggle"
+      aria-pressed={isReversed}
+      onClick={() => setIsReversed(prev => !prev)}
+      className="ui-hitbox"
+      style={{ cursor: 'pointer' }}
+    >
+      <span className={`ui-face font-handwriting ${isApple ? 'table-workbench-btn' : 'track-order-label'}`}>
+        <span aria-hidden="true">⇅</span>
+        <span>
+          <span className="track-order-prefix">{english ? 'Order: ' : '曲目顺序：'}</span>
+          {english ? (isReversed ? 'Reversed' : 'Original') : (isReversed ? '倒序' : '原序')}
+        </span>
+      </span>
+    </button>
+  ) : null;
 
   const isKugouUnlockReload =
     playlist.platform === 'kugou' && playlist.retrieval?.mode === 'preview';
@@ -269,91 +305,19 @@ export const ResultPaper: React.FC<ResultPaperProps> = React.memo(({
               isSwitchingChannel={isReloading}
               onViewAllUserPlaylists={onViewAllUserPlaylists}
             />
-            {isApple && (
-              <div style={{ marginBottom: '0.75rem', fontSize: '0.94rem' }}>
-                <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem', minHeight: 40, cursor: 'pointer' }}>
-                  <input type="checkbox" checked={originalNames} onChange={event => {
-                    const enabled = event.target.checked;
-                    setOriginalNames(enabled);
-                    try { localStorage.setItem(APPLE_NAMES_KEY, enabled ? 'original' : 'storefront'); }
-                    catch { /* Keep the choice for this view when storage is unavailable. */ }
-                  }} />
-                  {english ? 'Prefer original names' : '优先使用原名'}
-                </label>
-                <div style={{ color: 'var(--text-muted)', fontSize: '0.86rem' }} aria-live="polite">
-                  {originalNames
-                    ? (english ? 'Unconfirmed names keep the linked region’s spelling.' : '无法确认的歌名、歌手和专辑名保留链接地区的写法。')
-                    : (english ? 'Using names from the linked region.' : '当前名称跟随链接地区。')}
-                </div>
-                {changes.length > 0 && (
-                  <details key={playlist.id} onToggle={e => setShowChanges(e.currentTarget.open)} style={{ marginTop: '0.35rem' }}>
-                    <summary style={{ cursor: 'pointer' }}>
-                      {english ? 'Compare names' : '查看名称差异'}（{changes.length}）
-                    </summary>
-                    <div style={{ maxHeight: '16rem', overflowY: 'auto', overflowWrap: 'anywhere' }}>
-                      {showChanges && changes.map(track => (
-                        <div key={track.index} style={{ padding: '0.5rem 0', borderBottom: '1px solid var(--line)' }}>
-                          <strong>#{track.index} · {track.title}</strong>
-                          {(['title', 'artist', 'album'] as const).map((field, i) =>
-                            track.appleStorefront![field] !== track[field] && (
-                              <div key={field}>
-                                {(english ? ['Title', 'Artist', 'Album'] : ['歌名', '歌手', '专辑'])[i]} · {track.appleStorefront![field]} → {track[field]}
-                              </div>
-                            ))}
-                        </div>
-                      ))}
-                    </div>
-                  </details>
-                )}
+            {!isApple && orderToggle && (
+              <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '0.65rem' }}>
+                {orderToggle}
               </div>
             )}
-            {playlist.tracks.length > 1 && (
-              <div
-                style={{
-                  display: 'flex',
-                  justifyContent: 'flex-end',
-                  marginBottom: '0.65rem',
-                }}
-              >
-                <button
-                  type="button"
-                  data-testid="track-order-toggle"
-                  aria-pressed={isReversed}
-                  onClick={() => setIsReversed((prev) => !prev)}
-                  className="ui-hitbox"
-                  style={{ cursor: 'pointer' }}
-                >
-                  <span
-                    className="ui-face font-handwriting"
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '0.35rem',
-                      padding: '0.22rem 0.78rem',
-                      fontSize: '0.96rem',
-                      fontWeight: 600,
-                      color: 'var(--text)',
-                      backgroundColor: isReversed ? 'var(--tint-lemon-bg-soft)' : 'var(--bg-sunken)',
-                      border: '1.5px solid var(--line-strong)',
-                      borderRadius: '999px',
-                      boxShadow: '1.5px 1.5px 0 var(--shadow-color)',
-                    }}
-                  >
-                    <span aria-hidden="true">⇅</span>
-                    <span>
-                      {language === 'en-US'
-                        ? isReversed
-                          ? 'Order: Reversed'
-                          : 'Order: Original'
-                        : isReversed
-                          ? '曲目顺序：倒序'
-                          : '曲目顺序：原序'}
-                    </span>
-                  </span>
-                </button>
-              </div>
-            )}
-            <TrackTable key={playlist.id} tracks={orderedPlaylist.tracks} playlistName={orderedPlaylist.name} playlist={orderedPlaylist} />
+            <TrackTable
+              key={playlist.id}
+              tracks={orderedPlaylist.tracks}
+              playlistName={orderedPlaylist.name}
+              playlist={orderedPlaylist}
+              nameToggle={nameToggle}
+              orderToggle={isApple ? orderToggle : null}
+            />
           </div>
           <ExportToolbar playlist={orderedPlaylist} />
         </Paper>

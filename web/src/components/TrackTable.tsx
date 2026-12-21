@@ -18,6 +18,8 @@ export interface TrackTableProps {
   tracks: Track[];
   playlistName?: string;
   playlist?: Playlist;
+  nameToggle?: React.ReactNode;
+  orderToggle?: React.ReactNode;
 }
 
 type StatusFilter = 'all' | 'playable' | 'vip' | 'unplayable';
@@ -603,7 +605,7 @@ const TrackTableGrid: React.FC<TrackTableGridProps> = ({
   );
 };
 
-export const TrackTable: React.FC<TrackTableProps> = memo(({ tracks, playlistName, playlist }) => {
+export const TrackTable: React.FC<TrackTableProps> = memo(({ tracks, playlistName, playlist, nameToggle, orderToggle }) => {
   const { t, format, language } = useTranslation();
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isClosingFullscreen, setIsClosingFullscreen] = useState(false);
@@ -1102,52 +1104,56 @@ export const TrackTable: React.FC<TrackTableProps> = memo(({ tracks, playlistNam
             )}
           </div>
 
-          <div className="table-fullscreen-filter-group" role="group" aria-label={t.table.colStatus}>
-            <button
-              type="button"
-              onClick={() => setStatusFilter('all')}
-              aria-pressed={statusFilter === 'all'}
-              className={`table-filter-pill ${statusFilter === 'all' ? 'is-active' : ''}`}
-              data-testid="fullscreen-filter-all"
-            >
-              <span>{t.table.filterAll}</span>
-              <span className="table-filter-count font-mono">{tracks.length}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setStatusFilter('playable')}
-              aria-pressed={statusFilter === 'playable'}
-              className={`table-filter-pill is-playable ${statusFilter === 'playable' ? 'is-active' : ''}`}
-              data-testid="fullscreen-filter-playable"
-            >
-              <span>{t.table.filterPlayable}</span>
-              <span className="table-filter-count font-mono">{trackStats.playable}</span>
-            </button>
-            {trackStats.vip > 0 && (
+          {nameToggle}
+          {/* When both filters show the same songs, leave that space for the name toggle. */}
+          {(!nameToggle || trackStats.playable !== tracks.length) && (
+            <div className="table-fullscreen-filter-group" role="group" aria-label={t.table.colStatus}>
               <button
                 type="button"
-                onClick={() => setStatusFilter('vip')}
-                aria-pressed={statusFilter === 'vip'}
-                className={`table-filter-pill is-vip ${statusFilter === 'vip' ? 'is-active' : ''}`}
-                data-testid="fullscreen-filter-vip"
+                onClick={() => setStatusFilter('all')}
+                aria-pressed={statusFilter === 'all'}
+                className={`table-filter-pill ${statusFilter === 'all' ? 'is-active' : ''}`}
+                data-testid="fullscreen-filter-all"
               >
-                <span>{t.table.filterVip}</span>
-                <span className="table-filter-count font-mono">{trackStats.vip}</span>
+                <span>{t.table.filterAll}</span>
+                <span className="table-filter-count font-mono">{tracks.length}</span>
               </button>
-            )}
-            {trackStats.unplayable > 0 && (
               <button
                 type="button"
-                onClick={() => setStatusFilter('unplayable')}
-                aria-pressed={statusFilter === 'unplayable'}
-                className={`table-filter-pill is-unplayable ${statusFilter === 'unplayable' ? 'is-active' : ''}`}
-                data-testid="fullscreen-filter-unplayable"
+                onClick={() => setStatusFilter('playable')}
+                aria-pressed={statusFilter === 'playable'}
+                className={`table-filter-pill is-playable ${statusFilter === 'playable' ? 'is-active' : ''}`}
+                data-testid="fullscreen-filter-playable"
               >
-                <span>{t.table.filterUnplayable}</span>
-                <span className="table-filter-count font-mono">{trackStats.unplayable}</span>
+                <span>{t.table.filterPlayable}</span>
+                <span className="table-filter-count font-mono">{trackStats.playable}</span>
               </button>
-            )}
-          </div>
+              {trackStats.vip > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setStatusFilter('vip')}
+                  aria-pressed={statusFilter === 'vip'}
+                  className={`table-filter-pill is-vip ${statusFilter === 'vip' ? 'is-active' : ''}`}
+                  data-testid="fullscreen-filter-vip"
+                >
+                  <span>{t.table.filterVip}</span>
+                  <span className="table-filter-count font-mono">{trackStats.vip}</span>
+                </button>
+              )}
+              {trackStats.unplayable > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setStatusFilter('unplayable')}
+                  aria-pressed={statusFilter === 'unplayable'}
+                  className={`table-filter-pill is-unplayable ${statusFilter === 'unplayable' ? 'is-active' : ''}`}
+                  data-testid="fullscreen-filter-unplayable"
+                >
+                  <span>{t.table.filterUnplayable}</span>
+                  <span className="table-filter-count font-mono">{trackStats.unplayable}</span>
+                </button>
+              )}
+            </div>
+          )}
 
           <div className="table-fullscreen-workbench-actions">
             {isFiltered && (
@@ -1375,6 +1381,13 @@ export const TrackTable: React.FC<TrackTableProps> = memo(({ tracks, playlistNam
         >
           {listTitle}
         </h3>
+
+        {nameToggle && (
+          <div className="track-display-options">
+            {nameToggle}
+            {orderToggle}
+          </div>
+        )}
 
         <div className="table-header-actions">
           <button
