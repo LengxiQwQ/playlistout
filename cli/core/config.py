@@ -54,6 +54,16 @@ def _write_config(data: dict) -> None:
         json.dump(data, f, ensure_ascii=False, indent=2)
 
 
+def load_apple_names() -> str:
+    return 'storefront' if _read_config().get('apple_names') == 'storefront' else 'original'
+
+
+def save_apple_names(mode: str) -> None:
+    config = _read_config()
+    config['apple_names'] = mode
+    _write_config(config)
+
+
 def load_saved_output_dir() -> Optional[str]:
     """Load persisted custom output directory if configured."""
     val = _read_config().get("output_dir")

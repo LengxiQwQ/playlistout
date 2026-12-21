@@ -21,6 +21,7 @@ import { defaultPlaylistPipeline } from '../pipeline';
 
 export interface PlaylistServiceOptions {
   rawInput: string;
+  appleNames?: string | null;
   platformParam?: string | null;
   channel?: 'qishui' | 'douyin' | string | null;
   auth?: {
@@ -109,6 +110,11 @@ export async function parsePlaylistService(
     );
   }
 
+  const appleNames = options.appleNames ?? 'original';
+  if (targetPlatform === 'applemusic' && appleNames !== 'original' && appleNames !== 'storefront') {
+    throw new ProviderError('INVALID_INPUT', 'appleNames 仅支持 original 或 storefront。', 400);
+  }
+
   if (request && ['spotify', 'applemusic', 'ytmusic'].includes(targetPlatform)) {
     const limit = await checkDurableRateLimit(db, getClientIp(request), 6, 60, 'international_playlist');
     if (!db || !limit.allowed || limit.limiterFailed) throw new ProviderError('RATE_LIMITED', '解析过于频繁或限流服务不可用，请稍后重试。', 429);
@@ -125,6 +131,7 @@ export async function parsePlaylistService(
     try {
       playlist = await matchedProvider.fetchPlaylist(playlistInput, {
         channel: options.channel || undefined,
+        ...(targetPlatform === 'applemusic' && appleNames === 'storefront' ? { appleNames } : {}),
         token: auth?.token,
         userid: auth?.userid,
       });

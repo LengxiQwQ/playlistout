@@ -10,6 +10,8 @@ import { ExportToolbar } from '../ExportToolbar';
 import { ParseErrorAlert } from './ParseErrorAlert';
 import { useOffscreenPause } from '../../hooks/useOffscreenPause';
 
+const APPLE_NAMES_KEY = 'playlistout.appleNames';
+
 export interface ResultPaperProps {
   playlist: Playlist;
   onReset: () => void;
@@ -42,6 +44,14 @@ export const ResultPaper: React.FC<ResultPaperProps> = React.memo(({
   const { t, language } = useTranslation();
   const resultSectionRef = useOffscreenPause<HTMLElement>();
   const [retryCount, setRetryCount] = useState(0);
+  const [originalNames, setOriginalNames] = useState(() => {
+    try { return localStorage.getItem(APPLE_NAMES_KEY) !== 'storefront'; }
+    catch { return true; }
+  });
+  const isApple = playlist.platform === 'applemusic';
+  const english = language === 'en-US';
+  const changes = useMemo(() => isApple ? playlist.tracks.filter(t => t.appleStorefront) : [], [isApple, playlist]);
+  const [showChanges, setShowChanges] = useState(false);
   const [isReversed, setIsReversed] = useState(false);
 
   useEffect(() => {
@@ -50,15 +60,18 @@ export const ResultPaper: React.FC<ResultPaperProps> = React.memo(({
   }, [playlist.id]);
 
   const orderedPlaylist = useMemo<Playlist>(() => {
-    if (!isReversed) return playlist;
+    const tracks = isApple && !originalNames
+      ? playlist.tracks.map(t => t.appleStorefront ? { ...t, ...t.appleStorefront } : t)
+      : playlist.tracks;
+    if (!isReversed) return tracks === playlist.tracks ? playlist : { ...playlist, tracks };
     return {
       ...playlist,
-      tracks: [...playlist.tracks].reverse().map((track, idx) => ({
+      tracks: [...tracks].reverse().map((track, idx) => ({
         ...track,
         index: idx + 1,
       })),
     };
-  }, [playlist, isReversed]);
+  }, [playlist, isReversed, isApple, originalNames]);
 
   const isKugouUnlockReload =
     playlist.platform === 'kugou' && playlist.retrieval?.mode === 'preview';
@@ -256,6 +269,44 @@ export const ResultPaper: React.FC<ResultPaperProps> = React.memo(({
               isSwitchingChannel={isReloading}
               onViewAllUserPlaylists={onViewAllUserPlaylists}
             />
+            {isApple && (
+              <div style={{ marginBottom: '0.75rem', fontSize: '0.94rem' }}>
+                <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem', minHeight: 40, cursor: 'pointer' }}>
+                  <input type="checkbox" checked={originalNames} onChange={event => {
+                    const enabled = event.target.checked;
+                    setOriginalNames(enabled);
+                    try { localStorage.setItem(APPLE_NAMES_KEY, enabled ? 'original' : 'storefront'); }
+                    catch { /* Keep the choice for this view when storage is unavailable. */ }
+                  }} />
+                  {english ? 'Prefer original names' : '优先使用原名'}
+                </label>
+                <div style={{ color: 'var(--text-muted)', fontSize: '0.86rem' }} aria-live="polite">
+                  {originalNames
+                    ? (english ? 'Unconfirmed names keep the linked region’s spelling.' : '无法确认的歌名、歌手和专辑名保留链接地区的写法。')
+                    : (english ? 'Using names from the linked region.' : '当前名称跟随链接地区。')}
+                </div>
+                {changes.length > 0 && (
+                  <details key={playlist.id} onToggle={e => setShowChanges(e.currentTarget.open)} style={{ marginTop: '0.35rem' }}>
+                    <summary style={{ cursor: 'pointer' }}>
+                      {english ? 'Compare names' : '查看名称差异'}（{changes.length}）
+                    </summary>
+                    <div style={{ maxHeight: '16rem', overflowY: 'auto', overflowWrap: 'anywhere' }}>
+                      {showChanges && changes.map(track => (
+                        <div key={track.index} style={{ padding: '0.5rem 0', borderBottom: '1px solid var(--line)' }}>
+                          <strong>#{track.index} · {track.title}</strong>
+                          {(['title', 'artist', 'album'] as const).map((field, i) =>
+                            track.appleStorefront![field] !== track[field] && (
+                              <div key={field}>
+                                {(english ? ['Title', 'Artist', 'Album'] : ['歌名', '歌手', '专辑'])[i]} · {track.appleStorefront![field]} → {track[field]}
+                              </div>
+                            ))}
+                        </div>
+                      ))}
+                    </div>
+                  </details>
+                )}
+              </div>
+            )}
             {playlist.tracks.length > 1 && (
               <div
                 style={{

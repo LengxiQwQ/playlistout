@@ -118,6 +118,7 @@ const handlePlaylist = async (c: any) => {
       rawInput: rawPlaylistParam,
       platformParam,
       channel: channelParam,
+      appleNames: url.searchParams.get('appleNames'),
       auth,
       request,
       db: env.DB,

@@ -5,6 +5,12 @@
 
 > Governed by `docs/PROJECT-CONSTITUTION.md`; international platform behavior is detailed in `docs/INTERNATIONAL-PLATFORMS.md`.
 
+## Apple Music names
+
+`GET /api/playlist`, `/api/v1/playlist`, `/api/resolve` and `/api/v1/resolve` default to `appleNames=original`. Existing callers receive the preferred names in `title`, `artist` and `album`. When names change, the optional track field `appleStorefront` contains the previous `title`, `artist` and optional `album`. Unconfirmed fields retain their regional spelling. IDs and source links stay unchanged.
+
+Append `&appleNames=storefront` to a playlist or resolve query to restore the linked region’s names. Other values for Apple Music return HTTP 400 (`INVALID_INPUT`).
+
 ## 1. Overview
 
 The **PlaylistOut Public API** is a high-performance, edge-native Cloudflare Worker API that extracts, parses, and normalizes public music playlists and user profile collections into a unified, platform-agnostic data contract.
@@ -215,6 +221,7 @@ The flagship endpoint of PlaylistOut. It faithfully reproduces the server-side b
 | :--- | :--- | :---: | :---: | :--- |
 | `q` | `string` | — | **Yes** | User input string (up to 2048 characters). Can be a web URL, mobile share link, shortlink, mixed share text, user profile URL, QQ number, NetEase UID, or raw numeric ID. |
 | `type` | `string` | `auto` | No | Intent constraint: `auto`, `playlist` (single playlist), or `user` (user profile collections). |
+| `appleNames` | `string` | `original` | No | Apple Music only. Use `storefront` for names from the linked region. |
 | `platform` | `string` | `auto` | No | Platform constraint: `auto`, `qqmusic`, `netease`, `kugou`, `qishui`, `kuwo`, `migu`, `spotify`, `applemusic`, or `ytmusic`. |
 
 #### Response: Single Playlist (`kind: "playlist"`)
@@ -331,6 +338,7 @@ Parses a single public playlist from a supported music provider and returns the 
 | Parameter | Type | Required | Description |
 | :--- | :--- | :---: | :--- |
 | `url` / `id` | `string` | **Yes** | Public playlist URL, shortlink, or raw playlist ID. |
+| `appleNames` | `string` | No | Apple Music only. Defaults to `original`. Use `storefront` to skip name lookups. |
 | `platform` | `string` | No | Target platform: `qqmusic`, `netease`, `kugou`, `qishui`, `kuwo`, `migu`, `spotify`, `applemusic`, `ytmusic`. Required when passing raw numeric IDs that belong to non-QQ platforms. |
 
 #### Response (`200 OK`)

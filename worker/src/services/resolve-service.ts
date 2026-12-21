@@ -62,6 +62,7 @@ export interface ResolveServiceOptions {
   type?: string | null;
   platform?: string | null;
   channel?: string | null;
+  appleNames?: string | null;
   auth?: {
     token?: string;
     userid?: string;
@@ -577,6 +578,7 @@ async function resolveServiceCore(
       rawInput: trimmed,
       platformParam,
       channel,
+      appleNames: options.appleNames,
       auth,
       request,
       db,

@@ -9,6 +9,7 @@ export interface ParseMetaResult {
 /** General parse options */
 export interface ProviderParseOptions {
   channel?: string;
+  appleNames?: 'original' | 'storefront';
 }
 
 /** Auth credentials (e.g. KuGou QR login) */

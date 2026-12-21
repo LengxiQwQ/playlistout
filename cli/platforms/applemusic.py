@@ -3,6 +3,7 @@ import base64
 from urllib.parse import urlparse, urljoin, urlunparse, parse_qsl, urlencode
 import json
 import re
+from .apple_names import apply_original_names, artists
 from .base import BasePlatformAdapter
 from .registry import register_platform
 from .international import _Requests, _total, _url, _track
@@ -58,7 +59,10 @@ class AppleMusicAdapter(BasePlatformAdapter):
                 raise ValueError('Apple Music 令牌格式已变化')
             headers = {'authorization': 'Bearer ' + token, 'origin': 'https://music.apple.com', 'referer': 'https://music.apple.com/'}
             root = 'https://amp-api.music.apple.com'
-            data = json.loads(net.get(f'{root}/v1/catalog/{country}/playlists/{pid}?include=tracks&extend=trackCount', headers))
+            original = options.get('apple_names', 'original') != 'storefront'
+            extra = '&include[songs]=artists&fields[artists]=name' if original else ''
+            sources = {}
+            data = json.loads(net.get(f'{root}/v1/catalog/{country}/playlists/{pid}?include=tracks&extend=trackCount{extra}', headers))
             if not data.get('data'):
                 raise ValueError('歌单未公开或在此地区不可用')
             p = data['data'][0]; a = p['attributes']; total = _total(a.get('trackCount'))
@@ -79,6 +83,8 @@ class AppleMusicAdapter(BasePlatformAdapter):
                     artist = v.get('artistName')
                     if not tid or not title or not artist:
                         continue
+                    if original and t.get('type') == 'songs' and v.get('audioLocale'):
+                        sources[tid] = (v['audioLocale'], [art.get('id') for art in artists(t)])
                     art = _format_artwork_url(v.get('artwork', {}).get('url', ''), 600)
                     tracks.append(_track(len(tracks)+1, title, artist, id=tid, album=v.get('albumName', ''), duration_ms=v.get('durationInMillis'), isrc=v.get('isrc'), release_date=v.get('releaseDate'), track_number=v.get('trackNumber'), disc_number=v.get('discNumber'), source_url=v.get('url'), cover_url=art))
                 next_link = block.get('next')
@@ -96,6 +102,8 @@ class AppleMusicAdapter(BasePlatformAdapter):
                 seen.add(next_link)
                 params = dict(parse_qsl(u.query, keep_blank_values=True))
                 params['limit'] = '100'
+                if original:
+                    params.update({'include[songs]': 'artists', 'fields[artists]': 'name'})
                 next_url = urlunparse(u._replace(query=urlencode(params)))
                 try:
                     block = json.loads(net.get(next_url, headers))
@@ -106,6 +114,8 @@ class AppleMusicAdapter(BasePlatformAdapter):
                     raise
             if total > 0 and not tracks:
                 raise ValueError('未取得完整歌单')
+            if sources and not pagination_incomplete:
+                apply_original_names(net, headers, country, tracks, sources)
             is_partial = pagination_incomplete or (total > 0 and len(tracks) < total)
             nominal_total = max(total, len(tracks)) if total > 0 else len(tracks)
             notes = a.get('description') or {}

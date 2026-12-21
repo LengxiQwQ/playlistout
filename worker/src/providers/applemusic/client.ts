@@ -2,6 +2,8 @@
 import { ProviderError, type Playlist, type Track } from '../../models/playlist';
 import { RequestBudget, json, requireTotal, setRequestCost } from '../international/http';
 import { resolvePartialRetrieval } from '../partial';
+import type { ProviderParseOptions } from '../types';
+import { enrichAppleNames, songInfo, type AppleSong } from './names';
 import { appleInput } from './input';
 import { formatAppleArtworkUrl, normalizeAppleTrack } from './normalize';
 import { appleTokenPayload, createAppleTokenExtractor } from './token';
@@ -10,7 +12,7 @@ const HOSTS = new Set(['music.apple.com', 'amp-api.music.apple.com', 'geo.music.
 let session: { token: string; expires: number } | undefined;
 let blockedUntil = 0;
 
-export async function fetchApplePlaylist(input: string): Promise<Playlist> {
+export async function fetchApplePlaylist(input: string, options: ProviderParseOptions = {}): Promise<Playlist> {
   const budget = new RequestBudget(HOSTS);
   let host = '';
   try { host = new URL(input).hostname; } catch { /* rejected below */ }
@@ -32,7 +34,10 @@ export async function fetchApplePlaylist(input: string): Promise<Playlist> {
     };
     await token();
     const headers = { authorization: `Bearer ${session!.token}`, origin: 'https://music.apple.com', referer: 'https://music.apple.com/' };
-    const raw = json(await budget.authorized(`https://amp-api.music.apple.com/v1/catalog/${ref.country}/playlists/${ref.id}?include=tracks&extend=trackCount`, headers, () => token(true)));
+    const original = options.appleNames !== 'storefront';
+    const artists = original ? '&include[songs]=artists&fields[artists]=name' : '';
+    const songs = new Map<string, AppleSong>();
+    const raw = json(await budget.authorized(`https://amp-api.music.apple.com/v1/catalog/${ref.country}/playlists/${ref.id}?include=tracks&extend=trackCount${artists}`, headers, () => token(true)));
     const p = raw?.data?.[0];
     if (!p?.attributes?.name) throw new ProviderError('PLAYLIST_NOT_FOUND', '歌单未公开或在此地区不可用。', 404);
     const total = requireTotal(p.attributes.trackCount);
@@ -51,8 +56,12 @@ export async function fetchApplePlaylist(input: string): Promise<Playlist> {
       }
       for (const t of block.data) {
         const normalized = normalizeAppleTrack(t, tracks.length + 1);
-        if (normalized) tracks.push(normalized);
-        else skippedCount++;
+        if (normalized) {
+          tracks.push(normalized);
+          if (original && t.type === 'songs' && t.attributes.audioLocale) {
+            songs.set(t.id, songInfo(t));
+          }
+        } else skippedCount++;
       }
       if (!block.next) break;
       if (seen.has(block.next)) throw new ProviderError('INCOMPLETE_PLAYLIST', 'Apple Music 分页异常。', 502);
@@ -73,6 +82,10 @@ export async function fetchApplePlaylist(input: string): Promise<Playlist> {
         throw new ProviderError('PARSE_ERROR', 'Apple Music 分页地址异常。', 502);
       }
       next.searchParams.set('limit', '100');
+      if (original) {
+        next.searchParams.set('include[songs]', 'artists');
+        next.searchParams.set('fields[artists]', 'name');
+      }
       try {
         block = json(await budget.authorized(next.toString(), headers, () => token(true)));
       } catch (pageErr) {
@@ -93,6 +106,12 @@ export async function fetchApplePlaylist(input: string): Promise<Playlist> {
       paginationIncomplete,
       emptyPlaylistMessage: '未取得任何有效的 Apple Music 曲目，请稍后重试。',
     });
+    if (songs.size && !paginationIncomplete) {
+      await enrichAppleNames(ref.country, tracks, songs, async url => {
+        if (budget.count >= 40 || Date.now() + 500 >= budget.deadline) return;
+        return json(await budget.authorized(url, headers, () => token(true)));
+      });
+    }
     const result: Playlist = {
       platform: 'applemusic', id: ref.id, name: p.attributes.name, creator: p.attributes.curatorName,
       description: p.attributes.description?.standard ?? p.attributes.description?.short,

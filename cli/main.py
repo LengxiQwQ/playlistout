@@ -61,7 +61,7 @@ from cli.core.detector import (
 )
 from cli.core.exporter import perform_export
 from cli.core.batch import run_batch_flow, preprocess_playlist
-from cli.core.config import resolve_output_dir, save_output_dir, get_default_output_dir
+from cli.core.config import load_apple_names, save_apple_names, resolve_output_dir, save_output_dir, get_default_output_dir
 from cli.core.telemetry import report_resolve, set_telemetry_enabled
 from cli.platforms.registry import PlatformRegistry
 
@@ -229,6 +229,7 @@ def main():
     # 平台专属参数透传
     parser.add_argument("-u", "--user", action="store_true", help="指定目标为用户（用于纯数字 UID / QQ号等脚本调用；歌单链接/歌单标签与 --user 互斥）")
     parser.add_argument("-s", "--select", dest="selection", help="用户歌单批量模式下选择要导出的歌单序号 (例如: all 导出全部, user 仅自建, 或 1,3,5、1-3)")
+    parser.add_argument("--apple-names", choices=["original", "storefront"], help="Apple Music 名称：original 优先使用原名（默认），storefront 跟随链接地区")
     parser.add_argument("--channel", choices=["qishui", "douyin"], default=None, help="[汽水] 解析通道: qishui 官方正版 / douyin 全量原声")
     login_group = parser.add_mutually_exclusive_group()
     login_group.add_argument("--login", action="store_true", help="[酷狗] 调出终端扫码或凭证登录")
@@ -377,6 +378,7 @@ def main():
     has_target = bool(raw_input or is_headless_kugou_user)
     has_explicit_cli_flags = bool(
         args.platform
+        or args.apple_names
         or args.channel
         or args.selection
         or getattr(args, "user", False)
@@ -453,6 +455,8 @@ def main():
             sys.exit(2)
 
         # 平台专属参数与识别出的目标平台校验 (针对未传 -p 但通过 URL 识别的情况)
+        if args.apple_names and adapter.platform_id != 'applemusic':
+            parser.error("--apple-names 仅适用于 Apple Music")
         if args.channel is not None and not adapter.supported_channels:
             print(f"× 参数 --channel 仅适用于汽水音乐平台 (qishui)，当前目标平台为 '{target.platform.value}'。", file=sys.stderr)
             sys.exit(2)
@@ -513,6 +517,7 @@ def main():
                 token=args.token,
                 userid=args.userid,
                 allow_interactive=False,
+                **({"apple_names": args.apple_names or "original"} if adapter.platform_id == "applemusic" else {}),
             )
         except ValueError as ve:
             pl_latency = int((time.time() - t_pl_start) * 1000)
@@ -551,6 +556,7 @@ def main():
     # ─────────────────────────────────────────────────────────────
     set_color_enabled(None)
     print_banner()
+    apple_names = load_apple_names()
     adapters_list = PlatformRegistry.list_all()
     summary_list = PlatformRegistry.get_summary_list()
     print_main_menu(summary_list, output_dir=output_dir)
@@ -560,7 +566,17 @@ def main():
     try:
         while True:
             hint = get_platform_prompt_hint(current_adapter)
+            if current_adapter is None or current_adapter.platform_id == "applemusic":
+                label = "优先使用原名" if apple_names == "original" else "跟随链接地区"
+                print(f"Apple Music：{label}（输入 apple-names 切换）")
             user_input = prompt_input(hint)
+            if user_input.lower() == "apple-names":
+                apple_names = "storefront" if apple_names == "original" else "original"
+                try:
+                    save_apple_names(apple_names)
+                except OSError:
+                    print("无法保存名称偏好，本次会话仍然有效。")
+                continue
 
             if not user_input:
                 print("")
@@ -784,6 +800,7 @@ def main():
                         token=args.token,
                         userid=args.userid,
                         allow_interactive=True,
+                        **({"apple_names": apple_names} if target_adapter.platform_id == "applemusic" else {}),
                     )
                 except ValueError as ve:
                     ipl_lat = int((time.time() - t_ipl_start) * 1000)

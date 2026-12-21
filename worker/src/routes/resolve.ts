@@ -62,6 +62,7 @@ const handleResolve = async (c: any) => {
       type: rawType,
       platform: rawPlatform,
       channel: rawChannel,
+      appleNames: url.searchParams.get('appleNames'),
       auth,
       request,
       db: env.DB,

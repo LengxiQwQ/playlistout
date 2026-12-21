@@ -127,6 +127,7 @@ PlaylistOut "https://qishui.douyin.com/s/xxx" --channel douyin
 通用选项:
   -h, --help            显示帮助信息并退出
   -v, --version         显示版本号并退出
+  --apple-names MODE      Apple Music 名称（original 优先使用原名，storefront 跟随链接地区）
   -p, --platform        指定平台 (netease, qqmusic, kugou, kuwo, qishui, migu, spotify, applemusic, ytmusic 等)
   -i, --id              通过选项传入歌单链接、短链或 ID
   -f, --format          导出格式，多个用逗号隔开: xlsx, csv, json, txt, m3u8, md 或 all (默认: all)
@@ -196,6 +197,17 @@ PlaylistOut "https://qishui.douyin.com/s/xxx" --channel douyin
 | **Markdown** | `.md` | 简洁可读的 Markdown 歌单表格，适合笔记与文档归档 |
 
 ---
+
+### Apple Music 名称
+
+默认逐首优先使用原名。交互模式输入 `apple-names` 可切换到「跟随链接地区」，再次输入即可切回。这个选择保存在本机，独立于网页版。
+
+脚本不读取或改写交互模式的名称偏好。以下两条命令分别导出原名优先和链接地区版本，请将 URL 换成实际公开歌单链接。
+
+```bash
+python -m cli "URL" -f json -o original
+python -m cli "URL" --apple-names storefront -f json -o storefront
+```
 
 ## 🛠️ 开发者指南
 

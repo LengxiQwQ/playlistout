@@ -19,6 +19,7 @@ export interface YoutubeTrackMeta {
 }
 
 export interface Track {
+  appleStorefront?: { title: string; artist: string; album?: string };
   index: number;
   title: string;
   artist: string;
