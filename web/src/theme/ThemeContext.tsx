@@ -1,7 +1,8 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react';
-import type { ThemeMode, ResolvedTheme, ThemeContextValue } from './types';
+import type { ThemeMode, ResolvedTheme, PaletteTone, ThemeContextValue } from './types';
 
 export const THEME_STORAGE_KEY = 'playlistout-theme';
+export const PALETTE_STORAGE_KEY = 'playlistout-palette';
 
 function getSystemTheme(): ResolvedTheme {
   if (typeof window === 'undefined' || !window.matchMedia) {
@@ -25,13 +26,32 @@ function getInitialTheme(): ThemeMode {
   return 'auto';
 }
 
+const VALID_PALETTES: readonly PaletteTone[] = ['macaron', 'cream', 'matcha', 'dusk', 'ocean'];
+
+function getInitialPalette(): PaletteTone {
+  if (typeof window === 'undefined') {
+    return 'macaron';
+  }
+  try {
+    const saved = localStorage.getItem(PALETTE_STORAGE_KEY);
+    if (saved && (VALID_PALETTES as readonly string[]).includes(saved)) {
+      return saved as PaletteTone;
+    }
+  } catch {
+    // Ignore localStorage errors
+  }
+  return 'macaron';
+}
+
 const ThemeContext = createContext<ThemeContextValue | null>(null);
 
-export const ThemeProvider: React.FC<{ children: React.ReactNode; defaultTheme?: ThemeMode }> = ({
-  children,
-  defaultTheme,
-}) => {
+export const ThemeProvider: React.FC<{
+  children: React.ReactNode;
+  defaultTheme?: ThemeMode;
+  defaultPalette?: PaletteTone;
+}> = ({ children, defaultTheme, defaultPalette }) => {
   const [theme, setThemeState] = useState<ThemeMode>(() => defaultTheme || getInitialTheme());
+  const [palette, setPaletteState] = useState<PaletteTone>(() => defaultPalette || getInitialPalette());
   const [systemTheme, setSystemTheme] = useState<ResolvedTheme>(() => getSystemTheme());
 
   // Listen to system preference changes
@@ -75,6 +95,7 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode; defaultTheme?:
     const root = document.documentElement;
     root.dataset.theme = resolvedTheme;
     root.dataset.themeMode = theme;
+    root.dataset.palette = palette;
     root.style.colorScheme = resolvedTheme;
 
     // Synchronize browser header color
@@ -88,13 +109,18 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode; defaultTheme?:
 
     try {
       localStorage.setItem(THEME_STORAGE_KEY, theme);
+      localStorage.setItem(PALETTE_STORAGE_KEY, palette);
     } catch {
       // Ignore storage errors in restricted environments
     }
-  }, [theme, resolvedTheme]);
+  }, [theme, resolvedTheme, palette]);
 
   const setTheme = useCallback((mode: ThemeMode) => {
     setThemeState(mode);
+  }, []);
+
+  const setPalette = useCallback((tone: PaletteTone) => {
+    setPaletteState(tone);
   }, []);
 
   const toggleTheme = useCallback(() => {
@@ -109,10 +135,12 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode; defaultTheme?:
     () => ({
       theme,
       resolvedTheme,
+      palette,
       setTheme,
+      setPalette,
       toggleTheme,
     }),
-    [theme, resolvedTheme, setTheme, toggleTheme],
+    [theme, resolvedTheme, palette, setTheme, setPalette, toggleTheme],
   );
 
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
@@ -125,7 +153,9 @@ export function useTheme(): ThemeContextValue {
     return {
       theme: 'auto',
       resolvedTheme: 'light',
+      palette: 'macaron',
       setTheme: () => {},
+      setPalette: () => {},
       toggleTheme: () => {},
     };
   }

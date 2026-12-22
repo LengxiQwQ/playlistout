@@ -36,15 +36,14 @@
   display: none !important;
 }
 
-/* Japanese Fine Graph-Grid Stationery Desk (distinct from Layout A's dot-grid!) */
+/* Soft dot-grid stationery desk matching Layout A */
 [data-layout-demo='b'] body {
   background-color: var(--bg-page) !important;
   background-image:
     var(--b-washi-paper),
-    linear-gradient(to right, var(--rule-dot) 1px, transparent 1px),
-    linear-gradient(to bottom, var(--rule-dot) 1px, transparent 1px) !important;
-  background-size: 256px 256px, 26px 26px, 26px 26px !important;
-  background-position: 0 0, 0 0, 0 0 !important;
+    radial-gradient(circle, var(--rule-dot) 1px, transparent 1.4px) !important;
+  background-size: 256px 256px, 22px 22px !important;
+  background-position: 0 0, 0 0 !important;
 }
 
 [data-layout-demo='b'] .journal-container {

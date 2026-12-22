@@ -63,7 +63,7 @@
   bottom: -12px;
   width: 96%;
   height: 14px;
-  background: color-mix(in oklch, var(--tint-peach-line) 82%, var(--bg-surface));
+  background: color-mix(in oklab, var(--tint-peach-line) 82%, var(--bg-surface));
   transform: rotate(-0.3deg);
   -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 640 64'%3E%3Cpath d='M18 38 C150 34 245 32 340 34 C435 36 510 38 590 34' fill='none' stroke='currentColor' stroke-width='12' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 640 64'%3E%3Cpath d='M18 38 C150 34 245 32 340 34 C435 36 510 38 590 34' fill='none' stroke='currentColor' stroke-width='12' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 100% 100% no-repeat;

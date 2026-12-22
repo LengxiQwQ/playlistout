@@ -3722,3 +3722,171 @@ body.has-fullscreen-table .sticky-note-card::before {
   --hy: 1px;
   box-shadow: 1px 1px 0 var(--shadow-color);
 }
+
+/* ==========================================================================
+ * ThemeSwitcher Dropdown Menu
+ * ========================================================================== */
+.theme-switcher {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.theme-trigger-chevron {
+  opacity: 0.72;
+  transition: transform var(--transition-fast);
+  flex-shrink: 0;
+}
+
+.theme-trigger-chevron.is-open {
+  transform: rotate(180deg);
+}
+
+.theme-menu {
+  position: absolute;
+  top: calc(100% + 0.5rem);
+  right: 0;
+  z-index: 200;
+  min-width: 10.5rem;
+  padding: 0.45rem;
+  background-color: var(--bg-raised);
+  border: 1.5px solid var(--line-strong);
+  border-radius: 14px;
+  box-shadow: var(--shadow-elevated);
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  transform-origin: top right;
+  animation: themeMenuIn 150ms var(--ease-journal) both;
+}
+
+@keyframes themeMenuIn {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.theme-menu-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.12rem;
+}
+
+.theme-menu-heading {
+  padding: 0.2rem 0.55rem 0.15rem;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--text-faint);
+  letter-spacing: 0.04em;
+  user-select: none;
+}
+
+.theme-menu-divider {
+  height: 0;
+  margin: 0.2rem 0.35rem;
+  border-top: 1px dashed var(--line-strong);
+}
+
+.theme-menu-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.42rem 0.55rem;
+  border: none;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--text);
+  font-size: 0.9rem;
+  font-family: var(--font-sans, sans-serif);
+  font-weight: 500;
+  line-height: 1.2;
+  cursor: pointer;
+  text-align: left;
+  transition: background-color var(--transition-fast), color var(--transition-fast);
+}
+
+.theme-menu-item.is-active {
+  background-color: var(--tint-lemon-bg-soft);
+  font-weight: 600;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .theme-menu-item:hover {
+    background-color: var(--bg-sunken);
+  }
+  .theme-menu-item.is-active:hover {
+    background-color: var(--tint-lemon-bg);
+  }
+}
+
+.theme-menu-item:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -1px;
+}
+
+.theme-menu-item-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.48rem;
+}
+
+.theme-menu-check {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.theme-swatches {
+  display: inline-flex;
+  align-items: center;
+  gap: 0;
+  margin-right: 1px;
+}
+
+.theme-swatch {
+  width: 9px;
+  height: 9px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+}
+
+.theme-swatch + .theme-swatch {
+  margin-left: -3px;
+}
+
+.theme-swatches.is-macaron .theme-swatch-1 { background-color: var(--swatch-macaron-1); }
+.theme-swatches.is-macaron .theme-swatch-2 { background-color: var(--swatch-macaron-2); }
+.theme-swatches.is-macaron .theme-swatch-3 { background-color: var(--swatch-macaron-3); }
+
+.theme-swatches.is-cream .theme-swatch-1 { background-color: var(--swatch-cream-1); }
+.theme-swatches.is-cream .theme-swatch-2 { background-color: var(--swatch-cream-2); }
+.theme-swatches.is-cream .theme-swatch-3 { background-color: var(--swatch-cream-3); }
+
+.theme-swatches.is-matcha .theme-swatch-1 { background-color: var(--swatch-matcha-1); }
+.theme-swatches.is-matcha .theme-swatch-2 { background-color: var(--swatch-matcha-2); }
+.theme-swatches.is-matcha .theme-swatch-3 { background-color: var(--swatch-matcha-3); }
+
+.theme-swatches.is-dusk .theme-swatch-1 { background-color: var(--swatch-dusk-1); }
+.theme-swatches.is-dusk .theme-swatch-2 { background-color: var(--swatch-dusk-2); }
+.theme-swatches.is-dusk .theme-swatch-3 { background-color: var(--swatch-dusk-3); }
+
+.theme-swatches.is-ocean .theme-swatch-1 { background-color: var(--swatch-ocean-1); }
+.theme-swatches.is-ocean .theme-swatch-2 { background-color: var(--swatch-ocean-2); }
+.theme-swatches.is-ocean .theme-swatch-3 { background-color: var(--swatch-ocean-3); }
+
+@media (prefers-reduced-motion: reduce) {
+  .theme-menu {
+    animation: none;
+  }
+}

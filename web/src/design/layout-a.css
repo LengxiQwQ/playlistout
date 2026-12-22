@@ -1493,7 +1493,16 @@
 [data-layout-demo='a'] .layout-a-pop-sticker.is-footer-left    { left: 2.5rem; top: 4.5rem; z-index: 25; }
 [data-layout-demo='a'] .layout-a-pop-sticker.is-footer-right   { right: 2.5rem; top: 4.5rem; z-index: 25; }
 
-@media (max-width: 1240px) {
+@media (max-width: 1240px) and (min-width: 901px) {
+  [data-layout-demo='a'] .layout-a-pop-sticker.is-ch1-right    { right: 0.2rem; top: -1.15rem; scale: 0.9; }
+  [data-layout-demo='a'] .layout-a-pop-sticker.is-ch3-headphones { left: 0.2rem; top: -2.25rem; scale: 0.9; }
+  [data-layout-demo='a'] .layout-a-pop-sticker.is-ch3-coffee   { right: 0.15rem; top: -1.15rem; scale: 0.9; }
+  [data-layout-demo='a'] .layout-a-pop-sticker.is-ch4-plane    { left: 0.15rem; bottom: -1.35rem; scale: 0.9; }
+  [data-layout-demo='a'] .layout-a-pop-sticker.is-footer-left  { left: 0.75rem; top: 4.5rem; scale: 0.88; }
+  [data-layout-demo='a'] .layout-a-pop-sticker.is-footer-right { right: 0.75rem; top: 4.5rem; scale: 0.88; }
+}
+
+@media (max-width: 900px) {
   [data-layout-demo='a'] .layout-a-pop-sticker.is-ch1-right,
   [data-layout-demo='a'] .layout-a-pop-sticker.is-ch3-headphones,
   [data-layout-demo='a'] .layout-a-pop-sticker.is-ch3-coffee,

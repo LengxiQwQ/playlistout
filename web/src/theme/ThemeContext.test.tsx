@@ -2,18 +2,21 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import '@testing-library/jest-dom/vitest';
 import React from 'react';
 import { render, screen, fireEvent, act } from '@testing-library/react';
-import { ThemeProvider, useTheme, THEME_STORAGE_KEY } from './ThemeContext';
+import { ThemeProvider, useTheme, THEME_STORAGE_KEY, PALETTE_STORAGE_KEY } from './ThemeContext';
 
 const TestConsumer: React.FC = () => {
-  const { theme, resolvedTheme, setTheme, toggleTheme } = useTheme();
+  const { theme, resolvedTheme, palette, setTheme, setPalette, toggleTheme } = useTheme();
   return (
     <div>
       <span data-testid="theme">{theme}</span>
       <span data-testid="resolved">{resolvedTheme}</span>
+      <span data-testid="palette">{palette}</span>
       <button data-testid="toggle-btn" onClick={toggleTheme}>Toggle</button>
       <button data-testid="set-dark" onClick={() => setTheme('dark')}>Set Dark</button>
       <button data-testid="set-light" onClick={() => setTheme('light')}>Set Light</button>
       <button data-testid="set-auto" onClick={() => setTheme('auto')}>Set Auto</button>
+      <button data-testid="set-cream" onClick={() => setPalette('cream')}>Set Cream</button>
+      <button data-testid="set-macaron" onClick={() => setPalette('macaron')}>Set Macaron</button>
     </div>
   );
 };
@@ -154,5 +157,30 @@ describe('ThemeContext & ThemeProvider', () => {
 
     expect(screen.getByTestId('resolved')).toHaveTextContent('dark');
     expect(document.documentElement.dataset.theme).toBe('dark');
+  });
+
+  it('defaults palette to macaron and persists palette changes in localStorage', () => {
+    render(
+      <ThemeProvider>
+        <TestConsumer />
+      </ThemeProvider>
+    );
+
+    expect(screen.getByTestId('palette')).toHaveTextContent('macaron');
+    expect(document.documentElement.dataset.palette).toBe('macaron');
+
+    act(() => {
+      fireEvent.click(screen.getByTestId('set-cream'));
+    });
+    expect(screen.getByTestId('palette')).toHaveTextContent('cream');
+    expect(document.documentElement.dataset.palette).toBe('cream');
+    expect(localStorage.getItem(PALETTE_STORAGE_KEY)).toBe('cream');
+
+    act(() => {
+      fireEvent.click(screen.getByTestId('set-macaron'));
+    });
+    expect(screen.getByTestId('palette')).toHaveTextContent('macaron');
+    expect(document.documentElement.dataset.palette).toBe('macaron');
+    expect(localStorage.getItem(PALETTE_STORAGE_KEY)).toBe('macaron');
   });
 });

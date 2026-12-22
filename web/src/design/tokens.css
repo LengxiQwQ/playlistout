@@ -180,71 +180,71 @@
   --grain-opacity: 0.35;
 }
 
-/* ③ Derived Layer: Computed once for both light and dark themes */
+/* ③ Derived Layer: Computed once via OKLab (no polar hue-flip across neutrals) */
 :root {
   /* Strawberry */
   --accent-strawberry: var(--hue-strawberry);
-  --tint-strawberry-bg-soft: color-mix(in oklch, var(--hue-strawberry) var(--tint-soft-mix), var(--bg-surface));
-  --tint-strawberry-bg: color-mix(in oklch, var(--hue-strawberry) var(--tint-mix), var(--bg-surface));
-  --tint-strawberry-line: color-mix(in oklch, var(--hue-strawberry) var(--tint-line-mix), var(--bg-surface));
-  --tint-strawberry-fg: color-mix(in oklch, var(--hue-strawberry) var(--tint-fg-mix), var(--text));
-  --tape-strawberry: color-mix(in oklch, var(--hue-strawberry) var(--tape-alpha), transparent);
+  --tint-strawberry-bg-soft: color-mix(in oklab, var(--hue-strawberry) var(--tint-soft-mix), var(--bg-surface));
+  --tint-strawberry-bg: color-mix(in oklab, var(--hue-strawberry) var(--tint-mix), var(--bg-surface));
+  --tint-strawberry-line: color-mix(in oklab, var(--hue-strawberry) var(--tint-line-mix), var(--bg-surface));
+  --tint-strawberry-fg: color-mix(in oklab, var(--hue-strawberry) var(--tint-fg-mix), var(--text));
+  --tape-strawberry: color-mix(in srgb, var(--hue-strawberry) var(--tape-alpha), transparent);
 
   /* Peach */
   --accent-peach: var(--hue-peach);
-  --tint-peach-bg-soft: color-mix(in oklch, var(--hue-peach) var(--tint-soft-mix), var(--bg-surface));
-  --tint-peach-bg: color-mix(in oklch, var(--hue-peach) var(--tint-mix), var(--bg-surface));
-  --tint-peach-line: color-mix(in oklch, var(--hue-peach) var(--tint-line-mix), var(--bg-surface));
-  --tint-peach-fg: color-mix(in oklch, var(--hue-peach) var(--tint-fg-mix), var(--text));
-  --tape-peach: color-mix(in oklch, var(--hue-peach) var(--tape-alpha), transparent);
+  --tint-peach-bg-soft: color-mix(in oklab, var(--hue-peach) var(--tint-soft-mix), var(--bg-surface));
+  --tint-peach-bg: color-mix(in oklab, var(--hue-peach) var(--tint-mix), var(--bg-surface));
+  --tint-peach-line: color-mix(in oklab, var(--hue-peach) var(--tint-line-mix), var(--bg-surface));
+  --tint-peach-fg: color-mix(in oklab, var(--hue-peach) var(--tint-fg-mix), var(--text));
+  --tape-peach: color-mix(in srgb, var(--hue-peach) var(--tape-alpha), transparent);
 
   /* Lemon */
   --accent-lemon: var(--hue-lemon);
-  --tint-lemon-bg-soft: color-mix(in oklch, var(--hue-lemon) var(--tint-soft-mix), var(--bg-surface));
-  --tint-lemon-bg: color-mix(in oklch, var(--hue-lemon) var(--tint-mix), var(--bg-surface));
-  --tint-lemon-line: color-mix(in oklch, var(--hue-lemon) var(--tint-line-mix), var(--bg-surface));
-  --tint-lemon-fg: color-mix(in oklch, var(--hue-lemon) var(--tint-fg-mix), var(--text));
-  --tape-lemon: color-mix(in oklch, var(--hue-lemon) var(--tape-alpha), transparent);
+  --tint-lemon-bg-soft: color-mix(in oklab, var(--hue-lemon) var(--tint-soft-mix), var(--bg-surface));
+  --tint-lemon-bg: color-mix(in oklab, var(--hue-lemon) var(--tint-mix), var(--bg-surface));
+  --tint-lemon-line: color-mix(in oklab, var(--hue-lemon) var(--tint-line-mix), var(--bg-surface));
+  --tint-lemon-fg: color-mix(in oklab, var(--hue-lemon) var(--tint-fg-mix), var(--text));
+  --tape-lemon: color-mix(in srgb, var(--hue-lemon) var(--tape-alpha), transparent);
 
   /* Mint */
   --accent-mint: var(--hue-mint);
-  --tint-mint-bg-soft: color-mix(in oklch, var(--hue-mint) var(--tint-soft-mix), var(--bg-surface));
-  --tint-mint-bg: color-mix(in oklch, var(--hue-mint) var(--tint-mix), var(--bg-surface));
-  --tint-mint-line: color-mix(in oklch, var(--hue-mint) var(--tint-line-mix), var(--bg-surface));
-  --tint-mint-fg: color-mix(in oklch, var(--hue-mint) var(--tint-fg-mix), var(--text));
-  --tape-mint: color-mix(in oklch, var(--hue-mint) var(--tape-alpha), transparent);
+  --tint-mint-bg-soft: color-mix(in oklab, var(--hue-mint) var(--tint-soft-mix), var(--bg-surface));
+  --tint-mint-bg: color-mix(in oklab, var(--hue-mint) var(--tint-mix), var(--bg-surface));
+  --tint-mint-line: color-mix(in oklab, var(--hue-mint) var(--tint-line-mix), var(--bg-surface));
+  --tint-mint-fg: color-mix(in oklab, var(--hue-mint) var(--tint-fg-mix), var(--text));
+  --tape-mint: color-mix(in srgb, var(--hue-mint) var(--tape-alpha), transparent);
 
   /* Sky */
   --accent-sky: var(--hue-sky);
-  --tint-sky-bg-soft: color-mix(in oklch, var(--hue-sky) var(--tint-soft-mix), var(--bg-surface));
-  --tint-sky-bg: color-mix(in oklch, var(--hue-sky) var(--tint-mix), var(--bg-surface));
-  --tint-sky-line: color-mix(in oklch, var(--hue-sky) var(--tint-line-mix), var(--bg-surface));
-  --tint-sky-fg: color-mix(in oklch, var(--hue-sky) var(--tint-fg-mix), var(--text));
-  --tape-sky: color-mix(in oklch, var(--hue-sky) var(--tape-alpha), transparent);
+  --tint-sky-bg-soft: color-mix(in oklab, var(--hue-sky) var(--tint-soft-mix), var(--bg-surface));
+  --tint-sky-bg: color-mix(in oklab, var(--hue-sky) var(--tint-mix), var(--bg-surface));
+  --tint-sky-line: color-mix(in oklab, var(--hue-sky) var(--tint-line-mix), var(--bg-surface));
+  --tint-sky-fg: color-mix(in oklab, var(--hue-sky) var(--tint-fg-mix), var(--text));
+  --tape-sky: color-mix(in srgb, var(--hue-sky) var(--tape-alpha), transparent);
 
   /* Taro */
   --accent-taro: var(--hue-taro);
-  --tint-taro-bg-soft: color-mix(in oklch, var(--hue-taro) var(--tint-soft-mix), var(--bg-surface));
-  --tint-taro-bg: color-mix(in oklch, var(--hue-taro) var(--tint-mix), var(--bg-surface));
-  --tint-taro-line: color-mix(in oklch, var(--hue-taro) var(--tint-line-mix), var(--bg-surface));
-  --tint-taro-fg: color-mix(in oklch, var(--hue-taro) var(--tint-fg-mix), var(--text));
-  --tape-taro: color-mix(in oklch, var(--hue-taro) var(--tape-alpha), transparent);
+  --tint-taro-bg-soft: color-mix(in oklab, var(--hue-taro) var(--tint-soft-mix), var(--bg-surface));
+  --tint-taro-bg: color-mix(in oklab, var(--hue-taro) var(--tint-mix), var(--bg-surface));
+  --tint-taro-line: color-mix(in oklab, var(--hue-taro) var(--tint-line-mix), var(--bg-surface));
+  --tint-taro-fg: color-mix(in oklab, var(--hue-taro) var(--tint-fg-mix), var(--text));
+  --tape-taro: color-mix(in srgb, var(--hue-taro) var(--tape-alpha), transparent);
 
   /* Matcha */
   --accent-matcha: var(--hue-matcha);
-  --tint-matcha-bg-soft: color-mix(in oklch, var(--hue-matcha) var(--tint-soft-mix), var(--bg-surface));
-  --tint-matcha-bg: color-mix(in oklch, var(--hue-matcha) var(--tint-mix), var(--bg-surface));
-  --tint-matcha-line: color-mix(in oklch, var(--hue-matcha) var(--tint-line-mix), var(--bg-surface));
-  --tint-matcha-fg: color-mix(in oklch, var(--hue-matcha) var(--tint-fg-mix), var(--text));
-  --tape-matcha: color-mix(in oklch, var(--hue-matcha) var(--tape-alpha), transparent);
+  --tint-matcha-bg-soft: color-mix(in oklab, var(--hue-matcha) var(--tint-soft-mix), var(--bg-surface));
+  --tint-matcha-bg: color-mix(in oklab, var(--hue-matcha) var(--tint-mix), var(--bg-surface));
+  --tint-matcha-line: color-mix(in oklab, var(--hue-matcha) var(--tint-line-mix), var(--bg-surface));
+  --tint-matcha-fg: color-mix(in oklab, var(--hue-matcha) var(--tint-fg-mix), var(--text));
+  --tape-matcha: color-mix(in srgb, var(--hue-matcha) var(--tape-alpha), transparent);
 
   /* Error */
   --accent-error: var(--hue-error);
-  --tint-error-bg-soft: color-mix(in oklch, var(--hue-error) var(--tint-soft-mix), var(--bg-surface));
-  --tint-error-bg: color-mix(in oklch, var(--hue-error) var(--tint-mix), var(--bg-surface));
-  --tint-error-line: color-mix(in oklch, var(--hue-error) var(--tint-line-mix), var(--bg-surface));
-  --tint-error-fg: color-mix(in oklch, var(--hue-error) var(--tint-fg-mix), var(--text));
-  --tape-error: color-mix(in oklch, var(--hue-error) var(--tape-alpha), transparent);
+  --tint-error-bg-soft: color-mix(in oklab, var(--hue-error) var(--tint-soft-mix), var(--bg-surface));
+  --tint-error-bg: color-mix(in oklab, var(--hue-error) var(--tint-mix), var(--bg-surface));
+  --tint-error-line: color-mix(in oklab, var(--hue-error) var(--tint-line-mix), var(--bg-surface));
+  --tint-error-fg: color-mix(in oklab, var(--hue-error) var(--tint-fg-mix), var(--text));
+  --tape-error: color-mix(in srgb, var(--hue-error) var(--tape-alpha), transparent);
 
   /* Status Badges */
   --status-normal-bg: var(--tint-mint-bg-soft);
@@ -294,4 +294,170 @@
   --binder-shadow-inset-1: color-mix(in srgb, var(--shadow-color) 42%, transparent);
   --binder-shadow-inset-2: color-mix(in srgb, var(--gloss) 75%, transparent);
   --binder-shadow-rim: color-mix(in srgb, var(--gloss) 85%, transparent);
+}
+
+/* ④ Curated Stationery Palettes
+ * Default: "马卡龙" (data-palette="macaron") uses the OKLab derived layer above.
+ * Optional alternatives below adjust surface/accent tints harmoniously. */
+
+/* ④-1 奶油纸 (Cream): Warm muted pastel tones */
+:root[data-palette="cream"]:not([data-theme="dark"]) {
+  --tint-strawberry-bg-soft: #fbf0e1;
+  --tint-strawberry-bg: #f9dbc1;
+  --tint-strawberry-line: #f9c0a6;
+  --tint-strawberry-fg: #ba656d;
+
+  --tint-peach-bg-soft: #faf3e5;
+  --tint-peach-bg: #f6e3c9;
+  --tint-peach-line: #f3d0ab;
+  --tint-peach-fg: #bb7c5b;
+
+  --tint-lemon-bg-soft: #fbf4e4;
+  --tint-lemon-bg: #f6e7c6;
+  --tint-lemon-line: #f0d9a3;
+  --tint-lemon-fg: #ba893f;
+
+  --tint-mint-bg-soft: #f4f1e3;
+  --tint-mint-bg: #dee1c6;
+  --tint-mint-line: #c0d2aa;
+  --tint-mint-fg: #698753;
+
+  --tint-sky-bg-soft: #f5e8da;
+  --tint-sky-bg: #ecc4ba;
+  --tint-sky-line: #d99daf;
+  --tint-sky-fg: #6d498a;
+
+  --tint-taro-bg-soft: #f5e8da;
+  --tint-taro-bg: #ecc6b7;
+  --tint-taro-line: #de9ea5;
+  --tint-taro-fg: #7d447e;
+
+  --tint-matcha-bg-soft: #f7f3e3;
+  --tint-matcha-bg: #e9e5c3;
+  --tint-matcha-line: #d5d6a2;
+  --tint-matcha-fg: #8f8b3c;
+
+  --tint-error-bg-soft: #f6ebdb;
+  --tint-error-bg: #edceb1;
+  --tint-error-line: #e5ab8b;
+  --tint-error-fg: #a04748;
+}
+
+:root[data-palette="cream"][data-theme="dark"] {
+  --tint-soft-mix: 7%;
+  --tint-mix: 14%;
+  --tint-line-mix: 32%;
+}
+
+/* ④-2 春茶集 (Matcha): Calm sage, celadon, oat-cream & soft mist */
+:root[data-palette="matcha"]:not([data-theme="dark"]) {
+  --bg-page: #f4f6ee;
+  --bg-surface: #fbfcf7;
+  --bg-sunken: #eef1e5;
+  --rule-line: #e3e8d8;
+  --rule-dot: rgb(146 164 128 / 0.38);
+
+  --hue-strawberry: #c98c84;
+  --hue-peach: #d4a678;
+  --hue-lemon: #cab264;
+  --hue-mint: #5c9678;
+  --hue-sky: #6b8f9c;
+  --hue-taro: #8c869f;
+  --hue-matcha: #7ea05b;
+  --hue-error: #b86666;
+}
+
+:root[data-palette="matcha"][data-theme="dark"] {
+  --bg-page: #171a16;
+  --bg-surface: #1f231e;
+  --bg-raised: #272c25;
+  --bg-sunken: #1a1e19;
+  --rule-line: #292f27;
+  --rule-dot: rgb(156 176 144 / 0.16);
+  --hue-mint: #7ec29f;
+  --hue-matcha: #a4c97d;
+  --hue-sky: #8eb5c4;
+}
+
+/* ④-3 晚风莓 (Berry Dusk): Muted dusty rose, lavender & twilight sand */
+:root[data-palette="dusk"]:not([data-theme="dark"]) {
+  --bg-page: #f8f2f4;
+  --bg-surface: #fdf9fa;
+  --bg-sunken: #f2eaed;
+  --rule-line: #e8dce1;
+  --rule-dot: rgb(176 144 160 / 0.36);
+
+  --hue-strawberry: #cf7d99;
+  --hue-peach: #d69888;
+  --hue-lemon: #d4b072;
+  --hue-mint: #6fa39a;
+  --hue-sky: #7984b8;
+  --hue-taro: #967cb8;
+  --hue-matcha: #98a978;
+  --hue-error: #be6076;
+}
+
+:root[data-palette="dusk"][data-theme="dark"] {
+  --bg-page: #1a161b;
+  --bg-surface: #231e24;
+  --bg-raised: #2c262d;
+  --bg-sunken: #1e1a1f;
+  --rule-line: #2f2830;
+  --rule-dot: rgb(186 154 176 / 0.16);
+  --hue-strawberry: #e59ab4;
+  --hue-taro: #baa2d9;
+  --hue-sky: #9ba8de;
+}
+
+/* ④-4 海盐汽 (Sea Salt): Airy seafoam, misty sky & pale apricot */
+:root[data-palette="ocean"]:not([data-theme="dark"]) {
+  --bg-page: #f1f6f8;
+  --bg-surface: #f8fbfc;
+  --bg-sunken: #e8f0f4;
+  --rule-line: #dce7ed;
+  --rule-dot: rgb(124 156 176 / 0.36);
+
+  --hue-strawberry: #d48996;
+  --hue-peach: #dea584;
+  --hue-lemon: #d4bc70;
+  --hue-mint: #5ba6a0;
+  --hue-sky: #5c8cc2;
+  --hue-taro: #8484be;
+  --hue-matcha: #7faea0;
+  --hue-error: #c26470;
+}
+
+:root[data-palette="ocean"][data-theme="dark"] {
+  --bg-page: #15191c;
+  --bg-surface: #1d2226;
+  --bg-raised: #252b30;
+  --bg-sunken: #181c20;
+  --rule-line: #272e34;
+  --rule-dot: rgb(138 172 192 / 0.16);
+  --hue-sky: #8ab4e3;
+  --hue-mint: #7ac4bd;
+  --hue-taro: #a8a8e0;
+}
+
+/* Preview swatch tokens for the ThemeSwitcher dropdown */
+:root {
+  --swatch-macaron-1: #fcd6db;
+  --swatch-macaron-2: #cde5d6;
+  --swatch-macaron-3: #c5cee8;
+
+  --swatch-cream-1: #f9dbc1;
+  --swatch-cream-2: #dee1c6;
+  --swatch-cream-3: #ecc4ba;
+
+  --swatch-matcha-1: #d9e2cc;
+  --swatch-matcha-2: #bdd5c2;
+  --swatch-matcha-3: #c7d6db;
+
+  --swatch-dusk-1: #edd0db;
+  --swatch-dusk-2: #dbd0e8;
+  --swatch-dusk-3: #ced3e8;
+
+  --swatch-ocean-1: #c5dff0;
+  --swatch-ocean-2: #c4e2de;
+  --swatch-ocean-3: #f1dcd0;
 }
