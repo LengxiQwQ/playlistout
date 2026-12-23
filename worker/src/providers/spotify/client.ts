@@ -9,10 +9,16 @@ export const SPOTIFY_HOSTS = new Set(['open.spotify.com', 'api-partner.spotify.c
 let session: { token: string; expires: number } | undefined;
 let blockedUntil = 0;
 const HASH = 'a65e12194ed5fc443a1cdebed5fabe33ca5b07b987185d63c72483867ad13cb4';
+let hashOverride: string | undefined;
+
+export function setSpotifyPlaylistHashOverride(hash?: string): void {
+  hashOverride = hash && /^[a-f0-9]{64}$/i.test(hash) ? hash : undefined;
+}
 
 
 
 export async function fetchSpotifyPlaylist(input: string): Promise<Playlist> {
+  const queryHash = hashOverride ?? HASH;
   const budget = new RequestBudget(SPOTIFY_HOSTS);
   let host = '';
   try { host = new URL(input).hostname; } catch { /* rejected by ID validator */ }
@@ -46,7 +52,7 @@ export async function fetchSpotifyPlaylist(input: string): Promise<Playlist> {
       const url = new URL('https://api-partner.spotify.com/pathfinder/v1/query');
       url.searchParams.set('operationName', 'fetchPlaylist');
       url.searchParams.set('variables', JSON.stringify({ uri: `spotify:playlist:${id}`, offset, limit: 100, enableWatchFeedEntrypoint: false }));
-      url.searchParams.set('extensions', JSON.stringify({ persistedQuery: { version: 1, sha256Hash: HASH } }));
+      url.searchParams.set('extensions', JSON.stringify({ persistedQuery: { version: 1, sha256Hash: queryHash } }));
       let raw: any;
       try {
         raw = json(await budget.authorized(url.toString(), { authorization: `Bearer ${session!.token}` }, () => token(true)));

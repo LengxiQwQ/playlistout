@@ -18,6 +18,12 @@ import {
   extractResolveFailureReason,
 } from '../analytics/dimensions';
 import { defaultPlaylistPipeline } from '../pipeline';
+import { appleInput } from '../providers/applemusic/input';
+import {
+  buildPlaylistCacheKey,
+  getCachedPlaylist,
+  putCachedPlaylist,
+} from '../utils/playlist-cache';
 
 export interface PlaylistServiceOptions {
   rawInput: string;
@@ -91,7 +97,7 @@ export async function parsePlaylistService(
   if (!matchedProvider) {
     throw new ProviderError(
       'UNSUPPORTED_URL',
-      'The provided URL is not a supported QQ Music, NetEase Cloud Music, KuGou Music, Qishui Music, Kuwo Music, Migu Music, Spotify, or Apple Music playlist URL.',
+      'The provided URL is not a supported QQ Music, NetEase Cloud Music, KuGou Music, Qishui Music, Kuwo Music, Migu Music, Spotify, Apple Music, or YouTube Music playlist URL.',
       400,
     );
   }
@@ -122,6 +128,45 @@ export async function parsePlaylistService(
 
   const startTime = Date.now();
   const inputType = classifyInputType(playlistInput);
+
+  // Build short-lived Edge Cache key for public, unauthenticated playlists only.
+  const hasAuth = Boolean(auth?.token || auth?.userid);
+  const appleMeta = targetPlatform === 'applemusic' ? appleInput(playlistInput) : null;
+  const canonicalId = appleMeta?.id ?? matchedProvider.extractPlaylistId(playlistInput);
+  const cacheKey = buildPlaylistCacheKey({
+    platform: targetPlatform,
+    canonicalId,
+    hasAuth,
+    appleNames: targetPlatform === 'applemusic' ? (appleNames as 'original' | 'storefront') : undefined,
+    appleStorefront: appleMeta?.country,
+    channel: targetPlatform === 'qishui' ? options.channel : undefined,
+  });
+
+  if (cacheKey) {
+    const cachedPlaylist = await getCachedPlaylist(cacheKey);
+    if (cachedPlaylist) {
+      const cachedPlatform = (cachedPlaylist.platform as SupportedPlatform) || targetPlatform;
+      const latencyMs = Date.now() - startTime;
+      if (!shouldSkipAnalytics && ctx && typeof ctx.waitUntil === 'function' && request) {
+        ctx.waitUntil(
+          recordResolveV2(db, {
+            request,
+            platform: cachedPlatform,
+            outcome: 'success_playlist',
+            trackCount: cachedPlaylist.tracks.length,
+            upstreamRequestCount: 0,
+            latencyMs,
+            inputType,
+            requestedType: 'playlist',
+            requestedPlatform: platformParam || 'auto',
+            endpoint: 'playlist',
+            hashSalt: options.hashSalt,
+          }),
+        );
+      }
+      return { playlist: cachedPlaylist, platform: cachedPlatform };
+    }
+  }
 
   try {
     let playlist: Playlist;
@@ -160,6 +205,23 @@ export async function parsePlaylistService(
       playlist,
       platform: actualPlatform,
     });
+
+    // Only cache complete, full public playlists (never errors, partial, preview, or authenticated data).
+    const writeCacheKey = actualPlatform === targetPlatform
+      ? cacheKey
+      : buildPlaylistCacheKey({
+          platform: actualPlatform,
+          canonicalId: playlist.id,
+          hasAuth,
+        });
+    if (writeCacheKey) {
+      const writePromise = putCachedPlaylist(writeCacheKey, playlist);
+      if (ctx && typeof ctx.waitUntil === 'function') {
+        ctx.waitUntil(writePromise);
+      } else {
+        await writePromise;
+      }
+    }
 
     const latencyMs = Date.now() - startTime;
 
