@@ -3,11 +3,14 @@ name: Provider Live Acceptance
 # Dedicated live acceptance testing workflow against real upstream music platforms:
 # QQ Music, NetEase Cloud Music, Kugou Music, Kuwo Music, and Qishui Music, plus the deployed Public API.
 #
-# Runs on manual trigger (workflow_dispatch) only.
+# Runs daily on schedule and on manual trigger (workflow_dispatch).
 # Kept independent of regular commit CI to avoid CI flaky failures due to external network variations.
 #
 
 on:
+  schedule:
+    # Daily upstream smoke check at 02:17 UTC (10:17 CST)
+    - cron: '17 2 * * *'
   workflow_dispatch:
     inputs:
       run_kugou_authenticated_acceptance:
@@ -56,4 +59,3 @@ jobs:
           KUGOU_TEST_TOKEN: ${{ secrets.KUGOU_TEST_TOKEN }}
           KUGOU_TEST_USERID: ${{ secrets.KUGOU_TEST_USERID }}
           KUGOU_TEST_PLAYLIST_URL: ${{ secrets.KUGOU_TEST_PLAYLIST_URL }}
-
