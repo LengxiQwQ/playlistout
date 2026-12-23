@@ -11,7 +11,7 @@ const INNERTUBE_HOSTS = new Set(['music.youtube.com', 'www.youtube.com', 'youtub
 const DEFAULT_CONTEXT = {
   client: {
     clientName: 'WEB_REMIX',
-    clientVersion: '1.20241118.01.00',
+    clientVersion: '1.20260401.01.00',
     hl: 'zh-CN',
     gl: 'US',
   },
@@ -23,7 +23,7 @@ const DEFAULT_HEADERS = {
   origin: 'https://music.youtube.com',
   referer: 'https://music.youtube.com/',
   'x-youtube-client-name': '67',
-  'x-youtube-client-version': '1.20241118.01.00',
+  'x-youtube-client-version': '1.20260401.01.00',
   'accept-language': 'zh-CN,zh;q=0.9,en;q=0.8',
 };
 
