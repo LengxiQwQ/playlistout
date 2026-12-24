@@ -1,9 +1,13 @@
 import { getCorsHeaders } from '../cors';
 import { applySecurityHeaders } from '../security/headers';
 
-export function getStandardResponseHeaders(request: Request, pathname?: string): Record<string, string> {
+export function getStandardResponseHeaders(
+  request: Request,
+  pathname?: string,
+  options?: { isDevelopment?: boolean },
+): Record<string, string> {
   const path = pathname ?? new URL(request.url).pathname;
-  const corsHeaders = getCorsHeaders(request, path);
+  const corsHeaders = getCorsHeaders(request, path, options);
   return applySecurityHeaders(corsHeaders);
 }
 

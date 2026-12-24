@@ -5,7 +5,7 @@ import {
   isKnownNonPlaylistMusicUrl,
   isReportableAutoFeedback,
 } from './input-noise';
-import { submitFeedback } from './feedback-service';
+import { submitFeedback, sanitizeFeedbackUrl } from './feedback-service';
 
 describe('input-noise telemetry & auto-feedback guards', () => {
   it('filters plain text noise and self-origin URLs', () => {
@@ -74,5 +74,48 @@ describe('input-noise telemetry & auto-feedback guards', () => {
     const res = await submitFeedback(mockDb, 'https://y.qq.com/n/ryqq/playlist/9044196528', 'UPSTREAM_ERROR', 'qqmusic');
     expect(res).toEqual({ alreadyReported: false, reportCount: 0 });
     expect(mockPrepare).not.toHaveBeenCalled();
+  });
+
+  it('sanitizes share-text wrappers, redacts user identifiers/tokens, and omits city in parse_feedback', async () => {
+    const cleaned = sanitizeFeedbackUrl(
+      '分享用户昵称创建的歌单「私密列表」: https://i.y.qq.com/n2/m/share/details/taoge.html?id=123&hostuin=987654321&token=secret_abc (来自@QQ音乐)',
+    );
+    expect(cleaned).toBe(
+      'https://i.y.qq.com/n2/m/share/details/taoge.html?id=123&hostuin=[REDACTED]&token=[REDACTED]',
+    );
+
+    const binds: unknown[][] = [];
+    const mockDb = {
+      prepare() {
+        return {
+          bind(...args: unknown[]) {
+            binds.push(args);
+            return this;
+          },
+          async first() {
+            return null;
+          },
+          async run() {
+            return { meta: { changes: 1 } };
+          },
+        };
+      },
+    } as unknown as D1Database;
+
+    await submitFeedback(
+      mockDb,
+      'https://m.kugou.com/songlist/?listid=1&userid=556677&kugou_token=abc123',
+      'PARSE_ERROR',
+      'kugou',
+      { country: 'CN', region: 'Guangdong', city: 'Shenzhen' },
+    );
+
+    const insertBinds = binds[1];
+    expect(insertBinds[0]).toBe(
+      'https://m.kugou.com/songlist/?listid=1&userid=[REDACTED]&kugou_token=[REDACTED]',
+    );
+    expect(insertBinds[4]).toBe('CN');
+    expect(insertBinds[5]).toBe('Guangdong');
+    expect(insertBinds[6]).toBe('UNKNOWN');
   });
 });

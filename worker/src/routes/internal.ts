@@ -18,13 +18,15 @@ function getExecutionContextSafe(c: any): ExecutionContext | undefined {
 internalRoutes.all('/internal/auth/verify', async (c) => {
   const request = c.req.raw;
   const url = new URL(request.url);
-  const responseHeaders = getStandardResponseHeaders(request, url.pathname);
+  const env: Env = c.env;
+  const responseHeaders = getStandardResponseHeaders(request, url.pathname, {
+    isDevelopment: env?.ENVIRONMENT === 'development',
+  });
 
   if (request.method !== 'GET') {
     return methodNotAllowed(request, ['GET'], responseHeaders, 'Use GET.');
   }
 
-  const env: Env = c.env;
   const authError = await authenticateMaintainerRequest(request, env, responseHeaders, {
     ctx: getExecutionContextSafe(c),
   });
@@ -50,13 +52,15 @@ internalRoutes.all('/internal/auth/verify', async (c) => {
 const handleAnalytics = async (c: any) => {
   const request = c.req.raw;
   const url = new URL(request.url);
-  const responseHeaders = getStandardResponseHeaders(request, url.pathname);
+  const env: Env = c.env;
+  const responseHeaders = getStandardResponseHeaders(request, url.pathname, {
+    isDevelopment: env?.ENVIRONMENT === 'development',
+  });
 
   if (request.method !== 'GET') {
     return methodNotAllowed(request, ['GET'], responseHeaders, 'Use GET.');
   }
 
-  const env: Env = c.env;
   const authError = await authenticateMaintainerRequest(request, env, responseHeaders, {
     ctx: getExecutionContextSafe(c),
   });

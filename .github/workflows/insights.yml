@@ -32,8 +32,6 @@ jobs:
     steps:
       - name: Checkout / 拉取代码
         uses: actions/checkout@v7
-        with:
-          token: ${{ secrets.TRAFFIC_TOKEN || secrets.WINGET_TOKEN || github.token }}
 
       - name: Collect traffic & render / 抓取、归档、渲染
         env:

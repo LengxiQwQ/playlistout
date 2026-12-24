@@ -178,8 +178,55 @@ describe('handleInternalQuarantine', () => {
     expect(filtered.length).toBe(3);
     for (const entry of filtered) {
       expect(entry.sql).toContain('incident_date <= ?');
-      expect(entry.binds).toEqual(['2026-10-01', '2026-10-03']);
+      if (entry.sql.includes('LIMIT ?')) {
+        expect(entry.binds).toEqual(['2026-10-01', '2026-10-03', 200]);
+      } else {
+        expect(entry.binds).toEqual(['2026-10-01', '2026-10-03']);
+      }
     }
+  });
+
+  it('safely defaults non-numeric limit and does not leak raw database errors', async () => {
+    const seenLimits: unknown[] = [];
+    const mockDb: any = {
+      prepare(sql: string) {
+        return {
+          bind(...args: unknown[]) {
+            if (sql.includes('LIMIT ?')) {
+              seenLimits.push(args[args.length - 1]);
+            }
+            return this;
+          },
+          async first() {
+            if (sql.includes('sqlite_master')) return { name: 'quarantined_stats' };
+            return { total_records: 0, total_events: 0 };
+          },
+          async all() {
+            return { results: [] };
+          },
+        };
+      },
+    };
+
+    const nanReq = new Request('https://api.playlistout.com/api/internal/quarantine?limit=abc', {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    const nanRes = await handleInternalQuarantine(nanReq, { INSIGHTS_ADMIN_TOKEN: adminToken, DB: mockDb }, {}, mockCompare);
+    expect(nanRes.status).toBe(200);
+    expect(seenLimits).toEqual([200]);
+
+    const brokenDb: any = {
+      prepare() {
+        throw new Error('SQLITE_ERROR: internal schema detail');
+      },
+    };
+    const errReq = new Request('https://api.playlistout.com/api/internal/quarantine', {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    const errRes = await handleInternalQuarantine(errReq, { INSIGHTS_ADMIN_TOKEN: adminToken, DB: brokenDb }, {}, mockCompare);
+    expect(errRes.status).toBe(500);
+    const errBody = (await errRes.json()) as { error: { message: string } };
+    expect(errBody.error.message).not.toContain('SQLITE_ERROR');
   });
 
   it('authenticates successfully with DASHBOARD_PASSWORD when INSIGHTS_ADMIN_TOKEN is omitted', async () => {

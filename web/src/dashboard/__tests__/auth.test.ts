@@ -37,6 +37,14 @@ describe('Dashboard Auth Unit Tests', () => {
     expect(isRemembered()).toBe(false);
   });
 
+  it('automatically expires and clears remembered tokens past TTL', () => {
+    saveAuthToken('expiring_token', true);
+    localStorage.setItem('playlistout_admin_token_exp', String(Date.now() - 1000));
+    expect(getAuthToken()).toBeNull();
+    expect(localStorage.getItem('playlistout_admin_token')).toBeNull();
+    expect(isRemembered()).toBe(false);
+  });
+
   it('verifyAuthToken returns true on 200 success response', async () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
       new Response(JSON.stringify({ success: true, data: { ok: true } }), {

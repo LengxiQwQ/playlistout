@@ -5,7 +5,9 @@
 import { API_BASE_URL, REMOTE_API_BASE_URL } from '../api/client';
 
 const TOKEN_STORAGE_KEY = 'playlistout_admin_token';
+const TOKEN_EXPIRES_KEY = 'playlistout_admin_token_exp';
 const REMEMBER_STORAGE_KEY = 'playlistout_admin_remember';
+const REMEMBER_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
 export function getAuthToken(): string | null {
   try {
@@ -15,6 +17,14 @@ export function getAuthToken(): string | null {
     }
     const localVal = localStorage.getItem(TOKEN_STORAGE_KEY);
     if (localVal && localVal.trim()) {
+      const expRaw = localStorage.getItem(TOKEN_EXPIRES_KEY);
+      if (expRaw) {
+        const expMs = Number(expRaw);
+        if (Number.isFinite(expMs) && Date.now() > expMs) {
+          clearAuthToken();
+          return null;
+        }
+      }
       return localVal.trim();
     }
   } catch {
@@ -28,11 +38,13 @@ export function saveAuthToken(token: string, remember: boolean): void {
   try {
     if (remember) {
       localStorage.setItem(TOKEN_STORAGE_KEY, clean);
+      localStorage.setItem(TOKEN_EXPIRES_KEY, String(Date.now() + REMEMBER_TTL_MS));
       localStorage.setItem(REMEMBER_STORAGE_KEY, '1');
       sessionStorage.removeItem(TOKEN_STORAGE_KEY);
     } else {
       sessionStorage.setItem(TOKEN_STORAGE_KEY, clean);
       localStorage.removeItem(TOKEN_STORAGE_KEY);
+      localStorage.removeItem(TOKEN_EXPIRES_KEY);
       localStorage.setItem(REMEMBER_STORAGE_KEY, '0');
     }
   } catch {
@@ -44,6 +56,7 @@ export function clearAuthToken(): void {
   try {
     sessionStorage.removeItem(TOKEN_STORAGE_KEY);
     localStorage.removeItem(TOKEN_STORAGE_KEY);
+    localStorage.removeItem(TOKEN_EXPIRES_KEY);
     localStorage.removeItem(REMEMBER_STORAGE_KEY);
   } catch {
     // Ignore storage errors

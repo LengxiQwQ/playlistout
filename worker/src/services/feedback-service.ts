@@ -61,6 +61,24 @@ export interface SubmitFeedbackResult {
 
 const MAX_FEEDBACK_URL_LENGTH = 2048;
 
+const SENSITIVE_FEEDBACK_PARAMS_RE =
+  /\b(password|passwd|pwd|token|kugou_token|access_token|refresh_token|secret|cookie|auth|authorization|apikey|api_key|key|sid|session|sessionid|uin|hostuin|hosteuin|encrypt_uin|uid|userid|user_id|sruserid|share_uid|shareuid|from_uid|fromuid)=([^&\s#]+)/gi;
+
+/**
+ * Sanitizes a feedback URL/input before persisting in D1:
+ * 1. If the input is share text wrapping an http(s) URL (e.g. containing user nicknames),
+ *    extracts only the URL itself.
+ * 2. Redacts sensitive query parameters (tokens, cookies, secrets, user IDs/UINs).
+ */
+export function sanitizeFeedbackUrl(raw: string, maxLength: number = MAX_FEEDBACK_URL_LENGTH): string {
+  const trimmed = String(raw || '').trim();
+  const urlMatch = trimmed.match(/https?:\/\/[^\s\u4e00-\u9fa5\u3000-\u303f\uff00-\uffef"'<>`()（）{}]+/i);
+  const extracted = urlMatch ? urlMatch[0].replace(/[.,;:!?，。！？@]+$/, '') : trimmed;
+  return extracted
+    .slice(0, maxLength)
+    .replace(SENSITIVE_FEEDBACK_PARAMS_RE, '$1=[REDACTED]');
+}
+
 function nowIso(): string {
   return new Date().toISOString();
 }
@@ -95,7 +113,7 @@ export async function submitFeedback(
     return { alreadyReported: false, reportCount: 0 };
   }
 
-  const cleanUrl = url.trim().slice(0, MAX_FEEDBACK_URL_LENGTH);
+  const cleanUrl = sanitizeFeedbackUrl(url, MAX_FEEDBACK_URL_LENGTH);
   const explicitPlatform =
     platform && (SUPPORTED_PLATFORMS as readonly string[]).includes(platform.toLowerCase())
       ? platform.toLowerCase()
@@ -105,19 +123,18 @@ export async function submitFeedback(
 
   let country = 'UNKNOWN';
   let region = 'UNKNOWN';
-  let city = 'UNKNOWN';
+  // Privacy: keep only coarse country/region attribution in parse_feedback; never store city-level PII.
+  const city = 'UNKNOWN';
 
   if (requestOrGeo) {
     if ('cf' in (requestOrGeo as any)) {
       const cf = (requestOrGeo as any).cf;
       country = cf?.country ? String(cf.country).toUpperCase().slice(0, 2) : 'UNKNOWN';
       region = cf?.region ? String(cf.region).slice(0, 50) : 'UNKNOWN';
-      city = cf?.city ? String(cf.city).slice(0, 50) : 'UNKNOWN';
     } else {
       const geo = requestOrGeo as { country?: string; region?: string; city?: string };
       if (geo.country) country = String(geo.country).toUpperCase().slice(0, 2);
       if (geo.region) region = String(geo.region).slice(0, 50);
-      if (geo.city) city = String(geo.city).slice(0, 50);
     }
   }
 

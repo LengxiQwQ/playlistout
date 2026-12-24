@@ -6,6 +6,7 @@ import { recordRateLimitEventV2 } from '../analytics/v2-recorder';
 import type { PublicStatsResponse } from '../analytics/types';
 import { getStandardResponseHeaders, methodNotAllowed } from '../utils/response';
 import { getClientIp } from '../security/client-auth';
+import { verifyMaintainerAuth } from '../auth';
 import type { Env } from '../env';
 
 interface MemoryStatsCache {
@@ -61,14 +62,22 @@ const handleStats = async (c: any) => {
     );
   }
 
-  // 1. Edge & In-Memory cache: share one stats snapshot across all clients
-  const shouldBypassCache = url.searchParams.has('verify');
+  // 1. Edge & In-Memory cache: share one stats snapshot across all clients.
+  // Only verified maintainers (or local dev without secrets configured) may bypass cache via ?verify,
+  // preventing unauthenticated cache-eviction / D1 read amplification DoS.
+  let shouldBypassCache = false;
+  if (url.searchParams.has('verify')) {
+    const rawAuth = request.headers.get('authorization') || '';
+    const bearerMatch = rawAuth.match(/^Bearer\s+(.+)$/i);
+    const providedToken = bearerMatch ? bearerMatch[1].trim() : '';
+    if (providedToken && (await verifyMaintainerAuth(providedToken, env))) {
+      shouldBypassCache = true;
+    }
+  }
   const now = Date.now();
   const statsCacheKey = 'https://playlistout-api.internal/cache/public-stats';
 
-  if (shouldBypassCache) {
-    inMemoryStatsCache = null;
-  } else {
+  if (!shouldBypassCache) {
     // Check in-memory isolate cache first (0ms, 0 I/O)
     if (inMemoryStatsCache && now - inMemoryStatsCache.cachedAt < MEMORY_CACHE_TTL_MS) {
       return new Response(inMemoryStatsCache.responsePayload, {

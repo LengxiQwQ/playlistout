@@ -16,8 +16,6 @@ import * as path from 'path';
 
 const htmlPath = path.resolve(process.cwd(), 'kugou-login-qr.html');
 const imgPath = path.resolve(process.cwd(), 'kugou-qr.png');
-const artifactDir = 'C:\\Users\\LengxiQwQ\\.gemini\\antigravity\\brain\\a233ecf6-7e88-4201-8fa1-fe6662e9da5d';
-const artifactImgPath = path.resolve(artifactDir, 'kugou-qr.png');
 
 function cleanupTempQr(): void {
   try {
@@ -124,9 +122,6 @@ async function main() {
         if (base64Str) {
           const imgBuf = Buffer.from(base64Str, 'base64');
           fs.writeFileSync(imgPath, imgBuf);
-          if (fs.existsSync(artifactDir)) {
-            fs.writeFileSync(artifactImgPath, imgBuf);
-          }
         }
       } catch {
         // Ignore image writing errors

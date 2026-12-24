@@ -176,7 +176,19 @@ function scanSecretLeaks() {
     const lines = res.stdout.split('\n').filter(Boolean);
     for (const line of lines) {
       const filePath = line.slice(3).trim();
-      if (filePath.includes('.dev.vars') || filePath.endsWith('.env.local')) {
+      const baseName = filePath.split('/').pop() || filePath;
+      const isExample = baseName.endsWith('.example');
+      const isForbiddenSecretFile =
+        (!isExample && (
+          baseName === '.dev.vars' ||
+          baseName.startsWith('.dev.vars.') ||
+          baseName === '.env' ||
+          baseName.startsWith('.env.')
+        )) ||
+        baseName === '.kugou_auth.json' ||
+        baseName.endsWith('.pem') ||
+        baseName.endsWith('.key');
+      if (isForbiddenSecretFile) {
         throw new Error(`Forbidden secret file tracked or staged in git: ${filePath}`);
       }
     }
@@ -190,8 +202,10 @@ function scanSecretLeaks() {
   ];
 
   const forbiddenPatterns = [
-    /^\+.*INSIGHTS_ADMIN_TOKEN=[a-f0-9]{32,}/im,
+    /^\+.*(INSIGHTS_ADMIN_TOKEN|DASHBOARD_PASSWORD|SESSION_SIGNING_SECRET|BATCH_TICKET_SECRET|ANALYTICS_HASH_SALT|CLOUDFLARE_API_TOKEN|KUGOU_TEST_TOKEN)=[A-Za-z0-9_\-./+]{24,}/m,
     /^\+.*Bearer\s+[a-f0-9]{32,}/im,
+    /^\+.*\b(?:ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})\b/m,
+    /^\+.*-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/m,
   ];
 
   for (const args of diffSources) {

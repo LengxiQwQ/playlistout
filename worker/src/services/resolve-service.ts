@@ -26,7 +26,7 @@ import {
 } from '../models/playlist';
 import { parsePlaylistService } from './playlist-service';
 import { fetchUserPlaylistsService } from './user-service';
-import { submitFeedback } from './feedback-service';
+import { submitFeedback, sanitizeFeedbackUrl } from './feedback-service';
 import { extractCleanUrlOrInput } from '../utils/clean-url';
 import {
   isPlainNonPlaylistNoise,
@@ -289,10 +289,7 @@ function recordResolveFailure(
         errorMessage: errMessage,
       })
     ) {
-      const trimmed = rawInput.trim();
-      const sanitized = trimmed
-        .slice(0, 1024)
-        .replace(/\b(password|token|secret|access_token|cookie|auth|apikey|api_key)=([^&\s]+)/gi, '$1=[REDACTED]');
+      const sanitized = sanitizeFeedbackUrl(rawInput, 1024);
 
       runAsync(
         submitFeedback(

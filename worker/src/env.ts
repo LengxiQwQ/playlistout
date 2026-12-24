@@ -9,25 +9,46 @@ export interface Env {
   SPOTIFY_PLAYLIST_HASH?: string;
 }
 
-/** Returns the secret used to sign ephemeral web session tokens (falls back to admin token for compatibility). */
+/**
+ * Returns the secret used to sign ephemeral web session tokens.
+ * Uses a domain-separated derivation if falling back to INSIGHTS_ADMIN_TOKEN
+ * so the raw admin credential is never directly reused as an HMAC/hash key.
+ */
 export function getSessionSigningSecret(
   env: Pick<Env, 'SESSION_SIGNING_SECRET' | 'INSIGHTS_ADMIN_TOKEN'>,
 ): string {
-  return env.SESSION_SIGNING_SECRET?.trim() || env.INSIGHTS_ADMIN_TOKEN?.trim() || '';
+  const dedicated = env.SESSION_SIGNING_SECRET?.trim();
+  if (dedicated) return dedicated;
+  const admin = env.INSIGHTS_ADMIN_TOKEN?.trim();
+  return admin ? `session_v1:${admin}` : '';
 }
 
-/** Returns the secret used to sign scoped batch tickets (falls back to admin token for compatibility). */
+/**
+ * Returns the secret used to sign scoped batch tickets.
+ * Uses a domain-separated derivation if falling back to INSIGHTS_ADMIN_TOKEN
+ * so the raw admin credential is never directly reused across security domains.
+ */
 export function getBatchTicketSecret(
   env: Pick<Env, 'BATCH_TICKET_SECRET' | 'INSIGHTS_ADMIN_TOKEN'>,
 ): string {
-  return env.BATCH_TICKET_SECRET?.trim() || env.INSIGHTS_ADMIN_TOKEN?.trim() || '';
+  const dedicated = env.BATCH_TICKET_SECRET?.trim();
+  if (dedicated) return dedicated;
+  const admin = env.INSIGHTS_ADMIN_TOKEN?.trim();
+  return admin ? `batch_ticket_v1:${admin}` : '';
 }
 
-/** Returns the configured analytics hash salt when provided via Worker secrets. */
+/**
+ * Returns the configured analytics hash salt when provided via Worker secrets,
+ * or a domain-separated fallback derived from INSIGHTS_ADMIN_TOKEN to avoid
+ * relying on a public hardcoded salt in production.
+ */
 export function getAnalyticsHashSalt(
-  env: Pick<Env, 'ANALYTICS_HASH_SALT'>,
+  env: Pick<Env, 'ANALYTICS_HASH_SALT' | 'INSIGHTS_ADMIN_TOKEN'>,
 ): string | undefined {
-  return env.ANALYTICS_HASH_SALT?.trim() || undefined;
+  const dedicated = env.ANALYTICS_HASH_SALT?.trim();
+  if (dedicated) return dedicated;
+  const admin = env.INSIGHTS_ADMIN_TOKEN?.trim();
+  return admin ? `analytics_hash_v1:${admin}` : undefined;
 }
 
 /** Returns an optional 64-char hex override for Spotify Pathfinder persistedQuery sha256Hash. */

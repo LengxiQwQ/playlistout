@@ -514,9 +514,9 @@ export async function fetchKuwoPlaylist(playlistId: string): Promise<Playlist> {
       const batch = remainingPageNumbers.slice(i, i + CONCURRENT_BATCH_SIZE);
       const batchResults = await Promise.all(
         batch.map((p) =>
-          fetchKuwoPageWithFallback(playlistId, p, PAGE_SIZE, PAGINATION_RETRIES, activeTransport).catch((err) => {
+          fetchKuwoPageWithFallback(playlistId, p, PAGE_SIZE, PAGINATION_RETRIES, activeTransport).catch(() => {
             paginationIncomplete = true;
-            console.warn(`[Kuwo Provider] Failed to fetch page ${p} for playlist ${playlistId}:`, err);
+            console.warn(`[Kuwo Provider] Failed to fetch playlist page ${p}`);
             return null;
           }),
         ),

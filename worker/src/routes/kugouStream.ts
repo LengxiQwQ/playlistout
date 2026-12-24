@@ -1,4 +1,5 @@
 import { checkKugouQrCode } from '../providers/kugou/auth';
+import { isOriginAllowed } from '../cors';
 
 /**
  * SSE endpoint: GET /api/kugou/login/stream?qrcode=<key>
@@ -28,6 +29,20 @@ export function handleKugouLoginStream(
   request: Request,
   responseHeaders: Record<string, string>,
 ): Response {
+  const origin = request.headers.get('Origin');
+  if (origin && !isOriginAllowed(origin)) {
+    return new Response(
+      JSON.stringify({
+        success: false,
+        error: { code: 'FORBIDDEN', message: 'Origin not allowed.' },
+      }),
+      {
+        status: 403,
+        headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', Vary: 'Origin' },
+      },
+    );
+  }
+
   const url = new URL(request.url);
   const qrcode = url.searchParams.get('qrcode') || '';
 

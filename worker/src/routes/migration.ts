@@ -3,6 +3,7 @@ import { isOriginAllowed } from '../cors';
 import { checkDualTrackRateLimit, getClientIp } from '../security/rate-limit';
 import { recordProductEventV2 } from '../analytics/v2-recorder';
 import { getAnalyticsHashSalt, getSessionSigningSecret } from '../env';
+import { readBoundedBody } from './event';
 
 const SOUNDIIZ_ENDPOINT = 'https://soundiiz.com/go/import-playlist';
 const SOUNDIIZ_MAX_TRACKS = 200;
@@ -163,21 +164,26 @@ export async function handleSoundiizMigration(
     );
   }
 
-  const contentLength = Number(request.headers.get('content-length') || '0');
-  if (Number.isFinite(contentLength) && contentLength > MAX_BODY_BYTES) {
+  const bounded = await readBoundedBody(request, MAX_BODY_BYTES);
+  if (!bounded.ok) {
+    const isTooLarge = bounded.message.includes('too large');
     return jsonResponse(
       {
         success: false,
-        error: { code: 'INVALID_INPUT', message: 'Migration request is too large.' },
+        error: {
+          code: 'INVALID_INPUT',
+          message: isTooLarge ? 'Migration request is too large.' : bounded.message,
+        },
       },
-      413,
+      isTooLarge ? 413 : 400,
       responseHeaders,
     );
   }
 
   let body: MigrationRequestBody;
   try {
-    body = (await request.json()) as MigrationRequestBody;
+    const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: false }).decode(bounded.buffer);
+    body = JSON.parse(text) as MigrationRequestBody;
   } catch {
     return jsonResponse(
       {

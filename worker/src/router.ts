@@ -27,12 +27,14 @@ app.use('*', async (c, next) => {
   const req = c.req.raw;
   const url = new URL(req.url);
 
+  const isDevelopment = c.env?.ENVIRONMENT === 'development';
+
   // Handle CORS preflight directly
   if (req.method === 'OPTIONS') {
-    return handleOptions(req, url.pathname);
+    return handleOptions(req, url.pathname, { isDevelopment });
   }
 
-  const responseHeaders = getStandardResponseHeaders(req, url.pathname);
+  const responseHeaders = getStandardResponseHeaders(req, url.pathname, { isDevelopment });
 
   // Explicitly reject any arbitrary proxy requests (strict constitutional rule §1 & §8)
   if (url.pathname === '/proxy' || url.pathname.startsWith('/proxy/') || url.pathname.startsWith('/api/proxy')) {
@@ -107,7 +109,9 @@ app.all('/api/feedback', (c) => {
 
 app.all('/api/internal/feedback', (c) => {
   const req = c.req.raw;
-  const headers = getStandardResponseHeaders(req, '/api/internal/feedback');
+  const headers = getStandardResponseHeaders(req, '/api/internal/feedback', {
+    isDevelopment: c.env?.ENVIRONMENT === 'development',
+  });
   let ctx: ExecutionContext | undefined;
   try {
     ctx = c.executionCtx as any as ExecutionContext;
@@ -119,7 +123,9 @@ app.all('/api/internal/feedback', (c) => {
 
 app.all('/api/internal/quarantine', (c) => {
   const req = c.req.raw;
-  const headers = getStandardResponseHeaders(req, '/api/internal/quarantine');
+  const headers = getStandardResponseHeaders(req, '/api/internal/quarantine', {
+    isDevelopment: c.env?.ENVIRONMENT === 'development',
+  });
   let ctx: ExecutionContext | undefined;
   try {
     ctx = c.executionCtx as any as ExecutionContext;

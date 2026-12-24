@@ -1,3 +1,9 @@
 # PlaylistOut Worker Local Environment Variables
 # Copy to .dev.vars for local development (never commit .dev.vars)
 ENVIRONMENT=development
+# Configure independent secrets in production via `wrangler secret put`:
+# INSIGHTS_ADMIN_TOKEN=
+# DASHBOARD_PASSWORD=
+# SESSION_SIGNING_SECRET=
+# BATCH_TICKET_SECRET=
+# ANALYTICS_HASH_SALT=

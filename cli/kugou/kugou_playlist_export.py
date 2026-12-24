@@ -199,6 +199,11 @@ def save_auth_credentials(token, userid, source="manual"):
     try:
         with open(target_path, "w", encoding="utf-8") as f:
             json.dump(payload, f, ensure_ascii=False, indent=2)
+        if os.name != "nt":
+            try:
+                os.chmod(target_path, 0o600)
+            except OSError:
+                pass
         print(f"→ 登录凭证已永久保存至: {target_path}")
         return True
     except Exception as e:

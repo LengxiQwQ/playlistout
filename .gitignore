@@ -29,9 +29,19 @@ dist-ssr/
 .npm
 .eslintcache
 
-# Cloudflare Workers / Wrangler
+# Cloudflare Workers / Wrangler & local secrets
 .wrangler/
 .dev.vars
+.dev.vars.*
+!.dev.vars.example
+.env
+.env.*
+!.env.example
+.kugou_auth.json
+kugou-login-qr.html
+kugou-qr.png
+*.pem
+*.key
 
 # IDE / OS
 .vscode/
@@ -60,8 +70,9 @@ Desktop.ini
 !tsconfig*.json
 !wrangler*.json*
 
-# Agent / AI local instructions
+# Agent / AI local instructions & temp review files
 GEMINI.md
 AGENTS.md
 .agents/
+.ai-tmp/
 

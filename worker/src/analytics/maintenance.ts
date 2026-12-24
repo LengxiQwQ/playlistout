@@ -29,32 +29,39 @@ export async function runScheduledMaintenance(
   const rateLimitCutoff = nowSec - 300;
   const hourlyCutoff = utcDateDaysAgo(nowMs, 60);
   const quarantineCutoff = utcDateDaysAgo(nowMs, 90);
+  const feedbackClosedCutoff = new Date(nowMs - 30 * 86400 * 1000).toISOString();
+  const feedbackMaxCutoff = new Date(nowMs - 90 * 86400 * 1000).toISOString();
 
-  const tasks: Array<{ table: string; sql: string; bindVal: string | number }> = [
+  const tasks: Array<{ table: string; sql: string; bindVals: Array<string | number> }> = [
     {
       table: 'daily_visitor_hashes',
       sql: 'DELETE FROM daily_visitor_hashes WHERE date < ?1',
-      bindVal: visitorCutoff,
+      bindVals: [visitorCutoff],
     },
     {
       table: 'daily_active_hashes',
       sql: 'DELETE FROM daily_active_hashes WHERE date < ?1',
-      bindVal: activeCutoff,
+      bindVals: [activeCutoff],
     },
     {
       table: 'security_rate_limits',
       sql: 'DELETE FROM security_rate_limits WHERE reset_at < ?1',
-      bindVal: rateLimitCutoff,
+      bindVals: [rateLimitCutoff],
     },
     {
       table: 'analytics_v2_hourly_core',
       sql: 'DELETE FROM analytics_v2_hourly_core WHERE date < ?1',
-      bindVal: hourlyCutoff,
+      bindVals: [hourlyCutoff],
     },
     {
       table: 'quarantined_stats',
       sql: 'DELETE FROM quarantined_stats WHERE incident_date < ?1',
-      bindVal: quarantineCutoff,
+      bindVals: [quarantineCutoff],
+    },
+    {
+      table: 'parse_feedback',
+      sql: "DELETE FROM parse_feedback WHERE last_reported_at < ?1 OR (status IN ('resolved', 'ignored') AND last_reported_at < ?2)",
+      bindVals: [feedbackMaxCutoff, feedbackClosedCutoff],
     },
   ];
 
@@ -63,7 +70,7 @@ export async function runScheduledMaintenance(
 
   for (const task of tasks) {
     try {
-      await db.prepare(task.sql).bind(task.bindVal).run();
+      await db.prepare(task.sql).bind(...task.bindVals).run();
       prunedTables.push(task.table);
     } catch (err: unknown) {
       errors.push({

@@ -73,7 +73,8 @@ export async function handleInternalQuarantine(
     }
 
     const url = new URL(request.url);
-    const limit = Math.min(500, Math.max(1, parseInt(url.searchParams.get('limit') || '200', 10)));
+    const parsedLimit = parseInt(url.searchParams.get('limit') || '200', 10);
+    const limit = Number.isFinite(parsedLimit) ? Math.min(500, Math.max(1, parsedLimit)) : 200;
     const reason = url.searchParams.get('reason')?.trim() || '';
     const rawFrom = url.searchParams.get('from') || '';
     const rawTo = url.searchParams.get('to') || '';
@@ -83,7 +84,7 @@ export async function handleInternalQuarantine(
     if (from && to && from > to) [from, to] = [to, from];
 
     const clauses: string[] = [];
-    const bindings: string[] = [];
+    const bindings: (string | number)[] = [];
     if (reason) {
       clauses.push('reason = ?');
       bindings.push(reason);
@@ -98,9 +99,9 @@ export async function handleInternalQuarantine(
     }
     const whereSql = clauses.length > 0 ? ` WHERE ${clauses.join(' AND ')}` : '';
 
-    const querySql = `SELECT * FROM quarantined_stats${whereSql} ORDER BY incident_date DESC, id DESC LIMIT ${limit};`;
+    const querySql = `SELECT * FROM quarantined_stats${whereSql} ORDER BY incident_date DESC, id DESC LIMIT ?;`;
     const rowStmt = env.DB.prepare(querySql);
-    const rows = bindings.length > 0 ? await rowStmt.bind(...bindings).all() : await rowStmt.all();
+    const rows = await rowStmt.bind(...bindings, limit).all();
 
     const summarySql = `
       SELECT incident_date, batch_id, reason, source_table, count(*) as records_count, sum(count) as total_events
@@ -133,9 +134,9 @@ export async function handleInternalQuarantine(
       200,
       noAuthHeaders,
     );
-  } catch (err: unknown) {
+  } catch {
     return jsonResponse(
-      { success: false, error: { code: 'INTERNAL_ERROR', message: err instanceof Error ? err.message : 'Database error' } },
+      { success: false, error: { code: 'INTERNAL_ERROR', message: 'Failed to query quarantine records.' } },
       500,
       noAuthHeaders,
     );

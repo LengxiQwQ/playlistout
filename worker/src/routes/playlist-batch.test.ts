@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import app from '../index';
 import { resetRateLimits } from '../security/rate-limit';
 import { generateBatchTicket } from '../security/batch-ticket';
+import { getBatchTicketSecret } from '../env';
 import * as playlistService from '../services/playlist-service';
 import * as userService from '../services/user-service';
 
@@ -13,6 +14,7 @@ describe('Batch Export Rate Limit Integration & Isolation', () => {
     INSIGHTS_ADMIN_TOKEN: secret,
     DB: undefined,
   };
+  const batchSecret = getBatchTicketSecret(mockEnv);
 
   beforeEach(() => {
     resetRateLimits();
@@ -78,7 +80,7 @@ describe('Batch Export Rate Limit Integration & Isolation', () => {
       clientIp,
       platform: 'netease',
       playlistIds,
-      secret,
+      secret: batchSecret,
     });
 
     // Make 50 requests with X-PlaylistOut-Batch
@@ -116,7 +118,7 @@ describe('Batch Export Rate Limit Integration & Isolation', () => {
       clientIp,
       platform: 'netease',
       playlistIds,
-      secret,
+      secret: batchSecret,
     });
 
     for (let i = 0; i < 35; i++) {
@@ -149,7 +151,7 @@ describe('Batch Export Rate Limit Integration & Isolation', () => {
       clientIp,
       platform: 'netease',
       playlistIds,
-      secret,
+      secret: batchSecret,
     });
 
     // Make 6 requests with an unlisted ID (direct API bot threshold is 6 req/min)

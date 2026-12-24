@@ -26,9 +26,12 @@ async function query(sql, options) {
 async function fetchPublicStats(options) {
   const fetchFn = options.fetchFn || fetch;
   const base = (options.apiBase || process.env.PLAYLISTOUT_API_BASE || DEFAULT_API_BASE).replace(/\/$/, '');
-  const response = await fetchFn(`${base}/api/stats?verify=${Date.now()}`, {
-    headers: { Accept: 'application/json' },
-  });
+  const adminToken = (options.adminToken || process.env.INSIGHTS_ADMIN_TOKEN || '').trim();
+  const headers = {
+    Accept: 'application/json',
+    ...(adminToken ? { Authorization: `Bearer ${adminToken}` } : {}),
+  };
+  const response = await fetchFn(`${base}/api/stats?verify=${Date.now()}`, { headers });
   if (!response.ok) {
     throw new Error(`GET /api/stats returned HTTP ${response.status}`);
   }

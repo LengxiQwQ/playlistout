@@ -51,4 +51,25 @@ describe('Shared Short Link Resolver', () => {
       }),
     ).rejects.toThrowError(ProviderError);
   });
+
+  it('throws FORBIDDEN (403) before fetching when initial host is unauthorized or carries port/credentials', async () => {
+    const fetchSpy = vi.fn();
+    globalThis.fetch = fetchSpy;
+
+    await expect(
+      resolveShortLink('https://169.254.169.254/latest/meta-data', {
+        providerName: 'NetEase',
+        isAllowedHost: (h) => h === '163cn.tv' || h.endsWith('.163.com'),
+      }),
+    ).rejects.toMatchObject({ code: 'FORBIDDEN', statusCode: 403 });
+
+    await expect(
+      resolveShortLink('https://163cn.tv:8443/abc', {
+        providerName: 'NetEase',
+        isAllowedHost: (h) => h === '163cn.tv' || h.endsWith('.163.com'),
+      }),
+    ).rejects.toMatchObject({ code: 'FORBIDDEN', statusCode: 403 });
+
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
 });

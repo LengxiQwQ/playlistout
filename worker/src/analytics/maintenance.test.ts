@@ -31,9 +31,12 @@ describe('Scheduled D1 Maintenance', () => {
       'security_rate_limits',
       'analytics_v2_hourly_core',
       'quarantined_stats',
+      'parse_feedback',
     ]);
     expect(calls[0].binds[0]).toBe('2026-11-24'); // 7 days ago
     expect(calls[3].binds[0]).toBe('2026-10-02'); // 60 days ago
     expect(calls[4].binds[0]).toBe('2026-09-02'); // 90 days ago
+    expect(calls[5].binds[0]).toBe('2026-09-02T03:00:00.000Z'); // 90 days ago
+    expect(calls[5].binds[1]).toBe('2026-11-01T03:00:00.000Z'); // 30 days ago
   });
 });

@@ -152,18 +152,57 @@ describe('Worker Endpoints (Phase 2 Public API Contract & Reliability)', () => {
     expect(cachesHandle.cache.put).not.toHaveBeenCalled();
   });
 
-  it('bypasses edge cache when ?verify query parameter is present', async () => {
+  it('ignores unauthenticated ?verify and only bypasses cache with valid maintainer auth', async () => {
     cachesHandle.cache.match.mockResolvedValue(
       new Response(JSON.stringify({ success: true, data: { cached: true } }), {
         headers: { 'Content-Type': 'application/json' },
       }),
     );
-    const request = new Request('https://playlistout-api.lengxiqwq.com/api/stats?verify=123');
-    const response = await worker.fetch(request, {}, createMockCtx());
-    expect(response.status).toBe(200);
-    expect(response.headers.get('Cache-Control')).toBe('no-cache, no-store, must-revalidate');
+
+    // Unauthenticated ?verify must NOT bypass cache (prevents D1 read amplification DoS)
+    const unauthReq = new Request('https://playlistout-api.lengxiqwq.com/api/stats?verify=123');
+    const unauthRes = await worker.fetch(unauthReq, { INSIGHTS_ADMIN_TOKEN: 'secret-admin-token' }, createMockCtx());
+    expect(unauthRes.status).toBe(200);
+    const unauthBody = (await unauthRes.json()) as { data: { cached?: boolean } };
+    expect(unauthBody.data.cached).toBe(true);
+    expect(cachesHandle.cache.match).toHaveBeenCalledTimes(1);
+
+    // Authenticated maintainer ?verify DOES bypass cache
+    cachesHandle.cache.match.mockClear();
+    const authReq = new Request('https://playlistout-api.lengxiqwq.com/api/stats?verify=123', {
+      headers: { Authorization: 'Bearer secret-admin-token' },
+    });
+    const authRes = await worker.fetch(authReq, { INSIGHTS_ADMIN_TOKEN: 'secret-admin-token' }, createMockCtx());
+    expect(authRes.status).toBe(200);
+    expect(authRes.headers.get('Cache-Control')).toBe('no-cache, no-store, must-revalidate');
     expect(cachesHandle.cache.match).not.toHaveBeenCalled();
     expect(cachesHandle.cache.put).not.toHaveBeenCalled();
+  });
+
+  it('rate-limits /api/kugou/login/stream and blocks untrusted cross-origin requests', async () => {
+    const blockedOriginReq = new Request(
+      'https://playlistout-api.lengxiqwq.com/api/kugou/login/stream?qrcode=abcdefgh1234',
+      { headers: { Origin: 'https://evil.example.com', 'cf-connecting-ip': '203.0.113.77' } },
+    );
+    const blockedOriginRes = await worker.fetch(blockedOriginReq, {}, createMockCtx());
+    expect(blockedOriginRes.status).toBe(403);
+
+    // Exhaust 10 req/min limit with invalid qrcode (fast path before upstream poll)
+    const ip = '203.0.113.78';
+    for (let i = 0; i < 10; i++) {
+      const req = new Request('https://playlistout-api.lengxiqwq.com/api/kugou/login/stream?qrcode=bad', {
+        headers: { 'cf-connecting-ip': ip },
+      });
+      const res = await worker.fetch(req, {}, createMockCtx());
+      expect(res.status).toBe(400);
+    }
+
+    const limitedReq = new Request('https://playlistout-api.lengxiqwq.com/api/kugou/login/stream?qrcode=bad', {
+      headers: { 'cf-connecting-ip': ip },
+    });
+    const limitedRes = await worker.fetch(limitedReq, {}, createMockCtx());
+    expect(limitedRes.status).toBe(429);
+    expect(limitedRes.headers.get('Cache-Control')).toContain('no-store');
   });
 
   it('rejects non-GET methods on /api/playlist with 405 Method Not Allowed', async () => {

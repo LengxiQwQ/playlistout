@@ -207,7 +207,7 @@ export class ClassicDashboardApp implements DashboardRenderer {
             </div>
             <div style="display:flex;align-items:center;gap:8px;margin-bottom:14px">
               <input type="checkbox" id="rememberMe" ${isRemembered() ? 'checked' : ''} style="cursor:pointer">
-              <label for="rememberMe" style="font-size:12px;color:var(--m);cursor:pointer;user-select:none">记住此设备（永久保持登录，除非主动退出）</label>
+              <label for="rememberMe" style="font-size:12px;color:var(--m);cursor:pointer;user-select:none">记住此设备（7 天后自动过期，建议仅在个人可信设备勾选）</label>
             </div>
             <button type="submit" id="loginSubmitBtn" class="login-btn">
               <span>🔐</span>

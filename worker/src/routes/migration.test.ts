@@ -202,4 +202,18 @@ describe('handleSoundiizMigration', () => {
       error: { code: 'UPSTREAM_ERROR' },
     });
   });
+
+  it('rejects oversized bodies even when Content-Length header is absent', async () => {
+    const huge = JSON.stringify({
+      ...validBody,
+      description: 'a'.repeat(300 * 1024),
+    });
+    const req = new Request('https://playlistout-api.lengxiqwq.com/api/migrate/soundiiz', {
+      method: 'POST',
+      headers,
+      body: huge,
+    });
+    const response = await handleSoundiizMigration(req, {}, {});
+    expect(response.status).toBe(413);
+  });
 });

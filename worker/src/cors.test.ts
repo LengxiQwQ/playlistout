@@ -25,25 +25,69 @@ describe('maintainer analytics snapshot CORS boundary', () => {
     expect(response.headers.get('Access-Control-Allow-Origin')).toBeNull();
   });
 
-  it('allows trusted production and local origins for the web maintainer dashboard', () => {
-    const trustedOrigins = ['https://playlistout.lengxiqwq.com', 'http://localhost:5173'];
-    for (const origin of trustedOrigins) {
-      const getReq = new Request(
-        'https://playlistout-api.lengxiqwq.com/api/internal/analytics/v2/snapshot',
-        { headers: { Origin: origin } },
-      );
-      const headers = getCorsHeaders(getReq, '/api/internal/analytics/v2/snapshot');
-      expect(headers['Access-Control-Allow-Origin']).toBe(origin);
-      expect(headers['Access-Control-Allow-Headers']).toContain('Authorization');
+  it('allows trusted production origins on production host, and restricts localhost maintainer CORS to dev/local', () => {
+    const prodOrigin = 'https://playlistout.lengxiqwq.com';
+    const prodGetReq = new Request(
+      'https://playlistout-api.lengxiqwq.com/api/internal/analytics/v2/snapshot',
+      { headers: { Origin: prodOrigin } },
+    );
+    const prodHeaders = getCorsHeaders(prodGetReq, '/api/internal/analytics/v2/snapshot');
+    expect(prodHeaders['Access-Control-Allow-Origin']).toBe(prodOrigin);
+    expect(prodHeaders['Access-Control-Allow-Headers']).toContain('Authorization');
 
-      const optReq = new Request(
-        'https://playlistout-api.lengxiqwq.com/api/internal/analytics/v2/snapshot',
-        { method: 'OPTIONS', headers: { Origin: origin } },
-      );
-      const optRes = handleOptions(optReq, '/api/internal/analytics/v2/snapshot');
-      expect(optRes.status).toBe(204);
-      expect(optRes.headers.get('Access-Control-Allow-Origin')).toBe(origin);
-    }
+    const prodOptReq = new Request(
+      'https://playlistout-api.lengxiqwq.com/api/internal/analytics/v2/snapshot',
+      { method: 'OPTIONS', headers: { Origin: prodOrigin } },
+    );
+    const prodOptRes = handleOptions(prodOptReq, '/api/internal/analytics/v2/snapshot');
+    expect(prodOptRes.status).toBe(204);
+    expect(prodOptRes.headers.get('Access-Control-Allow-Origin')).toBe(prodOrigin);
+
+    // Localhost origin must NOT be allowed against production API host in production mode
+    const localToProdReq = new Request(
+      'https://playlistout-api.lengxiqwq.com/api/internal/analytics/v2/snapshot',
+      { headers: { Origin: 'http://localhost:5173' } },
+    );
+    expect(
+      getCorsHeaders(localToProdReq, '/api/internal/analytics/v2/snapshot')['Access-Control-Allow-Origin'],
+    ).toBeUndefined();
+    expect(
+      handleOptions(
+        new Request('https://playlistout-api.lengxiqwq.com/api/internal/analytics/v2/snapshot', {
+          method: 'OPTIONS',
+          headers: { Origin: 'http://localhost:5173' },
+        }),
+        '/api/internal/analytics/v2/snapshot',
+      ).status,
+    ).toBe(403);
+
+    // Localhost origin IS allowed against local dev Worker or when isDevelopment is true
+    const localToLocalReq = new Request(
+      'http://127.0.0.1:8787/api/internal/analytics/v2/snapshot',
+      { headers: { Origin: 'http://localhost:5173' } },
+    );
+    expect(
+      getCorsHeaders(localToLocalReq, '/api/internal/analytics/v2/snapshot')['Access-Control-Allow-Origin'],
+    ).toBe('http://localhost:5173');
+    expect(
+      getCorsHeaders(localToProdReq, '/api/internal/analytics/v2/snapshot', { isDevelopment: true })[
+        'Access-Control-Allow-Origin'
+      ],
+    ).toBe('http://localhost:5173');
+  });
+
+  it('does not expose /api/kugou/login/stream with wildcard CORS', () => {
+    const evilReq = new Request('https://playlistout-api.lengxiqwq.com/api/kugou/login/stream?qrcode=12345678', {
+      headers: { Origin: 'https://evil.example.com' },
+    });
+    expect(getCorsHeaders(evilReq, '/api/kugou/login/stream')['Access-Control-Allow-Origin']).toBeUndefined();
+
+    const officialReq = new Request('https://playlistout-api.lengxiqwq.com/api/kugou/login/stream?qrcode=12345678', {
+      headers: { Origin: 'https://playlistout.lengxiqwq.com' },
+    });
+    expect(getCorsHeaders(officialReq, '/api/kugou/login/stream')['Access-Control-Allow-Origin']).toBe(
+      'https://playlistout.lengxiqwq.com',
+    );
   });
 
   it('restricts /api/internal/feedback and /api/internal/quarantine CORS to trusted maintainer origins only', () => {

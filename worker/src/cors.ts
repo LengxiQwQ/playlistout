@@ -1,12 +1,20 @@
-export const ALLOWED_ORIGINS: ReadonlySet<string> = new Set([
+export const PRODUCTION_ALLOWED_ORIGINS: ReadonlySet<string> = new Set([
   'https://playlistout.com',
   'https://www.playlistout.com',
   'https://playlistout.lengxiqwq.com',
   'https://lengxiqwq.github.io',
+]);
+
+export const LOCAL_DEV_ALLOWED_ORIGINS: ReadonlySet<string> = new Set([
   'http://localhost:5173',
   'http://127.0.0.1:5173',
   'http://localhost:4173',
   'http://127.0.0.1:4173',
+]);
+
+export const ALLOWED_ORIGINS: ReadonlySet<string> = new Set([
+  ...PRODUCTION_ALLOWED_ORIGINS,
+  ...LOCAL_DEV_ALLOWED_ORIGINS,
 ]);
 
 /**
@@ -33,9 +41,23 @@ export function isEventOriginAllowed(origin: string | null): boolean {
   return EVENT_ALLOWED_ORIGINS.has(origin);
 }
 
-export function isMaintainerOriginAllowed(origin: string | null): boolean {
+function isLocalRequestHost(request: Request): boolean {
+  try {
+    const hostname = new URL(request.url).hostname.toLowerCase();
+    return hostname === 'localhost' || hostname === '127.0.0.1';
+  } catch {
+    return false;
+  }
+}
+
+export function isMaintainerOriginAllowed(
+  origin: string | null,
+  options?: { allowLocalhost?: boolean },
+): boolean {
   if (!origin) return false;
-  return ALLOWED_ORIGINS.has(origin);
+  if (PRODUCTION_ALLOWED_ORIGINS.has(origin)) return true;
+  if (options?.allowLocalhost && LOCAL_DEV_ALLOWED_ORIGINS.has(origin)) return true;
+  return false;
 }
 
 export function isOriginAllowed(origin: string | null): boolean {
@@ -79,7 +101,6 @@ export function isPublicEndpoint(pathname: string): boolean {
     pathname === '/api/v1/resolve' ||
     pathname === '/api/v1/playlist' ||
     pathname === '/api/session/token' ||
-    pathname === '/api/kugou/login/stream' ||
     pathname === '/api/v1/user/playlists' ||
     pathname === '/api/v1/stats' ||
     pathname === '/api/v1/health' ||
@@ -88,7 +109,11 @@ export function isPublicEndpoint(pathname: string): boolean {
   );
 }
 
-export function getCorsHeaders(request: Request, pathname?: string): Record<string, string> {
+export function getCorsHeaders(
+  request: Request,
+  pathname?: string,
+  options?: { isDevelopment?: boolean },
+): Record<string, string> {
   const path = pathname ?? (() => {
     try {
       return new URL(request.url).pathname;
@@ -96,6 +121,7 @@ export function getCorsHeaders(request: Request, pathname?: string): Record<stri
       return '';
     }
   })();
+  const allowLocalMaintainer = Boolean(options?.isDevelopment) || isLocalRequestHost(request);
 
   if (isPublicEndpoint(path)) {
     return {
@@ -119,7 +145,7 @@ export function getCorsHeaders(request: Request, pathname?: string): Record<stri
     const headers: Record<string, string> = {
       Vary: 'Origin',
     };
-    if (origin && isMaintainerOriginAllowed(origin)) {
+    if (origin && isMaintainerOriginAllowed(origin, { allowLocalhost: allowLocalMaintainer })) {
       headers['Access-Control-Allow-Origin'] = origin;
       headers['Access-Control-Allow-Methods'] = 'GET, OPTIONS';
       headers['Access-Control-Allow-Headers'] = 'Content-Type, Accept, Authorization';
@@ -134,7 +160,7 @@ export function getCorsHeaders(request: Request, pathname?: string): Record<stri
     const headers: Record<string, string> = {
       Vary: 'Origin',
     };
-    if (origin && isMaintainerOriginAllowed(origin)) {
+    if (origin && isMaintainerOriginAllowed(origin, { allowLocalhost: allowLocalMaintainer })) {
       headers['Access-Control-Allow-Origin'] = origin;
       headers['Access-Control-Allow-Methods'] = path === '/api/internal/feedback' ? 'GET, PUT, OPTIONS' : 'GET, OPTIONS';
       headers['Access-Control-Allow-Headers'] = 'Content-Type, Accept, Authorization';
@@ -177,7 +203,11 @@ export function getCorsHeaders(request: Request, pathname?: string): Record<stri
   return headers;
 }
 
-export function handleOptions(request: Request, pathname?: string): Response {
+export function handleOptions(
+  request: Request,
+  pathname?: string,
+  options?: { isDevelopment?: boolean },
+): Response {
   const path = pathname ?? (() => {
     try {
       return new URL(request.url).pathname;
@@ -185,6 +215,7 @@ export function handleOptions(request: Request, pathname?: string): Response {
       return '';
     }
   })();
+  const allowLocalMaintainer = Boolean(options?.isDevelopment) || isLocalRequestHost(request);
 
   // Maintainer endpoints: allow preflight only from trusted origins
   if (
@@ -193,10 +224,10 @@ export function handleOptions(request: Request, pathname?: string): Response {
     path === '/api/internal/auth/verify'
   ) {
     const origin = request.headers.get('Origin');
-    if (origin && isMaintainerOriginAllowed(origin)) {
+    if (origin && isMaintainerOriginAllowed(origin, { allowLocalhost: allowLocalMaintainer })) {
       return new Response(null, {
         status: 204,
-        headers: getCorsHeaders(request, path),
+        headers: getCorsHeaders(request, path, options),
       });
     }
     return new Response(null, {
@@ -208,10 +239,10 @@ export function handleOptions(request: Request, pathname?: string): Response {
   // Internal feedback & quarantine endpoints: allow preflight only from trusted maintainer origins
   if (path === '/api/internal/feedback' || path === '/api/internal/quarantine') {
     const origin = request.headers.get('Origin');
-    if (origin && isMaintainerOriginAllowed(origin)) {
+    if (origin && isMaintainerOriginAllowed(origin, { allowLocalhost: allowLocalMaintainer })) {
       return new Response(null, {
         status: 204,
-        headers: getCorsHeaders(request, path),
+        headers: getCorsHeaders(request, path, options),
       });
     }
     return new Response(null, {

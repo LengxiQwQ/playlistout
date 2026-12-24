@@ -44,6 +44,20 @@ export async function resolveShortLink(
   if (parsedInitial.protocol !== 'http:' && parsedInitial.protocol !== 'https:') {
     return shortUrl;
   }
+  if (parsedInitial.username || parsedInitial.password || parsedInitial.port) {
+    throw new ProviderError(
+      'FORBIDDEN',
+      `Short link URL with embedded credentials or custom port is strictly prohibited.`,
+      403,
+    );
+  }
+  const initialHost = parsedInitial.hostname.toLowerCase();
+  if (!isAllowedHost(initialHost)) {
+    const msg = unauthorizedHostMessage
+      ? unauthorizedHostMessage(initialHost)
+      : `Short link host is not allowed: ${initialHost}`;
+    throw new ProviderError('FORBIDDEN', msg, 403);
+  }
 
   let redirectedAtLeastOnce = false;
 
@@ -70,6 +84,14 @@ export async function resolveShortLink(
           throw new ProviderError(
             'FORBIDDEN',
             `Short link redirect to non-HTTP protocol ${targetParsed.protocol} is strictly prohibited.`,
+            403,
+          );
+        }
+
+        if (targetParsed.username || targetParsed.password || targetParsed.port) {
+          throw new ProviderError(
+            'FORBIDDEN',
+            `Short link redirect with embedded credentials or custom port is strictly prohibited.`,
             403,
           );
         }
