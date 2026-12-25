@@ -84,7 +84,7 @@ export function normalizeKuwoPlaylist(
     retrieval?.expectedCount && retrieval.expectedCount > 0
       ? Math.max(rawTotal, retrieval.expectedCount, tracks.length)
       : rawTotal > 0
-        ? rawTotal
+        ? Math.max(rawTotal, tracks.length)
         : tracks.length;
 
   return {

@@ -126,6 +126,17 @@ describe('Kuwo Music Provider — Data Normalization', () => {
     expect(playlist.playCount).toBe(8888);
     expect(playlist.sourceUrl).toBe('https://www.kuwo.cn/playlist_detail/2311665489');
   });
+
+  it('aligns trackCount upward when actual fetched tracks exceed stale upstream raw.total', () => {
+    const tracks = [
+      normalizeKuwoTrack({ rid: 1, name: 'Song 1', artist: 'Artist 1' }, 1),
+      normalizeKuwoTrack({ rid: 2, name: 'Song 2', artist: 'Artist 2' }, 2),
+      normalizeKuwoTrack({ rid: 3, name: 'Song 3', artist: 'Artist 3' }, 3),
+    ];
+    const playlist = normalizeKuwoPlaylist('2311665489', { name: 'Drift Test', total: 2 }, tracks);
+    expect(playlist.trackCount).toBe(3);
+    expect(playlist.tracks).toHaveLength(3);
+  });
 });
 
 describe('Kuwo Music Provider — Upstream Client & Fetch Flow', () => {

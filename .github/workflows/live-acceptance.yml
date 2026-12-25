@@ -1,7 +1,8 @@
 name: Provider Live Acceptance
 #
 # Dedicated live acceptance testing workflow against real upstream music platforms:
-# QQ Music, NetEase Cloud Music, Kugou Music, Kuwo Music, and Qishui Music, plus the deployed Public API.
+# QQ Music, NetEase Cloud Music, Kugou Music, Kuwo Music, Qishui Music, Migu Music,
+# Spotify, Apple Music, and YouTube Music, plus the deployed Public API.
 #
 # Runs daily on schedule and on manual trigger (workflow_dispatch).
 # Kept independent of regular commit CI to avoid CI flaky failures due to external network variations.
@@ -49,6 +50,7 @@ jobs:
         run: npm --prefix worker run test:live
 
       - name: Run Production Public API Smoke
+        if: always()
         run: npm --prefix worker run test:production:live
 
       - name: Run Tier 2 Kugou Authenticated Live Acceptance Tests
