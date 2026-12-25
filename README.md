@@ -289,7 +289,7 @@ Playlist Out 使用 [MIT License](LICENSE) 开源。
 **热门来源（近 14 天）：** Google · github.com · Bing · Baidu · lengxiqwq.com · chatgpt.com  
 **热门内容（近 14 天）：** releases/tag/v3.1.0 · plugins/musicfree/README.md · plugins/musicfree · docs/JSON-SCHEMA.md
 
-> 数据开始：2026-09-07 · 最后更新：2026-12-24
+> 数据开始：2026-09-07 · 最后更新：2026-12-25
 <!-- INSIGHTS:END -->
 
 ---
