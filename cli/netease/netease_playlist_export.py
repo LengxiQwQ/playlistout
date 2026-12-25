@@ -257,6 +257,116 @@ def extract_netease_max_quality(song, priv):
         return '128kbps'
     return None
 
+def extract_release_date(song):
+    if not isinstance(song, dict):
+        return None
+    al_obj = song.get('al')
+    album_obj = song.get('album')
+    candidates = (
+        song.get('publishTime'),
+        al_obj.get('publishTime') if isinstance(al_obj, dict) else None,
+        album_obj.get('publishTime') if isinstance(album_obj, dict) else None,
+    )
+    for pub_time in candidates:
+        if pub_time and isinstance(pub_time, (int, float)) and pub_time > 0:
+            try:
+                pub_seconds = pub_time / 1000 if pub_time > 1e11 else pub_time
+                return datetime.fromtimestamp(pub_seconds, tz=timezone.utc).strftime('%Y-%m-%d')
+            except Exception:
+                continue
+    return None
+
+
+def _has_positive_id(value):
+    if isinstance(value, bool) or value is None:
+        return False
+    if isinstance(value, int):
+        return value > 0
+    if isinstance(value, str):
+        s = value.strip()
+        return s.isdigit() and int(s) > 0
+    return False
+
+
+def backfill_missing_publish_times(songs, batch_size=200, max_batches=5):
+    """Best-effort, fail-open backfill of missing track publishTime via NetEase v1 batch song detail."""
+    if not songs:
+        return
+
+    targets = {}
+    for song in songs:
+        if not isinstance(song, dict):
+            continue
+        if not _has_positive_id(song.get('id')):
+            continue
+        if extract_release_date(song) is not None:
+            continue
+        al_obj = song.get('al') if isinstance(song.get('al'), dict) else {}
+        album_obj = song.get('album') if isinstance(song.get('album'), dict) else {}
+        if not _has_positive_id(al_obj.get('id')) and not _has_positive_id(album_obj.get('id')):
+            continue
+        targets[str(song['id']).strip()] = song
+
+    if not targets:
+        return
+
+    target_ids = list(targets.keys())
+    chunks = [
+        target_ids[i:i + batch_size]
+        for i in range(0, len(target_ids), batch_size)
+    ][:max_batches]
+
+    post_headers = {**HEADERS, 'Content-Type': 'application/x-www-form-urlencoded'}
+
+    def fetch_v1_batch(chunk):
+        ids_param = json.dumps([int(cid) for cid in chunk])
+        try:
+            resp = requests.post(
+                'https://music.163.com/api/song/detail',
+                headers=post_headers,
+                data={'ids': ids_param},
+                timeout=8,
+            )
+            if resp.status_code != 200:
+                return []
+            data = resp.json()
+            if not isinstance(data, dict):
+                return []
+            if isinstance(data.get('code'), int) and data.get('code') != 200:
+                return []
+            v1_songs = data.get('songs')
+            if not isinstance(v1_songs, list):
+                return []
+            return v1_songs
+        except Exception:
+            return []
+
+    from concurrent.futures import ThreadPoolExecutor
+    workers = min(3, max(1, len(chunks)))
+    with ThreadPoolExecutor(max_workers=workers) as executor:
+        batch_results = list(executor.map(fetch_v1_batch, chunks))
+
+    for v1_songs in batch_results:
+        for v1_song in v1_songs:
+            if not isinstance(v1_song, dict) or v1_song.get('id') is None:
+                continue
+            target = targets.get(str(v1_song['id']).strip())
+            if not target:
+                continue
+            v1_pub = v1_song.get('publishTime')
+            v1_alb = v1_song.get('album') if isinstance(v1_song.get('album'), dict) else {}
+            alb_pub = v1_alb.get('publishTime')
+            resolved_pub = (
+                v1_pub if isinstance(v1_pub, (int, float)) and v1_pub > 0
+                else (alb_pub if isinstance(alb_pub, (int, float)) and alb_pub > 0 else None)
+            )
+            if resolved_pub is not None:
+                existing_album = target.get('album')
+                if isinstance(existing_album, dict):
+                    existing_album['publishTime'] = resolved_pub
+                else:
+                    target['album'] = {'publishTime': resolved_pub}
+
 def format_total_duration(total_ms):
     if not total_ms or total_ms <= 0:
         return ""
@@ -358,6 +468,7 @@ def get_playlist_data(playlist_id):
             track_ids = [t['id'] for t in pl['tracks']]
 
         songs, privs = fetch_song_details(track_ids)
+        backfill_missing_publish_times(songs)
         song_map = {str(s['id']): s for s in songs}
         priv_map = {str(p['id']): p for p in privs}
 
@@ -378,14 +489,7 @@ def get_playlist_data(playlist_id):
 
             dt_raw = song.get('dt')
             dt_ms = int(dt_raw) if isinstance(dt_raw, (int, float)) and dt_raw > 0 else None
-            pub_time = song.get('publishTime')
-            release_date = None
-            if pub_time and isinstance(pub_time, (int, float)) and pub_time > 0:
-                try:
-                    pub_seconds = pub_time / 1000 if pub_time > 1e11 else pub_time
-                    release_date = datetime.fromtimestamp(pub_seconds, tz=timezone.utc).strftime('%Y-%m-%d')
-                except Exception:
-                    pass
+            release_date = extract_release_date(song)
             track_num = song.get('no')
             disc_num = song.get('cd')
             mv_id = song.get('mv')

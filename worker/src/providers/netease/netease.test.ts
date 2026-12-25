@@ -772,5 +772,151 @@ describe('NetEase Song Status & Normalization', () => {
         globalThis.fetch = originalFetch;
       }
     });
+
+    it('falls back to al.publishTime and album.publishTime when track publishTime is 0 or missing', () => {
+      const trackWithOwnDate = normalizeNeteaseTrack(
+        {
+          id: 1,
+          name: 'Own Date',
+          publishTime: 1704067200000, // 2024-01-01
+          al: { id: 10, name: 'Al', publishTime: 1609459200000 },
+        },
+        1,
+      );
+      expect(trackWithOwnDate.releaseDate).toBe('2024-01-01');
+
+      const trackWithAlDate = normalizeNeteaseTrack(
+        {
+          id: 2,
+          name: 'Al Date',
+          publishTime: 0,
+          al: { id: 11, name: 'Al', publishTime: 1704067200000 },
+        },
+        2,
+      );
+      expect(trackWithAlDate.releaseDate).toBe('2024-01-01');
+
+      const trackWithAlbumDate = normalizeNeteaseTrack(
+        {
+          id: 3,
+          name: 'Album Date',
+          publishTime: 0,
+          al: { id: 12, name: 'Al' },
+          album: { id: 12, name: 'Al', publishTime: 1722960000000 }, // 2024-08-06
+        },
+        3,
+      );
+      expect(trackWithAlbumDate.releaseDate).toBe('2024-08-06');
+
+      const trackWithNoDate = normalizeNeteaseTrack(
+        {
+          id: 4,
+          name: 'No Date',
+          publishTime: 0,
+          al: { id: 0, name: '' },
+        },
+        4,
+      );
+      expect(trackWithNoDate.releaseDate).toBeUndefined();
+    });
+
+    it('backfills missing releaseDate via v1 batch /api/song/detail and skips dated or albumless tracks', async () => {
+      const originalFetch = globalThis.fetch;
+      try {
+        let capturedV1Body = '';
+        globalThis.fetch = vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
+          if (url.startsWith('https://music.163.com/api/v6/playlist/detail')) {
+            return new Response(
+              JSON.stringify({
+                code: 200,
+                playlist: {
+                  id: 300001,
+                  name: '补全测试歌单',
+                  trackCount: 3,
+                  trackIds: [{ id: 1001 }, { id: 1002 }, { id: 1003 }],
+                  tracks: [
+                    { id: 1001, name: 'Has Date', ar: [{ name: 'A' }], al: { id: 501, name: 'Alb1' }, publishTime: 1704067200000 },
+                    { id: 1002, name: 'Missing Date With Album', ar: [{ name: 'B' }], al: { id: 502, name: 'Alb2' }, publishTime: 0 },
+                    { id: 1003, name: 'No Album Live', ar: [{ name: 'C' }], al: { id: 0, name: '' }, publishTime: 0 },
+                  ],
+                },
+                privileges: [
+                  { id: 1001, fee: 0, st: 0, pl: 320000 },
+                  { id: 1002, fee: 0, st: 0, pl: 320000 },
+                  { id: 1003, fee: 0, st: 0, pl: 320000 },
+                ],
+              }),
+              { status: 200 },
+            );
+          }
+          if (url === 'https://music.163.com/api/song/detail') {
+            capturedV1Body = String(init?.body || '');
+            return new Response(
+              JSON.stringify({
+                code: 200,
+                songs: [
+                  {
+                    id: 1002,
+                    name: 'Missing Date With Album',
+                    album: { id: 502, name: 'Alb2', publishTime: 1722960000000 },
+                  },
+                ],
+              }),
+              { status: 200 },
+            );
+          }
+          return new Response('err', { status: 500 });
+        });
+
+        const { fetchNeteasePlaylist } = await import('./client');
+        const playlist = await fetchNeteasePlaylist('300001');
+
+        expect(decodeURIComponent(capturedV1Body)).toBe('ids=[1002]');
+        expect(playlist.tracks).toHaveLength(3);
+        expect(playlist.tracks[0].releaseDate).toBe('2024-01-01');
+        expect(playlist.tracks[1].releaseDate).toBe('2024-08-06');
+        expect(playlist.tracks[2].releaseDate).toBeUndefined();
+      } finally {
+        globalThis.fetch = originalFetch;
+      }
+    });
+
+    it('fails open when v1 releaseDate backfill endpoint errors or times out', async () => {
+      const originalFetch = globalThis.fetch;
+      try {
+        globalThis.fetch = vi.fn().mockImplementation(async (url: string) => {
+          if (url.startsWith('https://music.163.com/api/v6/playlist/detail')) {
+            return new Response(
+              JSON.stringify({
+                code: 200,
+                playlist: {
+                  id: 300002,
+                  name: '降级测试歌单',
+                  trackCount: 1,
+                  trackIds: [{ id: 2001 }],
+                  tracks: [
+                    { id: 2001, name: 'Song', ar: [{ name: 'A' }], al: { id: 601, name: 'Alb' }, publishTime: 0 },
+                  ],
+                },
+                privileges: [{ id: 2001, fee: 0, st: 0, pl: 320000 }],
+              }),
+              { status: 200 },
+            );
+          }
+          if (url === 'https://music.163.com/api/song/detail') {
+            throw new Error('Upstream timeout');
+          }
+          return new Response('err', { status: 500 });
+        });
+
+        const { fetchNeteasePlaylist } = await import('./client');
+        const playlist = await fetchNeteasePlaylist('300002');
+        expect(playlist.tracks).toHaveLength(1);
+        expect(playlist.tracks[0].title).toBe('Song');
+        expect(playlist.tracks[0].releaseDate).toBeUndefined();
+      } finally {
+        globalThis.fetch = originalFetch;
+      }
+    });
   });
 });

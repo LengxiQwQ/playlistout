@@ -10,6 +10,7 @@ export interface RawNeteaseAlbum {
   id?: number | string;
   name?: string;
   picUrl?: string;
+  publishTime?: number;
 }
 
 export interface RawNeteasePrivilege {
@@ -196,10 +197,18 @@ export function normalizeNeteaseTrack(
   const trackId = rawSong.id !== undefined && rawSong.id !== null ? String(rawSong.id).trim() : undefined;
   const sourceUrl = trackId ? `https://music.163.com/#/song?id=${trackId}` : undefined;
 
-  // Release Date (YYYY-MM-DD from publishTime ms timestamp if available)
+  // Release Date (YYYY-MM-DD from track publishTime, falling back to al/album publishTime)
   let releaseDate: string | undefined;
-  if (typeof rawSong.publishTime === 'number' && rawSong.publishTime > 0) {
-    const publishMs = rawSong.publishTime > 1e11 ? rawSong.publishTime : rawSong.publishTime * 1000;
+  const rawPublishTime =
+    typeof rawSong.publishTime === 'number' && rawSong.publishTime > 0
+      ? rawSong.publishTime
+      : typeof rawSong.al?.publishTime === 'number' && rawSong.al.publishTime > 0
+        ? rawSong.al.publishTime
+        : typeof rawSong.album?.publishTime === 'number' && rawSong.album.publishTime > 0
+          ? rawSong.album.publishTime
+          : undefined;
+  if (rawPublishTime !== undefined) {
+    const publishMs = rawPublishTime > 1e11 ? rawPublishTime : rawPublishTime * 1000;
     const d = new Date(publishMs);
     if (!isNaN(d.getTime())) {
       releaseDate = d.toISOString().slice(0, 10);

@@ -135,3 +135,63 @@ def test_perform_export_output_dir(tmp_path):
     assert files[0].endswith(".csv")
     assert os.path.exists(files[0])
 
+
+def test_extract_release_date_fallback_order():
+    from netease_playlist_export import extract_release_date
+    # Track-level publishTime takes precedence
+    assert extract_release_date({
+        "publishTime": 1704067200000,
+        "al": {"id": 1, "publishTime": 1609459200000},
+    }) == "2024-01-01"
+    # Fallback to al.publishTime
+    assert extract_release_date({
+        "publishTime": 0,
+        "al": {"id": 1, "publishTime": 1704067200000},
+    }) == "2024-01-01"
+    # Fallback to album.publishTime
+    assert extract_release_date({
+        "publishTime": 0,
+        "al": {"id": 1},
+        "album": {"id": 1, "publishTime": 1722960000000},
+    }) == "2024-08-06"
+    # All missing or 0 -> None
+    assert extract_release_date({"publishTime": 0, "al": {"id": 0}}) is None
+
+
+def test_backfill_missing_publish_times_recovers_and_fails_open():
+    import json
+    from netease_playlist_export import backfill_missing_publish_times, extract_release_date
+
+    songs = [
+        {"id": 1001, "name": "Has Date", "publishTime": 1704067200000, "al": {"id": 501}},
+        {"id": 1002, "name": "Missing Date", "publishTime": 0, "al": {"id": 502}},
+        {"id": 1003, "name": "No Album", "publishTime": 0, "al": {"id": 0}},
+    ]
+
+    with patch("requests.post") as mock_post:
+        mock_resp = MagicMock()
+        mock_resp.status_code = 200
+        mock_resp.json.return_value = {
+            "code": 200,
+            "songs": [
+                {"id": 1002, "album": {"id": 502, "publishTime": 1722960000000}},
+            ],
+        }
+        mock_post.return_value = mock_resp
+
+        backfill_missing_publish_times(songs)
+
+        assert mock_post.call_count == 1
+        sent_data = mock_post.call_args.kwargs["data"]
+        assert json.loads(sent_data["ids"]) == [1002]
+        assert extract_release_date(songs[0]) == "2024-01-01"
+        assert extract_release_date(songs[1]) == "2024-08-06"
+        assert extract_release_date(songs[2]) is None
+
+    # Fail-open when v1 endpoint raises network error
+    songs_fail = [{"id": 2001, "name": "Fail Open", "publishTime": 0, "al": {"id": 601}}]
+    with patch("requests.post", side_effect=RuntimeError("timeout")):
+        backfill_missing_publish_times(songs_fail)
+    assert extract_release_date(songs_fail[0]) is None
+
+

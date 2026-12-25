@@ -22,6 +22,9 @@ const UPSTREAM_USER_AGENT =
 
 const FETCH_TIMEOUT_MS = 15000;
 const BATCH_SIZE = 500;
+const V1_PUBLISH_TIME_BATCH_SIZE = 200;
+const V1_PUBLISH_TIME_MAX_BATCHES = 5;
+const V1_PUBLISH_TIME_TIMEOUT_MS = 5000;
 const PRIVATE_PLAYLIST_REGEX = /隐私|私密|仅自己可见/i;
 const ANTI_BOT_CODES = new Set([-460, -462, 401, 403, 429]);
 
@@ -235,6 +238,98 @@ export async function fetchSongDetails(
   }
 
   return { songs: allSongs, privileges: allPrivileges };
+}
+
+function hasValidPublishTime(song: RawNeteaseSong): boolean {
+  return (
+    (typeof song.publishTime === 'number' && song.publishTime > 0) ||
+    (typeof song.al?.publishTime === 'number' && song.al.publishTime > 0) ||
+    (typeof song.album?.publishTime === 'number' && song.album.publishTime > 0)
+  );
+}
+
+function hasPositiveNumericId(value: number | string | undefined): boolean {
+  if (typeof value === 'number') {
+    return Number.isFinite(value) && value > 0;
+  }
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    return /^\d+$/.test(trimmed) && Number(trimmed) > 0;
+  }
+  return false;
+}
+
+/**
+ * Best-effort, fail-open backfill of missing track publishTime values using
+ * NetEase's batch v1 song detail endpoint (which returns album.publishTime).
+ * Only queries tracks that lack publishTime yet have a positive album ID.
+ */
+export async function backfillMissingPublishTimes(songs: Iterable<RawNeteaseSong>): Promise<void> {
+  const targets = new Map<string, RawNeteaseSong>();
+  for (const song of songs) {
+    if (!song || typeof song !== 'object') continue;
+    if (!hasPositiveNumericId(song.id)) continue;
+    if (hasValidPublishTime(song)) continue;
+    if (!hasPositiveNumericId(song.al?.id) && !hasPositiveNumericId(song.album?.id)) continue;
+    targets.set(String(song.id).trim(), song);
+  }
+
+  if (targets.size === 0) {
+    return;
+  }
+
+  const targetIds = Array.from(targets.keys());
+  const chunks: string[][] = [];
+  for (let i = 0; i < targetIds.length && chunks.length < V1_PUBLISH_TIME_MAX_BATCHES; i += V1_PUBLISH_TIME_BATCH_SIZE) {
+    chunks.push(targetIds.slice(i, i + V1_PUBLISH_TIME_BATCH_SIZE));
+  }
+
+  const postHeaders = {
+    'User-Agent': UPSTREAM_USER_AGENT,
+    Referer: 'https://music.163.com/',
+    Origin: 'https://music.163.com',
+    Accept: 'application/json, text/plain, */*',
+    'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8',
+    'Content-Type': 'application/x-www-form-urlencoded',
+    Cookie: 'os=pc',
+  };
+
+  await mapConcurrent(chunks, 3, async (chunk) => {
+    const idsJson = `[${chunk.join(',')}]`;
+    const body = new URLSearchParams({ ids: idsJson }).toString();
+
+    try {
+      const response = await fetchWithTimeout(
+        'https://music.163.com/api/song/detail',
+        { method: 'POST', headers: postHeaders, body },
+        V1_PUBLISH_TIME_TIMEOUT_MS,
+      );
+      if (!response || !response.ok) return;
+      const data = (await response.json()) as { code?: number; songs?: RawNeteaseSong[] };
+      if (!data || (typeof data.code === 'number' && data.code !== 200) || !Array.isArray(data.songs)) {
+        return;
+      }
+      for (const v1Song of data.songs) {
+        if (!v1Song || v1Song.id === undefined || v1Song.id === null) continue;
+        const target = targets.get(String(v1Song.id).trim());
+        if (!target) continue;
+        const resolvedPublishTime =
+          typeof v1Song.publishTime === 'number' && v1Song.publishTime > 0
+            ? v1Song.publishTime
+            : typeof v1Song.album?.publishTime === 'number' && v1Song.album.publishTime > 0
+              ? v1Song.album.publishTime
+              : undefined;
+        if (resolvedPublishTime !== undefined) {
+          target.album = {
+            ...(target.album || {}),
+            publishTime: resolvedPublishTime,
+          };
+        }
+      }
+    } catch {
+      // Fail open: skip silently without affecting primary playlist parsing
+    }
+  });
 }
 
 /**
@@ -673,6 +768,9 @@ export async function fetchNeteasePlaylist(playlistId: string): Promise<Playlist
       }
     }
 
+    // Best-effort backfill of missing releaseDate via v1 batch album.publishTime before synthesizing placeholders
+    await backfillMissingPublishTimes(songMap.values());
+
     if (stillMissingIds.length > 0 && !hadSongDetailChunkFailure) {
       // Synthesize unavailable track placeholders when upstream legitimately omits individual tracks
       for (const missingId of stillMissingIds) {
@@ -724,6 +822,7 @@ export async function fetchNeteasePlaylist(playlistId: string): Promise<Playlist
     retrievalInfo = summary.retrieval;
   } else if (Array.isArray(playlistDetail.tracks) && playlistDetail.tracks.length > 0) {
     // Fallback to inline tracks if trackIds array wasn't provided
+    await backfillMissingPublishTimes(playlistDetail.tracks);
     const { tracks: normalizedTracks, skippedCount } = collectTracksSafely(
       playlistDetail.tracks,
       (song, idx) => {
