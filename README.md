@@ -284,12 +284,12 @@ Playlist Out 使用 [MIT License](LICENSE) 开源。
 <!-- INSIGHTS:START -->
 **📊 仓库流量**
 
-访问次数：**4,861** ｜ 不重复访客：**550**（近 14 天） ｜ 仓库克隆：**13,499** ｜ 不重复克隆：**306**（近 14 天）
+访问次数：**5,173** ｜ 不重复访客：**592**（近 14 天） ｜ 仓库克隆：**13,666** ｜ 不重复克隆：**299**（近 14 天）
 
-**热门来源（近 14 天）：** Google · github.com · Bing · Baidu · lengxiqwq.com · chatgpt.com  
-**热门内容（近 14 天）：** releases/tag/v3.1.0 · plugins/musicfree/README.md · plugins/musicfree · docs/JSON-SCHEMA.md
+**热门来源（近 14 天）：** Google · Bing · github.com · Baidu · chatgpt.com · lengxiqwq.com  
+**热门内容（近 14 天）：** releases/tag/v3.1.0 · plugins/musicfree/README.md · docs/JSON-SCHEMA.md · plugins/musicfree
 
-> 数据开始：2026-09-07 · 最后更新：2026-12-25
+> 数据开始：2026-09-07 · 最后更新：2026-12-26
 <!-- INSIGHTS:END -->
 
 ---
