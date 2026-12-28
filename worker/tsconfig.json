@@ -12,5 +12,9 @@
     "isolatedModules": true,
     "esModuleInterop": true
   },
-  "include": ["src/**/*"]
+  "include": [
+    "src/**/*",
+    "test/real-validation.test.ts",
+    "test/production-api-live.test.ts"
+  ]
 }

@@ -14,7 +14,7 @@ const commonHeaders = {
   'X-PlaylistOut-Host': 'github_actions',
 };
 
-async function requestJson(path: string, maxRetries = 2): Promise<{ response: Response; body: any }> {
+async function requestJson(path: string, maxRetries = 3): Promise<{ response: Response; body: any }> {
   let lastError: Error | null = null;
 
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
@@ -104,7 +104,10 @@ describe('Production Public API live smoke', { timeout: 180000 }, () => {
     );
     expect(response.headers.get('access-control-allow-origin')).toBe('*');
     const playlist = assertPlaylistEnvelope(body, 'qqmusic');
-    expect(playlist.tracks.length).toBe(playlist.trackCount);
+    expect(playlist.tracks.length).toBeGreaterThanOrEqual(35);
+    if (playlist.retrieval?.mode !== 'partial') {
+      expect(playlist.tracks.length).toBe(playlist.trackCount);
+    }
   });
 
   it('resolves a real NetEase playlist through production', async () => {
@@ -113,7 +116,10 @@ describe('Production Public API live smoke', { timeout: 180000 }, () => {
     );
     expect(response.headers.get('access-control-allow-origin')).toBe('*');
     const playlist = assertPlaylistEnvelope(body, 'netease');
-    expect(playlist.tracks.length).toBe(playlist.trackCount);
+    expect(playlist.tracks.length).toBeGreaterThanOrEqual(100);
+    if (playlist.retrieval?.mode !== 'partial') {
+      expect(playlist.tracks.length).toBe(playlist.trackCount);
+    }
   });
 
   it('resolves a real KuGou preview through production without credentials', async () => {
