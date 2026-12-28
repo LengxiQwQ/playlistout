@@ -551,7 +551,7 @@
 }
 
 [data-layout-demo='a'] .search-input-wrapper .paper-input-container {
-  border-radius: 999px !important;
+  border-radius: 22px !important;
   background-color: var(--bg-sunken) !important;
   background-image: var(--a-washi-fiber) !important;
   border: 1.5px solid color-mix(in srgb, var(--shadow-color) 50%, transparent) !important;
@@ -584,14 +584,16 @@
   background: transparent !important;
   box-shadow: none !important;
   border-radius: 0 !important;
-  padding: 0.62rem 0.4rem !important;
+  padding: 0.54rem 0.4rem 0.58rem !important;
+  margin: 0 !important;
+  line-height: 1.45 !important;
 }
 
 /* Textured Cotton-Cardstock Strawberry Parse Button */
 [data-layout-demo='a'] .search-input-row .marker-button > .marker-button-face {
   border-radius: 14px !important;
   padding: 0.78rem 1.85rem !important;
-  border: 1.5px solid var(--tint-strawberry-fg) !important;
+  border: none !important;
   background-color: var(--btn-primary-bg) !important;
   background-image:
     var(--a-washi-paper),
@@ -628,14 +630,20 @@
   background-color: var(--tint-strawberry-bg) !important;
   background-image: var(--a-washi-paper) !important;
   background-size: 256px 256px !important;
-  border-color: var(--accent-strawberry) !important;
+  color: color-mix(in srgb, var(--text) 62%, var(--btn-primary-bg)) !important;
+  border: none !important;
   box-shadow: inset 0 1px 0 color-mix(in srgb, var(--gloss) 35%, transparent), 0 2px 0 color-mix(in srgb, var(--hue-strawberry) 24%, transparent) !important;
-  opacity: 0.92;
+  opacity: 0.82 !important;
 }
 
 /* Tactile Die-Cut Washi Paper Platform & Sample Chips */
 [data-layout-demo='a'] .search-platforms-row .sticker,
+[data-layout-demo='a'] .search-platforms-row .sticker-hitbox > .sticker-face,
 [data-layout-demo='a'] .search-sample-row .sticker-hitbox > .sticker-face {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  line-height: 1.35 !important;
   border-radius: 12px !important;
   border: 1.5px solid color-mix(in srgb, var(--shadow-color) 38%, transparent) !important;
   background-image: var(--a-washi-paper) !important;
@@ -1001,7 +1009,11 @@
     inset 0 1px 0 color-mix(in srgb, var(--gloss) 72%, transparent),
     0 2px 0 color-mix(in srgb, var(--shadow-color) 20%, transparent),
     0 4px 10px -4px color-mix(in srgb, var(--shadow-color) 14%, transparent) !important;
-  font-size: 0.88rem !important;
+  font-size: 0.96rem !important;
+  line-height: 1.25 !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
   --hx: 0px;
   --hy: 0px;
   --hs: 1;
@@ -1020,18 +1032,29 @@
   }
 }
 
+[data-layout-demo='a'] .plugin-app-primary-buttons .plugin-action-link > .marker-button-face,
 [data-layout-demo='a'] .plugin-action-link > .marker-button-face {
-  background-color: var(--btn-primary-bg) !important;
-  background-image:
-    var(--a-washi-paper),
-    linear-gradient(180deg, color-mix(in srgb, var(--gloss) 18%, transparent) 0%, color-mix(in srgb, var(--hue-taro) 14%, transparent) 100%) !important;
-  background-size: 256px 256px, 100% 100% !important;
-  color: var(--text-on-accent) !important;
-  border: 1.5px solid var(--line-ink) !important;
+  background-color: var(--tint-peach-bg) !important;
+  background-image: var(--a-washi-paper) !important;
+  background-size: 256px 256px !important;
+  color: var(--text) !important;
+  border: 1.5px solid color-mix(in srgb, var(--hue-peach) 42%, transparent) !important;
   box-shadow:
-    inset 0 1px 0 color-mix(in srgb, var(--gloss) 42%, transparent),
-    0 2px 0 color-mix(in srgb, var(--hue-taro) 34%, transparent),
-    0 5px 14px -4px color-mix(in srgb, var(--hue-taro) 36%, transparent) !important;
+    inset 0 1px 0 color-mix(in srgb, var(--gloss) 75%, transparent),
+    0 2px 0 color-mix(in srgb, var(--hue-peach) 28%, transparent),
+    0 4px 10px -4px color-mix(in srgb, var(--hue-peach) 22%, transparent) !important;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  [data-layout-demo='a'] .plugin-app-primary-buttons .plugin-action-link:hover > .marker-button-face,
+  [data-layout-demo='a'] .plugin-action-link:hover > .marker-button-face {
+    background-color: color-mix(in srgb, var(--hue-peach) 40%, var(--bg-surface)) !important;
+    border-color: color-mix(in srgb, var(--hue-peach) 54%, transparent) !important;
+    box-shadow:
+      inset 0 1px 0 color-mix(in srgb, var(--gloss) 78%, transparent),
+      0 3px 0 color-mix(in srgb, var(--hue-peach) 36%, transparent),
+      0 8px 16px -6px color-mix(in srgb, var(--hue-peach) 28%, transparent) !important;
+  }
 }
 
 [data-layout-demo='a'] .plugin-upcoming-item,
@@ -1479,24 +1502,25 @@
 [data-layout-demo='a'] .layout-a-mini-tag.is-taro  { background-color: var(--tint-taro-bg); color: var(--accent-taro); }
 [data-layout-demo='a'] .layout-a-mini-tag.is-sky   { background-color: var(--tint-sky-bg); color: var(--accent-sky); }
 
-[data-layout-demo='a'] .layout-a-pop-sticker.is-ch1-left       { left: 0.6rem; bottom: -2.1rem; }
-[data-layout-demo='a'] .layout-a-pop-sticker.is-ch1-right      { right: -0.6rem; top: -1.15rem; }
-[data-layout-demo='a'] .layout-a-pop-sticker.is-ch2-top        { right: 0.8rem; top: -1.65rem; }
-[data-layout-demo='a'] .layout-a-pop-sticker.is-ch2-bottom     { left: 0.5rem; bottom: -2.1rem; }
-[data-layout-demo='a'] .layout-a-pop-sticker.is-ch3-headphones { left: -0.6rem; top: -2.5rem; }
-[data-layout-demo='a'] .layout-a-pop-sticker.is-ch3-tag        { right: 0.6rem; bottom: -2.2rem; }
-[data-layout-demo='a'] .layout-a-pop-sticker.is-ch3-coffee     { right: -0.95rem; top: -1.15rem; }
-[data-layout-demo='a'] .layout-a-pop-sticker.is-ch3-stars      { right: 0.8rem; bottom: -1.85rem; }
-[data-layout-demo='a'] .layout-a-pop-sticker.is-ch4-code       { right: 1.4rem; top: -1.2rem; }
+[data-layout-demo='a'] .layout-a-pop-sticker.is-ch1-left       { left: 0.6rem; bottom: -2.25rem; }
+[data-layout-demo='a'] .layout-a-pop-sticker.is-ch1-right      { right: 10.2rem; top: -1.35rem; }
+[data-layout-demo='a'] .layout-a-pop-sticker.is-ch2-top        { left: 1rem; right: auto; top: -1.75rem; }
+[data-layout-demo='a'] .layout-a-pop-sticker.is-ch2-bottom     { right: 0.9rem; left: auto; bottom: -2.25rem; }
+[data-layout-demo='a'] .layout-a-pop-sticker.is-ch3-headphones { left: -1.15rem; top: -2.75rem; z-index: 18; }
+[data-layout-demo='a'] .layout-a-pop-sticker.is-ch3-tag        { right: 1rem; bottom: -2.35rem; }
+[data-layout-demo='a'] .layout-a-pop-sticker.is-ch3-coffee     { right: -1.1rem; top: -1.4rem; }
+[data-layout-demo='a'] .layout-a-pop-sticker.is-ch3-stars      { right: 0.8rem; bottom: -1.95rem; }
+[data-layout-demo='a'] .layout-a-pop-sticker.is-ch4-code       { left: 12.5rem; right: auto; top: -1.45rem; }
 [data-layout-demo='a'] .layout-a-pop-sticker.is-ch4-plane      { left: -1.2rem; bottom: -1.5rem; }
-[data-layout-demo='a'] .layout-a-pop-sticker.is-ch4-mail       { left: 0.8rem; bottom: -2.15rem; }
+[data-layout-demo='a'] .layout-a-pop-sticker.is-ch4-mail       { left: 1rem; bottom: -2.3rem; }
 [data-layout-demo='a'] .layout-a-pop-sticker.is-footer-left    { left: 2.5rem; top: 4.5rem; z-index: 25; }
 [data-layout-demo='a'] .layout-a-pop-sticker.is-footer-right   { right: 2.5rem; top: 4.5rem; z-index: 25; }
 
 @media (max-width: 1240px) and (min-width: 901px) {
-  [data-layout-demo='a'] .layout-a-pop-sticker.is-ch1-right    { right: 0.2rem; top: -1.15rem; scale: 0.9; }
-  [data-layout-demo='a'] .layout-a-pop-sticker.is-ch3-headphones { left: 0.2rem; top: -2.25rem; scale: 0.9; }
-  [data-layout-demo='a'] .layout-a-pop-sticker.is-ch3-coffee   { right: 0.15rem; top: -1.15rem; scale: 0.9; }
+  [data-layout-demo='a'] .layout-a-pop-sticker.is-ch1-right    { right: 8.8rem; top: -1.25rem; scale: 0.9; }
+  [data-layout-demo='a'] .layout-a-pop-sticker.is-ch3-headphones { left: -0.6rem; top: -2.4rem; scale: 0.9; }
+  [data-layout-demo='a'] .layout-a-pop-sticker.is-ch3-coffee   { right: 0.15rem; top: -1.3rem; scale: 0.9; }
+  [data-layout-demo='a'] .layout-a-pop-sticker.is-ch4-code     { left: 11rem; top: -1.35rem; scale: 0.92; }
   [data-layout-demo='a'] .layout-a-pop-sticker.is-ch4-plane    { left: 0.15rem; bottom: -1.35rem; scale: 0.9; }
   [data-layout-demo='a'] .layout-a-pop-sticker.is-footer-left  { left: 0.75rem; top: 4.5rem; scale: 0.88; }
   [data-layout-demo='a'] .layout-a-pop-sticker.is-footer-right { right: 0.75rem; top: 4.5rem; scale: 0.88; }
@@ -1542,6 +1566,37 @@
     --hr: -1.8deg;
     --hs: 1.05;
     box-shadow: var(--a-pill-shadow-hover) !important;
+  }
+}
+
+/* Compact vertical rhythm on 1280x720 / low-height laptop screens so search card fits fully above the fold */
+@media (max-height: 780px) and (min-width: 1101px) {
+  [data-layout-demo='a'] .journal-header {
+    margin-bottom: 1rem !important;
+    padding: 0.45rem 1.25rem !important;
+  }
+
+  [data-layout-demo='a'] .journal-hero {
+    padding-top: 0.25rem !important;
+    padding-bottom: 1rem !important;
+  }
+
+  [data-layout-demo='a'] .hero-doodle-right {
+    margin-bottom: 0.45rem !important;
+  }
+
+  [data-layout-demo='a'] .search-note-section .sticky-note-card {
+    padding: 1.5rem 1.85rem 1.35rem !important;
+  }
+
+  [data-layout-demo='a'] .search-platforms-row {
+    margin-top: 0.9rem !important;
+    gap: 0.5rem !important;
+  }
+
+  [data-layout-demo='a'] .search-samples-section {
+    margin-top: 0.9rem !important;
+    padding-top: 0.7rem !important;
   }
 }
 

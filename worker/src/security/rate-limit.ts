@@ -16,7 +16,8 @@ interface RateLimitRecord {
   resetTime: number;
 }
 
-// In-memory sliding window cache (per worker isolate)
+// In-memory sliding window cache (per worker isolate) with hard capacity bound to prevent OOM
+export const MAX_IP_STORE_SIZE = 10_000;
 const ipStore = new Map<string, RateLimitRecord>();
 
 /**
@@ -27,13 +28,20 @@ export function resetRateLimits(): void {
   ipStore.clear();
 }
 
+/**
+ * Returns the current number of entries in the isolate in-memory rate limit map (for testing/diagnostics).
+ */
+export function getRateLimitStoreSize(): number {
+  return ipStore.size;
+}
+
 // Clean up stale entries periodically to prevent unbounded memory growth
 const CLEANUP_INTERVAL_MS = 60000;
 let lastCleanup = Date.now();
 
-function cleanupStaleEntries(): void {
+function cleanupStaleEntries(force = false): void {
   const now = Date.now();
-  if (now - lastCleanup < CLEANUP_INTERVAL_MS) return;
+  if (!force && now - lastCleanup < CLEANUP_INTERVAL_MS) return;
 
   lastCleanup = now;
   for (const [ip, record] of ipStore.entries()) {
@@ -41,6 +49,18 @@ function cleanupStaleEntries(): void {
       ipStore.delete(ip);
     }
   }
+}
+
+function setIpStoreEntry(key: string, record: RateLimitRecord): void {
+  if (!ipStore.has(key) && ipStore.size >= MAX_IP_STORE_SIZE) {
+    cleanupStaleEntries(true);
+    while (ipStore.size >= MAX_IP_STORE_SIZE) {
+      const oldestKey = ipStore.keys().next().value;
+      if (oldestKey === undefined) break;
+      ipStore.delete(oldestKey);
+    }
+  }
+  ipStore.set(key, record);
 }
 
 export interface RateLimitResult {
@@ -239,8 +259,10 @@ export async function hashRateLimitKey(
   scope: string,
   windowBucket: number,
   clientIp: string,
+  hashSalt?: string,
 ): Promise<string> {
-  const raw = `${scope}:${windowBucket}:${clientIp}:${RATE_LIMIT_SALT}`;
+  const salt = hashSalt?.trim() || RATE_LIMIT_SALT;
+  const raw = `${scope}:${windowBucket}:${clientIp}:${salt}`;
   const data = new TextEncoder().encode(raw);
   const hashBuffer = await crypto.subtle.digest('SHA-256', data);
   const hashArray = Array.from(new Uint8Array(hashBuffer));
@@ -275,7 +297,7 @@ export function checkRateLimit(
       count: 1,
       resetTime: now + windowMs,
     };
-    ipStore.set(key, record);
+    setIpStoreEntry(key, record);
 
     return {
       allowed: true,
@@ -323,6 +345,7 @@ export async function checkDurableRateLimit(
   windowSeconds: number = 60,
   scope: string = 'event',
   ctx?: ExecutionContext,
+  hashSalt?: string,
 ): Promise<RateLimitResult> {
   // 1. In-memory fast burst guard (Tier 1)
   const localCheck = checkRateLimit(clientIp, maxRequests, windowSeconds, scope);
@@ -340,7 +363,7 @@ export async function checkDurableRateLimit(
     const windowBucket = Math.floor(nowSec / windowSeconds);
     const resetAt = (windowBucket + 1) * windowSeconds;
     const resetSeconds = Math.max(1, resetAt - nowSec);
-    const key = await hashRateLimitKey(scope, windowBucket, clientIp);
+    const key = await hashRateLimitKey(scope, windowBucket, clientIp, hashSalt);
 
     // Atomic bounded upsert:
     // If key does not exist: insert count=1.
@@ -362,7 +385,7 @@ export async function checkDurableRateLimit(
       // Counter was already at or above limit. 0 rows modified in D1.
       // Cache this block in local memory store so subsequent requests on this isolate skip D1 entirely
       const ipKey = `${scope}:${clientIp}`;
-      ipStore.set(ipKey, {
+      setIpStoreEntry(ipKey, {
         count: maxRequests + 1,
         resetTime: resetAt * 1000,
       });
@@ -423,6 +446,7 @@ export async function isMaintainerAuthLockedOut(
   clientIp: string,
   maxFailures: number = 10,
   windowSeconds: number = 900,
+  hashSalt?: string,
 ): Promise<{ locked: boolean; resetSeconds: number }> {
   cleanupStaleEntries();
 
@@ -444,7 +468,7 @@ export async function isMaintainerAuthLockedOut(
   try {
     const nowSec = Math.floor(now / 1000);
     const windowBucket = Math.floor(nowSec / windowSeconds);
-    const key = await hashRateLimitKey('internal_auth_fail', windowBucket, ip);
+    const key = await hashRateLimitKey('internal_auth_fail', windowBucket, ip, hashSalt);
     const stmt = db.prepare(`SELECT count, reset_at FROM security_rate_limits WHERE key = ?1`).bind(key);
     const row =
       typeof (stmt as any).first === 'function'
@@ -458,7 +482,7 @@ export async function isMaintainerAuthLockedOut(
       row.count >= maxFailures &&
       row.reset_at > nowSec
     ) {
-      ipStore.set(memKey, {
+      setIpStoreEntry(memKey, {
         count: row.count,
         resetTime: row.reset_at * 1000,
       });
@@ -483,8 +507,9 @@ export async function recordMaintainerAuthFailure(
   ctx?: ExecutionContext,
   maxFailures: number = 10,
   windowSeconds: number = 900,
+  hashSalt?: string,
 ): Promise<RateLimitResult> {
-  return checkDurableRateLimit(db, clientIp, maxFailures, windowSeconds, 'internal_auth_fail', ctx);
+  return checkDurableRateLimit(db, clientIp, maxFailures, windowSeconds, 'internal_auth_fail', ctx, hashSalt);
 }
 
 /**

@@ -593,6 +593,109 @@ describe('Worker Endpoints (Phase 2 Public API Contract & Reliability)', () => {
       globalThis.fetch = originalFetch;
     });
   });
+
+  describe('Security & Resilience Hardening (Feedback, Kugou Login, D1 Error Fallback)', () => {
+    it('rejects oversized chunked /api/feedback payloads without Content-Length and rejects non-http(s) URLs', async () => {
+      const origin = 'https://playlistout.lengxiqwq.com';
+      const hugePayload = JSON.stringify({
+        url: 'https://y.qq.com/n/ryqq/playlist/' + '9'.repeat(3000),
+        errorCode: 'PARSE_ERROR',
+      });
+      const hugeReq = new Request('https://playlistout-api.lengxiqwq.com/api/feedback', {
+        method: 'POST',
+        headers: { Origin: origin, 'Content-Type': 'application/json' },
+        body: hugePayload,
+      });
+      const hugeRes = await worker.fetch(hugeReq, {}, createMockCtx());
+      expect(hugeRes.status).toBe(413);
+
+      const numericReq = new Request('https://playlistout-api.lengxiqwq.com/api/feedback', {
+        method: 'POST',
+        headers: { Origin: origin, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: '123456789', errorCode: 'INVALID_INPUT' }),
+      });
+      const numericRes = await worker.fetch(numericReq, {}, createMockCtx());
+      expect(numericRes.status).toBe(400);
+    });
+
+    it('validates QRCODE_PATTERN on /api/kugou/login/check and sanitizes upstream error messages', async () => {
+      const badRes = await worker.fetch(
+        new Request('https://playlistout-api.lengxiqwq.com/api/kugou/login/check?qrcode=bad!'),
+        {},
+        createMockCtx(),
+      );
+      expect(badRes.status).toBe(400);
+
+      const originalFetch = globalThis.fetch;
+      try {
+        globalThis.fetch = vi.fn().mockRejectedValueOnce(new Error('secret upstream stack detail'));
+        const errRes = await worker.fetch(
+          new Request('https://playlistout-api.lengxiqwq.com/api/kugou/login/check?qrcode=valid_qr_code_12345'),
+          {},
+          createMockCtx(),
+        );
+        expect(errRes.status).toBe(502);
+        const body = (await errRes.json()) as ErrorResponseBody;
+        expect(body.error.code).toBe('UPSTREAM_ERROR');
+        expect(body.error.message).not.toContain('secret upstream stack detail');
+      } finally {
+        globalThis.fetch = originalFetch;
+      }
+    });
+
+    it('immediately stops polling /api/kugou/login/stream when client cancels the stream', async () => {
+      const originalFetch = globalThis.fetch;
+      let pollCount = 0;
+      try {
+        globalThis.fetch = vi.fn().mockImplementation(async () => {
+          pollCount++;
+          return new Response(JSON.stringify({ status: 1, data: { status: 1 } }), { status: 200 });
+        });
+
+        const res = await worker.fetch(
+          new Request('https://playlistout-api.lengxiqwq.com/api/kugou/login/stream?qrcode=valid_qr_code_12345', {
+            headers: { 'cf-connecting-ip': '203.0.113.177' },
+          }),
+          {},
+          createMockCtx(),
+        );
+        expect(res.status).toBe(200);
+        const reader = res.body!.getReader();
+        const firstChunk = await reader.read();
+        expect(firstChunk.done).toBe(false);
+        expect(pollCount).toBe(1);
+
+        // Cancel stream — waiting timer must be woken/cleared immediately without additional polls
+        await reader.cancel();
+        await new Promise((r) => setTimeout(r, 20));
+        expect(pollCount).toBe(1);
+      } finally {
+        globalThis.fetch = originalFetch;
+      }
+    });
+
+    it('returns sanitized 500 JSON with security & CORS headers when D1 throws in /api/stats', async () => {
+      const failingDb = {
+        prepare() {
+          throw new Error('D1_INTERNAL_SECRET_CONNECTION_FAILURE');
+        },
+      } as unknown as D1Database;
+
+      const res = await worker.fetch(
+        new Request('https://playlistout-api.lengxiqwq.com/api/stats', {
+          headers: { Origin: 'https://third-party-app.com' },
+        }),
+        { DB: failingDb },
+        createMockCtx(),
+      );
+      expect(res.status).toBe(500);
+      expect(res.headers.get('X-Content-Type-Options')).toBe('nosniff');
+      expect(res.headers.get('Access-Control-Allow-Origin')).toBe('*');
+      const body = (await res.json()) as ErrorResponseBody;
+      expect(body.error.code).toBe('INTERNAL_ERROR');
+      expect(body.error.message).not.toContain('D1_INTERNAL_SECRET_CONNECTION_FAILURE');
+    });
+  });
 });
 
 

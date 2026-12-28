@@ -73,6 +73,9 @@ export const REQUIRED_INDEXES = [
   'idx_v2_breakdown_lookup',
   'idx_v2_env_lookup',
   'idx_v2_public_baseline_date',
+  'idx_v2_daily_metric_platform_covering',
+  'idx_v2_daily_date_metric_covering',
+  'idx_v2_breakdown_dim_val_covering',
 ];
 
 export async function verifyD1Schema(options = {}) {

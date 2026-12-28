@@ -530,4 +530,13 @@ describe('QQ Music Upstream Error & Malformed Response Handling', () => {
     expect(freeTrack8535932.isVip).toBe(false);
     expect(freeTrack8535932.isAvailable).toBe(true);
   });
+
+  it('preserves full precision for >15-digit playlist IDs in buildMusicUPayloadBody', async () => {
+    const { buildMusicUPayloadBody } = await import('./client');
+    const bigId = '123456789012345678';
+    const body = buildMusicUPayloadBody(bigId, 0, 0, 1000);
+    // Must emit exact 18-digit integer literal rather than rounded IEEE-754 float (123456789012345680)
+    expect(body).toContain('"disstid":123456789012345678');
+    expect(body).not.toContain('123456789012345680');
+  });
 });

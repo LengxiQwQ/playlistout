@@ -53,4 +53,23 @@ describe('Soundiiz migration payload', () => {
   it('keeps the documented Soundiiz track limit explicit', () => {
     expect(SOUNDIIZ_MAX_TRACKS).toBe(200);
   });
+
+  it('treats retrieval.mode partial/preview as partial and splits artists safely without breaking numeric commas', () => {
+    const partialPlaylist: Playlist = {
+      platform: 'applemusic',
+      id: 'pl-1',
+      name: 'Partial Transfer',
+      trackCount: 2,
+      retrieval: { mode: 'partial', reason: 'pagination_incomplete' },
+      tracks: [
+        { index: 1, title: 'These Are Days', artist: '10,000 Maniacs' },
+        { index: 2, title: 'Collab', artist: '10,000 Maniacs, Natalie Merchant' },
+      ],
+    };
+
+    const payload = buildSoundiizMigrationPayload(partialPlaylist, null);
+    expect(payload.isPartial).toBe(true);
+    expect(payload.tracks[0].artists).toEqual(['10,000 Maniacs']);
+    expect(payload.tracks[1].artists).toEqual(['10,000 Maniacs', 'Natalie Merchant']);
+  });
 });

@@ -67,6 +67,7 @@ export const ThemeSwitcher: React.FC = () => {
   const { language } = useTranslation();
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
 
   const isZh = language === 'zh-CN';
 
@@ -117,6 +118,29 @@ export const ThemeSwitcher: React.FC = () => {
     };
   }, [open]);
 
+  const handleMenuKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    const keys = ['ArrowDown', 'ArrowUp', 'Home', 'End'];
+    if (!keys.includes(e.key)) return;
+    const items = menuRef.current
+      ? Array.from(menuRef.current.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]'))
+      : [];
+    if (items.length === 0) return;
+
+    e.preventDefault();
+    const currentIndex = items.indexOf(document.activeElement as HTMLButtonElement);
+    let nextIndex = 0;
+    if (e.key === 'ArrowDown') {
+      nextIndex = currentIndex < 0 ? 0 : (currentIndex + 1) % items.length;
+    } else if (e.key === 'ArrowUp') {
+      nextIndex = currentIndex <= 0 ? items.length - 1 : currentIndex - 1;
+    } else if (e.key === 'Home') {
+      nextIndex = 0;
+    } else if (e.key === 'End') {
+      nextIndex = items.length - 1;
+    }
+    items[nextIndex]?.focus();
+  };
+
   return (
     <div ref={rootRef} className="theme-switcher">
       <Sticker
@@ -150,9 +174,11 @@ export const ThemeSwitcher: React.FC = () => {
 
       {open && (
         <div
+          ref={menuRef}
           className="theme-menu"
           role="menu"
           aria-label={isZh ? '外观与主题色设置' : 'Appearance and color tone'}
+          onKeyDown={handleMenuKeyDown}
         >
           <div className="theme-menu-section" role="group" aria-label={isZh ? '外观' : 'Appearance'}>
             <div className="theme-menu-heading">{isZh ? '外观' : 'Appearance'}</div>

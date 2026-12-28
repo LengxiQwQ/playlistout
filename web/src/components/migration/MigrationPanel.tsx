@@ -1,4 +1,4 @@
-import React, { useId, useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 import type { Playlist } from '../../api/types';
 import { useTranslation } from '../../i18n';
 import { MarkerButton } from '../ui/MarkerButton';
@@ -6,6 +6,7 @@ import {
   createSoundiizMigration,
   SOUNDIIZ_MAX_TRACKS,
 } from '../../services/migration/soundiiz';
+import { isPartialPlaylist } from '../../utils/export/helpers';
 
 interface MigrationPanelProps {
   playlist: Playlist | null;
@@ -56,6 +57,20 @@ const SYSTEM_FONT =
 const HelpTooltip: React.FC<HelpTooltipProps> = ({ label, text }) => {
   const [open, setOpen] = useState(false);
   const tooltipId = useId();
+  const pointerDownRef = useRef(false);
+  const touchActiveRef = useRef(false);
+  const openedByFocusAtRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setOpen(false);
+      }
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [open]);
 
   return (
     <span
@@ -64,8 +79,16 @@ const HelpTooltip: React.FC<HelpTooltipProps> = ({ label, text }) => {
         display: 'inline-flex',
         alignItems: 'center',
       }}
-      onMouseEnter={() => setOpen(true)}
-      onMouseLeave={() => setOpen(false)}
+      onMouseEnter={() => {
+        if (!touchActiveRef.current) {
+          setOpen(true);
+        }
+      }}
+      onMouseLeave={() => {
+        if (!touchActiveRef.current) {
+          setOpen(false);
+        }
+      }}
     >
       <button
         type="button"
@@ -73,9 +96,50 @@ const HelpTooltip: React.FC<HelpTooltipProps> = ({ label, text }) => {
         aria-label={label}
         aria-describedby={open ? tooltipId : undefined}
         aria-expanded={open}
-        onFocus={() => setOpen(true)}
-        onBlur={() => setOpen(false)}
-        onClick={() => setOpen((value) => !value)}
+        onTouchStart={() => {
+          touchActiveRef.current = true;
+          pointerDownRef.current = true;
+        }}
+        onPointerDown={(e) => {
+          if (e.pointerType === 'touch') {
+            touchActiveRef.current = true;
+          }
+          pointerDownRef.current = true;
+        }}
+        onFocus={() => {
+          if (pointerDownRef.current) {
+            pointerDownRef.current = false;
+            return;
+          }
+          openedByFocusAtRef.current = Date.now();
+          setOpen(true);
+        }}
+        onBlur={() => {
+          pointerDownRef.current = false;
+          touchActiveRef.current = false;
+          openedByFocusAtRef.current = null;
+          setOpen(false);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') {
+            e.stopPropagation();
+            setOpen(false);
+          }
+        }}
+        onClick={() => {
+          pointerDownRef.current = false;
+          // If touch/mobile fired focus right before click in the same tap, keep open
+          if (
+            openedByFocusAtRef.current !== null &&
+            Date.now() - openedByFocusAtRef.current < 300
+          ) {
+            openedByFocusAtRef.current = null;
+            setOpen(true);
+            return;
+          }
+          openedByFocusAtRef.current = null;
+          setOpen((value) => !value);
+        }}
         style={{
           width: '1.65rem',
           height: '1.65rem',
@@ -129,11 +193,13 @@ export const MigrationPanel: React.FC<MigrationPanelProps> = ({ playlist }) => {
   const [isPreparing, setIsPreparing] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
+  useEffect(() => {
+    setErrorMessage(null);
+  }, [playlist?.platform, playlist?.id, playlist]);
+
   const loadedCount = playlist?.tracks.length ?? 0;
   const totalCount = playlist?.trackCount ?? 0;
-  const isPartial = Boolean(
-    playlist && (loadedCount < totalCount || playlist.retrieval?.mode === 'partial'),
-  );
+  const isPartial = Boolean(playlist && isPartialPlaylist(playlist));
   const isOverLimit = loadedCount > SOUNDIIZ_MAX_TRACKS;
   const oneClickUnavailable = !playlist || loadedCount === 0 || isOverLimit;
 

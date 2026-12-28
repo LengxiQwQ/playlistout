@@ -178,19 +178,27 @@ export const StatsJournal: React.FC<StatsJournalProps> = React.memo(({ today }) 
       if (lastIndex === -1) {
         return text;
       }
-      const prefix = text.slice(0, lastIndex);
+      const rawPrefix = text.slice(0, lastIndex);
+      const trimmedEnd = rawPrefix.trimEnd();
+      const trailingSpace = rawPrefix.slice(trimmedEnd.length);
+      const keepIdx = Math.max(0, trimmedEnd.length - 2);
+      const leading = trimmedEnd.slice(0, keepIdx);
+      const tail = trimmedEnd.slice(keepIdx) + trailingSpace;
       return (
         <>
-          {prefix}
-          <span
-            role="button"
-            tabIndex={-1}
-            className="secret-dashboard-heart"
-            onClick={handleDashboardNavigate}
-            onAuxClick={handleDashboardAuxClick}
-            title={language === 'zh-CN' ? '后台数据面板 (在新标签页打开)' : 'Admin Dashboard (Open in new tab)'}
-          >
-            {heartChar}
+          {leading}
+          <span style={{ whiteSpace: 'nowrap' }}>
+            {tail}
+            <span
+              role="button"
+              tabIndex={-1}
+              className="secret-dashboard-heart"
+              onClick={handleDashboardNavigate}
+              onAuxClick={handleDashboardAuxClick}
+              title={language === 'zh-CN' ? '后台数据面板 (在新标签页打开)' : 'Admin Dashboard (Open in new tab)'}
+            >
+              {heartChar}
+            </span>
           </span>
         </>
       );
@@ -346,17 +354,18 @@ export const StatsJournal: React.FC<StatsJournalProps> = React.memo(({ today }) 
         </div>
       </Reveal>
 
-      {/* Deco 4: Star #2 (top-left header) - hidden on mobile */}
+      {/* Deco 4: Star #2 (left gutter beside title, balancing right music note & coffee) - hidden on mobile */}
       <Reveal
         effect="pop"
         delay={1860}
         rot={-14}
         data-deco-mobile="hide"
+        className="stats-deco-star2"
         aria-hidden="true"
         style={{
           position: 'absolute',
-          top: '0.65rem',
-          left: '3.5rem',
+          top: '2.1rem',
+          left: '-2.35rem',
           pointerEvents: 'none',
           zIndex: 15,
         }}
@@ -385,7 +394,7 @@ export const StatsJournal: React.FC<StatsJournalProps> = React.memo(({ today }) 
         </div>
       </Reveal>
 
-      {/* Deco 6: Music Note #2 (top-right header) - hidden on mobile */}
+      {/* Deco 6: Music Note #2 (right side below title, spaced well away from corner coffee) - hidden on mobile */}
       <Reveal
         effect="pop"
         delay={2100}
@@ -394,8 +403,8 @@ export const StatsJournal: React.FC<StatsJournalProps> = React.memo(({ today }) 
         aria-hidden="true"
         style={{
           position: 'absolute',
-          top: '0.9rem',
-          right: '3.2rem',
+          top: '3.25rem',
+          right: '2.1rem',
           pointerEvents: 'none',
           zIndex: 15,
         }}

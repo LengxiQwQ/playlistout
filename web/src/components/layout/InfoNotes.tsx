@@ -168,17 +168,17 @@ export const InfoNotes: React.FC<InfoNotesProps> = React.memo(() => {
         </div>
       </Reveal>
 
-      {/* Act 3 Deco 5: Favorited sticker */}
+      {/* Act 3 Deco 5: Favorited sticker (bottom-center-left, clear of right text & neighbor card) */}
       <Reveal
         effect="pop"
         delay={1050}
-        rot={6}
+        rot={5}
         className="info-notes-favorited"
         aria-hidden="true"
         style={{
           position: 'absolute',
-          right: '2rem',
-          bottom: '0.1rem',
+          left: '40%',
+          bottom: '-1.05rem',
           pointerEvents: 'none',
           zIndex: 2,
         }}

@@ -10,6 +10,12 @@ import type {
   UserPlaylistSummary,
   PlaylistRetrievalReason,
 } from '../../models/playlist';
+import {
+  discardResponseBody,
+  fetchControlledUpstream,
+  readBoundedResponseJson,
+  readBoundedResponseText,
+} from '../outbound-http';
 import { collectTracksSafely, resolvePartialRetrieval } from '../partial';
 import type { KugouTarget } from './input';
 import {
@@ -34,6 +40,17 @@ const KUGOU_FETCH_TIMEOUT_MS = 15000;
 const KUGOU_COLLECTION_CONCURRENCY = 4;
 const KUGOU_SPECIAL_CONCURRENCY = 3;
 const KUGOU_CLOUDLIST_CONCURRENCY = 2;
+
+export const ALLOWED_KUGOU_HOSTS: ReadonlySet<string> = new Set([
+  'gateway.kugou.com',
+  'mobilecdn.kugou.com',
+  'm.kugou.com',
+  'mobiles.kugou.com',
+  'pubsongscdn.kugou.com',
+]);
+
+// Kugou's legacy special playlist CDN endpoint only serves plain HTTP reliably
+const ALLOW_HTTP_KUGOU_HOSTS: ReadonlySet<string> = new Set(['mobilecdn.kugou.com']);
 
 function buildKugouPageFingerprint(songs: readonly KugouRawSong[]): string {
   return songs
@@ -68,34 +85,16 @@ async function fetchKugouResponse(
   label: string,
   timeoutMs: number = KUGOU_FETCH_TIMEOUT_MS,
 ): Promise<Response> {
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    return await fetch(url, {
-      ...init,
-      signal: controller.signal,
-    });
-  } catch (err: unknown) {
-    if (err instanceof ProviderError) throw err;
-    if (err instanceof Error && err.name === 'AbortError') {
-      throw new ProviderError('UPSTREAM_TIMEOUT', `${label} timed out after ${timeoutMs}ms.`, 504);
-    }
-    throw new ProviderError(
-      'UPSTREAM_ERROR',
-      `${label} network error: ${err instanceof Error ? err.message : String(err)}`,
-      502,
-    );
-  } finally {
-    clearTimeout(timeoutId);
-  }
+  return fetchControlledUpstream(url, init, {
+    allowedHosts: ALLOWED_KUGOU_HOSTS,
+    allowHttpHosts: ALLOW_HTTP_KUGOU_HOSTS,
+    timeoutMs,
+    label,
+  });
 }
 
 async function parseKugouJson<T>(response: Response, label: string): Promise<T> {
-  try {
-    return (await response.json()) as T;
-  } catch {
-    throw new ProviderError('PARSE_ERROR', `Failed to parse ${label} response as JSON.`, 502);
-  }
+  return readBoundedResponseJson<T>(response, label);
 }
 
 export interface KugouAuthCredentials {
@@ -103,8 +102,18 @@ export interface KugouAuthCredentials {
   userid?: string;
 }
 
+const KUGOU_AUTH_ERROR_CODES = new Set([
+  401, 403,
+  1000, 1001, 1002,
+  2000, 2001, 2002, 2003, 2005, 2010, 2011, 2012,
+  10001, 10002,
+  20001, 20002, 20003, 20005, 20010, 20011, 20012,
+  30001, 30002,
+]);
+
 /**
- * Determines whether a response from Kugou gateway indicates an authentication / session rejection.
+ * Determines whether a response from Kugou gateway indicates an explicit authentication / session rejection.
+ * Returns false by default for unknown/transient errors so temporary upstream glitches never log out users.
  */
 export function isKugouAuthError(json: {
   status?: number;
@@ -115,9 +124,7 @@ export function isKugouAuthError(json: {
 }): boolean {
   if (json.status === 1) return false;
   const code = Number(json.error_code ?? -1);
-  if (
-    [0, 100, 200, 401, 403, 1000, 1001, 1002, 2000, 2001, 2002, 2003, 2005, 2010, 2011, 2012, 10001, 10002, 20001, 20002, 20003, 20005, 20010, 20011, 20012, 30001, 30002].includes(code)
-  ) {
+  if (Number.isFinite(code) && KUGOU_AUTH_ERROR_CODES.has(code)) {
     return true;
   }
   const errorText = `${json.error || ''} ${json.msg || ''} ${json.message || ''}`.toLowerCase();
@@ -130,13 +137,11 @@ export function isKugouAuthError(json: {
     errorText.includes('未登录') ||
     errorText.includes('凭证') ||
     errorText.includes('login') ||
-    errorText.includes('param') ||
-    errorText.includes('fail')
+    errorText.includes('session')
   ) {
     return true;
   }
-  // On authenticated user endpoints, any non-1 response from upstream gateway is treated as auth invalidation
-  return true;
+  return false;
 }
 
 export interface KugouUserProfile {
@@ -178,14 +183,23 @@ export async function fetchKugouUserProfile(
   token: string,
   userid: string,
 ): Promise<KugouUserProfile> {
+  const cleanUserId = String(userid || '').trim();
+  const cleanToken = String(token || '').trim();
+  if (!/^\d{4,15}$/.test(cleanUserId)) {
+    throw new ProviderError('INVALID_INPUT', 'Invalid Kugou userid format.', 400);
+  }
+  if (cleanToken.length < 4 || cleanToken.length > 512 || /[\u0000-\u001f\u007f]/.test(cleanToken)) {
+    throw new ProviderError('INVALID_INPUT', 'Invalid Kugou token format or length.', 400);
+  }
+
   const clienttime = String(Math.floor(Date.now() / 1000));
-  const mid = md5(`profile_${clienttime}_${userid}`);
-  const rsaPayload = { token, clienttime: Number(clienttime) };
+  const mid = md5(`profile_${clienttime}_${cleanUserId}`);
+  const rsaPayload = { token: cleanToken, clienttime: Number(clienttime) };
   const postData = {
     visit_time: Number(clienttime),
     usertype: 1,
     p: encryptKugouLiteRsaRaw(rsaPayload).toUpperCase(),
-    userid: Number(userid),
+    userid: Number(cleanUserId),
   };
   const dataStr = JSON.stringify(postData);
 
@@ -196,8 +210,8 @@ export async function fetchKugouUserProfile(
     appid: KUGOU_LITE_APPID,
     clientver: KUGOU_LITE_CLIENTVER,
     clienttime,
-    token,
-    userid,
+    token: cleanToken,
+    userid: cleanUserId,
     plat: '1',
   };
   queryParams.signature = signKugouGatewayParams(queryParams, dataStr, KUGOU_LITE_SALT);
@@ -224,6 +238,7 @@ export async function fetchKugouUserProfile(
   );
 
   if (!response.ok) {
+    await discardResponseBody(response);
     throw new ProviderError(
       'UPSTREAM_ERROR',
       `Kugou user profile upstream error: ${response.status}`,
@@ -263,7 +278,7 @@ export async function fetchKugouUserProfile(
 
   const nickname =
     pickKugouString(source, ['nickname', 'nick_name', 'username', 'user_name', 'name']) ||
-    `酷狗用户_${userid.slice(-4)}`;
+    `酷狗用户_${cleanUserId.slice(-4)}`;
   const signature = pickKugouString(source, ['signature', 'memo', 'intro', 'description']);
   const avatarRaw = pickKugouString(source, [
     'pic',
@@ -275,7 +290,7 @@ export async function fetchKugouUserProfile(
   ]);
 
   return {
-    userId: userid,
+    userId: cleanUserId,
     nickname,
     avatarUrl: normalizeKugouAvatar(avatarRaw),
     signature,
@@ -286,14 +301,24 @@ export async function fetchKugouUserProfile(
  * Fetches an official curated/special playlist by specialid.
  */
 async function fetchSpecialPlaylist(specialId: string, originalUrl?: string): Promise<Playlist> {
-  const infoUrl = `http://mobilecdn.kugou.com/api/v3/special/info?specialid=${specialId}`;
+  const infoUrl = `http://mobilecdn.kugou.com/api/v3/special/info?specialid=${encodeURIComponent(specialId)}`;
 
   let listInfo: KugouRawListInfo = { specialname: '酷狗专题歌单' };
   try {
-    const infoRes = await fetch(infoUrl, { headers: { 'User-Agent': MOBILE_UA } });
+    const infoRes = await fetchKugouResponse(
+      infoUrl,
+      { headers: { 'User-Agent': MOBILE_UA } },
+      'Kugou special playlist info',
+      8000,
+    );
     if (infoRes.ok) {
-      const infoJson = (await infoRes.json()) as { data?: KugouRawListInfo };
+      const infoJson = await parseKugouJson<{ data?: KugouRawListInfo }>(
+        infoRes,
+        'Kugou special playlist info',
+      );
       if (infoJson.data) listInfo = infoJson.data;
+    } else {
+      await discardResponseBody(infoRes);
     }
   } catch {
     // Non-fatal if info fails
@@ -316,6 +341,7 @@ async function fetchSpecialPlaylist(specialId: string, originalUrl?: string): Pr
       'Kugou special playlist',
     );
     if (!songRes.ok) {
+      await discardResponseBody(songRes);
       throw new ProviderError(
         'UPSTREAM_ERROR',
         `Kugou special playlist upstream error: ${songRes.status}`,
@@ -474,6 +500,7 @@ async function fetchSonglistH5Output(gcid: string): Promise<{
   );
 
   if (!response.ok) {
+    await discardResponseBody(response);
     throw new ProviderError(
       'PLAYLIST_NOT_FOUND',
       `Kugou songlist not found or unavailable (HTTP ${response.status})`,
@@ -481,7 +508,7 @@ async function fetchSonglistH5Output(gcid: string): Promise<{
     );
   }
 
-  const html = await response.text();
+  const html = await readBoundedResponseText(response, 'Kugou songlist H5');
   const match = html.match(/window\.\$output\s*=\s*(\{.+?\});/s);
 
   if (!match) {
@@ -599,6 +626,7 @@ async function fetchCloudlistAllTracks(options: {
     );
 
     if (!response.ok) {
+      await discardResponseBody(response);
       throw new ProviderError(
         'UPSTREAM_ERROR',
         `Kugou cloudlist gateway returned HTTP ${response.status}`,
@@ -812,23 +840,23 @@ export async function fetchKugouCollectionPlaylist(target: KugouTarget): Promise
     queryParams.signature = md5(KUGOU_SONGINFO_KEY + pairs + KUGOU_SONGINFO_KEY);
 
     const url = `https://mobiles.kugou.com/v5/special/info_v2?${new URLSearchParams(queryParams).toString()}`;
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 5000);
-
-    const res = await fetch(url, {
-      headers: {
-        'User-Agent': MOBILE_UA,
-        Referer: 'https://activity.kugou.com/',
-        clienttime: String(nowMs),
-        dfid: '-',
-        mid: String(nowMs),
+    const res = await fetchKugouResponse(
+      url,
+      {
+        headers: {
+          'User-Agent': MOBILE_UA,
+          Referer: 'https://activity.kugou.com/',
+          clienttime: String(nowMs),
+          dfid: '-',
+          mid: String(nowMs),
+        },
       },
-      signal: controller.signal,
-    });
-    clearTimeout(timer);
+      'Kugou collection metadata',
+      5000,
+    );
 
     if (res.ok) {
-      const json = (await res.json()) as Record<string, any>;
+      const json = await parseKugouJson<Record<string, any>>(res, 'Kugou collection metadata');
       if (json && json.status === 1 && json.data) {
         const d = json.data;
         if (d.specialname && typeof d.specialname === 'string') listName = d.specialname.trim();
@@ -841,6 +869,8 @@ export async function fetchKugouCollectionPlaylist(target: KugouTarget): Promise
           if (!isNaN(ts)) createTime = Math.floor(ts / 1000);
         }
       }
+    } else {
+      await discardResponseBody(res);
     }
   } catch {
     // Non-fatal if info_v2 fails or times out
@@ -897,6 +927,7 @@ export async function fetchKugouCollectionPlaylist(target: KugouTarget): Promise
     );
 
     if (!res.ok) {
+      await discardResponseBody(res);
       throw new ProviderError(
         'UPSTREAM_ERROR',
         `Failed to fetch songs from Kugou collection (HTTP ${res.status})`,
@@ -1312,8 +1343,17 @@ export async function fetchKugouPlaylist(
     }
   }
 
-  // Preview mode (unauthenticated or cloudlist fallback): return the SSR preview songs
-  const tracks = songs.map((s, idx) => normalizeKugouTrack(s, idx + 1));
+  // Preview mode (unauthenticated or cloudlist fallback): return the SSR preview songs safely
+  const { tracks } = collectTracksSafely(songs, (s, idx) => normalizeKugouTrack(s, idx));
+  const previewExpected = Number(listInfo.count || listInfo.songcount || 0);
+  if (tracks.length === 0 && previewExpected > 0) {
+    throw new ProviderError(
+      'INCOMPLETE_PLAYLIST',
+      `Incomplete preview playlist: Kugou reported ${previewExpected} songs, but 0 valid preview tracks could be retrieved.`,
+      502,
+      { expectedCount: previewExpected, actualCount: 0 },
+    );
+  }
   return normalizeKugouPlaylist({
     id: playlistId,
     listInfo,
@@ -1387,6 +1427,7 @@ export async function fetchKugouUserPlaylists(
   );
 
   if (!response.ok) {
+    await discardResponseBody(response);
     throw new ProviderError(
       'UPSTREAM_ERROR',
       `Kugou user playlists upstream error: ${response.status}`,
@@ -1463,24 +1504,31 @@ export async function fetchKugouUserPlaylists(
         };
         pageQueryParams.signature = signKugouGatewayParams(pageQueryParams, pageDataStr, KUGOU_LITE_SALT);
         const pageUrl = `https://gateway.kugou.com/v7/get_all_list?${new URLSearchParams(pageQueryParams).toString()}`;
-        const pageRes = await fetch(pageUrl, {
-          method: 'POST',
-          headers: {
-            'User-Agent': 'Android15-1070-11083-46-0-DiscoveryDRADProtocol-wifi',
-            'Content-Type': 'application/json',
-            'x-router': 'cloudlist.service.kugou.com',
-            dfid: '-',
-            clienttime: pageClienttime,
-            mid: pageMid,
-            'kg-rc': '1',
-            'kg-thash': '5d816a0',
-            'kg-rec': '1',
-            'kg-rf': 'B9EDA08A64250DEFFBCADDEE00F8F25F',
+        const pageRes = await fetchKugouResponse(
+          pageUrl,
+          {
+            method: 'POST',
+            headers: {
+              'User-Agent': 'Android15-1070-11083-46-0-DiscoveryDRADProtocol-wifi',
+              'Content-Type': 'application/json',
+              'x-router': 'cloudlist.service.kugou.com',
+              dfid: '-',
+              clienttime: pageClienttime,
+              mid: pageMid,
+              'kg-rc': '1',
+              'kg-thash': '5d816a0',
+              'kg-rec': '1',
+              'kg-rf': 'B9EDA08A64250DEFFBCADDEE00F8F25F',
+            },
+            body: pageDataStr,
           },
-          body: pageDataStr,
-        });
-        if (!pageRes.ok) break;
-        const pageJson = (await pageRes.json()) as typeof json;
+          'Kugou user playlists gateway',
+        );
+        if (!pageRes.ok) {
+          await discardResponseBody(pageRes);
+          break;
+        }
+        const pageJson = await parseKugouJson<typeof json>(pageRes, 'Kugou user playlists gateway');
         if (pageJson.status === 1 && Array.isArray(pageJson.data?.info) && pageJson.data.info.length > 0) {
           rawLists.push(...pageJson.data.info);
         } else {

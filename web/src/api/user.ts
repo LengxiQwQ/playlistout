@@ -1,5 +1,6 @@
 import type { ApiResponse, UserPlaylistsData } from './types';
 import { API_BASE_URL } from './base';
+import { DEFAULT_API_TIMEOUT_MS, fetchWithTimeout, isTimeoutError } from './fetchWithTimeout';
 import { getWebSessionToken } from './session';
 import { getKugouAuth } from '../utils/kugouAuth';
 import { devOnlyHint, NETWORK_FAILURE_MESSAGE, serviceUnavailableMessage } from './devHint';
@@ -45,19 +46,30 @@ export async function fetchUserPlaylists(
       }
     }
 
-    const sessionToken = await getWebSessionToken();
+    const sessionToken = await getWebSessionToken(signal);
     if (sessionToken) {
       userHeaders['X-PlaylistOut-Session'] = sessionToken;
     }
 
-    const response = await fetch(`${API_BASE_URL}/api/user/playlists?${queryString}`, {
-      signal,
-      headers: userHeaders,
-    });
+    const response = await fetchWithTimeout(
+      `${API_BASE_URL}/api/user/playlists?${queryString}`,
+      {
+        signal,
+        headers: userHeaders,
+      },
+      DEFAULT_API_TIMEOUT_MS,
+    );
 
     const contentType = response.headers.get('content-type') || '';
     if (contentType.includes('application/json')) {
-      return await response.json();
+      const data: ApiResponse<UserPlaylistsData> = await response.json();
+      if (!data.success && response.status === 429 && data.error) {
+        const retryAfter = response.headers.get('retry-after');
+        if (retryAfter) {
+          data.error.retryAfter = parseInt(retryAfter, 10) || 5;
+        }
+      }
+      return data;
     }
 
     return {
@@ -70,6 +82,16 @@ export async function fetchUserPlaylists(
   } catch (err: unknown) {
     if (err instanceof Error && err.name === 'AbortError') {
       throw err;
+    }
+
+    if (isTimeoutError(err)) {
+      return {
+        success: false,
+        error: {
+          code: 'UPSTREAM_TIMEOUT',
+          message: '请求超时，请稍后重试。',
+        },
+      };
     }
 
     return {

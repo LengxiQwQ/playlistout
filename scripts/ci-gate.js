@@ -116,8 +116,13 @@ function validateWorkflows() {
       }
     }
 
-    // Rule: GitHub Actions forbids `secrets.*` inside `if:` conditions
+    // Rule 1: GitHub Actions forbids `secrets.*` inside `if:` conditions
+    // Rule 2: Forbid direct `${{ github.event.inputs.* }}` / `${{ github.ref_name }}` interpolation inside `run:` scripts (expression injection risk)
     const lines = content.split('\n');
+    let inRunBlock = false;
+    let runIndent = 0;
+    const unsafeRunExpr = /\$\{\{\s*(?:github\.event\.inputs\.|github\.ref_name\b)/;
+
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i];
       if (/^\s*if:\s*.*secrets\./.test(line)) {
@@ -127,6 +132,41 @@ function validateWorkflows() {
           `  GitHub Actions syntax forbids direct 'secrets.*' in 'if:' conditions.\n` +
           `  Move the secret check inside the 'run:' script instead.`
         );
+      }
+
+      const runMatch = line.match(/^(\s*)(?:-\s+)?run:\s*(.*)$/);
+      if (runMatch) {
+        const rest = runMatch[2].trim();
+        if (/^[|>][+-]?$/.test(rest)) {
+          inRunBlock = true;
+          runIndent = runMatch[1].length + (line.trimStart().startsWith('- ') ? 2 : 0);
+          continue;
+        }
+        inRunBlock = false;
+        if (unsafeRunExpr.test(rest)) {
+          throw new Error(
+            `Workflow validation failed in ${file}:${i + 1}:\n` +
+            `  "${line.trim()}"\n` +
+            `  Direct interpolation of github.event.inputs.* or github.ref_name inside 'run:' is forbidden (script injection risk).\n` +
+            `  Pass the value via step 'env:' and read it from environment variables instead.`
+          );
+        }
+        continue;
+      }
+
+      if (inRunBlock) {
+        if (line.trim() === '') continue;
+        const curIndent = line.match(/^(\s*)/)[1].length;
+        if (curIndent <= runIndent) {
+          inRunBlock = false;
+        } else if (unsafeRunExpr.test(line)) {
+          throw new Error(
+            `Workflow validation failed in ${file}:${i + 1}:\n` +
+            `  "${line.trim()}"\n` +
+            `  Direct interpolation of github.event.inputs.* or github.ref_name inside 'run:' is forbidden (script injection risk).\n` +
+            `  Pass the value via step 'env:' and read it from environment variables instead.`
+          );
+        }
       }
     }
 
@@ -171,7 +211,7 @@ function validateWorkflows() {
 // ── 2. Scan for Secrets & Credential Leaks ──────────────────────────────
 function scanSecretLeaks() {
   logStep(2, TOTAL_STEPS, 'Scanning Working Tree and Commits for Secret Leaks');
-  const res = spawnSync('git', ['status', '--porcelain'], { cwd: REPO_ROOT, encoding: 'utf-8' });
+  const res = spawnSync('git', ['status', '--porcelain', '-uall'], { cwd: REPO_ROOT, encoding: 'utf-8' });
   if (res.status === 0 && res.stdout) {
     const lines = res.stdout.split('\n').filter(Boolean);
     for (const line of lines) {
@@ -202,7 +242,7 @@ function scanSecretLeaks() {
   ];
 
   const forbiddenPatterns = [
-    /^\+.*(INSIGHTS_ADMIN_TOKEN|DASHBOARD_PASSWORD|SESSION_SIGNING_SECRET|BATCH_TICKET_SECRET|ANALYTICS_HASH_SALT|CLOUDFLARE_API_TOKEN|KUGOU_TEST_TOKEN)=[A-Za-z0-9_\-./+]{24,}/m,
+    /^\+.*(INSIGHTS_ADMIN_TOKEN|DASHBOARD_PASSWORD|SESSION_SIGNING_SECRET|BATCH_TICKET_SECRET|ANALYTICS_HASH_SALT|CLOUDFLARE_API_TOKEN|KUGOU_TEST_TOKEN)\s*[:=]\s*['"`]?[A-Za-z0-9_\-./+]{24,}['"`]?/m,
     /^\+.*Bearer\s+[a-f0-9]{32,}/im,
     /^\+.*\b(?:ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})\b/m,
     /^\+.*-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/m,
@@ -245,20 +285,30 @@ function validateRepositoryRiskBoundaries() {
   walk(srcRoot);
   for (const file of files) {
     const content = readFileSync(file, 'utf-8');
-    if (/\bXLSX\.(read|readFile)\s*\(/.test(content)) {
+    const hasNamespaceParse = /\bXLSX\.(read|readFile)\s*\(/.test(content);
+    const hasDestructuredParse =
+      /\bimport\s*\{[^}]*\b(?:read|readFile)\b[^}]*\}\s*from\s*['"]xlsx['"]/.test(content) ||
+      /\b(?:const|let|var)\s*\{[^}]*\b(?:read|readFile)\b[^}]*\}\s*=\s*require\s*\(\s*['"]xlsx['"]\s*\)/.test(content);
+    if (hasNamespaceParse || hasDestructuredParse) {
       throw new Error(
-        'Production Web code must not parse workbooks with XLSX.read/readFile while using the current SheetJS dependency. ' +
+        'Production Web code must not parse workbooks with XLSX.read/readFile (including named imports) while using the current SheetJS dependency. ' +
         'Upgrade/replace SheetJS and review the trust boundary before adding workbook import.'
       );
     }
   }
 
-  const backupsDir = join(REPO_ROOT, 'insights', 'backups');
-  if (existsSync(backupsDir)) {
-    const trackedSqlBackups = readdirSync(backupsDir).filter((name) => name.endsWith('.sql'));
+  const trackedBackupsRes = spawnSync('git', ['ls-files', '--', 'insights/backups'], {
+    cwd: REPO_ROOT,
+    encoding: 'utf-8',
+  });
+  if (trackedBackupsRes.status === 0 && trackedBackupsRes.stdout) {
+    const trackedSqlBackups = trackedBackupsRes.stdout
+      .split(/\r?\n/)
+      .map((name) => name.trim())
+      .filter((name) => name.endsWith('.sql'));
     if (trackedSqlBackups.length > 0) {
       throw new Error(
-        'Public repository must not contain D1 SQL backups or historical private analytics restores: ' +
+        'Public repository must not contain tracked D1 SQL backups or historical private analytics restores: ' +
         trackedSqlBackups.join(', ')
       );
     }
@@ -275,6 +325,7 @@ function validatePython() {
   runCommand('python', ['scripts/generate-brand-icons.py']);
   logPass('Web and CLI icon variants generated from the canonical project icon');
   runCommand('python', ['-m', 'compileall', '-q', 'cli/', 'scripts/']);
+  runCommand('python', ['-m', 'py_compile', 'cli/packaging/playlistout.spec']);
   logPass('Python compilation passed (0 syntax errors)');
 
   runCommand('python', [

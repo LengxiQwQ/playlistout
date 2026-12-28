@@ -9,7 +9,8 @@ import re
 import socket
 import threading
 from contextlib import contextmanager
-from typing import Optional
+from typing import Iterable, Optional
+from urllib.parse import urljoin, urlparse
 import requests
 
 DEFAULT_USER_AGENT = (
@@ -97,23 +98,122 @@ def get_default_headers(mobile: bool = False) -> dict:
     }
 
 
+# 短链首跳允许的音乐平台主机白名单（对齐 worker/src/providers/shortlink.ts 与各平台 input.ts）
+ALLOWED_SHORTLINK_INITIAL_DOMAINS = (
+    "163cn.tv",
+    "music.163.com",
+    "y.music.163.com",
+    "y.qq.com",
+    "music.qq.com",
+    "kugou.com",
+    "kuwo.cn",
+    "qishui.douyin.com",
+    "music.douyin.com",
+    "v.douyin.com",
+    "qishui.com",
+    "migu.cn",
+)
+
+# 短链重定向后续跳允许的落地平台主机白名单
+ALLOWED_SHORTLINK_REDIRECT_DOMAINS = ALLOWED_SHORTLINK_INITIAL_DOMAINS + (
+    "163.com",
+    "qq.com",
+    "douyin.com",
+    "iesdouyin.com",
+    "snssdk.com",
+)
+
+
+def is_allowed_shortlink_host(
+    hostname: Optional[str],
+    allowed_domains: Iterable[str] = ALLOWED_SHORTLINK_REDIRECT_DOMAINS,
+) -> bool:
+    """严格主机名白名单校验：精确匹配或合法子域名（.endswith('.' + domain)）。"""
+    host = (hostname or "").strip().lower().rstrip(".")
+    if not host:
+        return False
+    return any(host == domain or host.endswith(f".{domain}") for domain in allowed_domains)
+
+
+def validate_shortlink_url(
+    url: str,
+    allowed_domains: Iterable[str] = ALLOWED_SHORTLINK_REDIRECT_DOMAINS,
+) -> bool:
+    """
+    短链 SSRF 逐跳安全校验：
+    1. 仅允许 http / https 协议；
+    2. 严禁内嵌 username / password 凭证；
+    3. 严禁非标准端口（仅允许省略端口或 http:80 / https:443）；
+    4. 主机名必须命中合法平台白名单。
+    """
+    if not url or not isinstance(url, str):
+        return False
+    try:
+        parsed = urlparse(url)
+    except Exception:
+        return False
+
+    scheme = (parsed.scheme or "").lower()
+    if scheme not in ("http", "https"):
+        return False
+
+    if parsed.username is not None or parsed.password is not None or "@" in (parsed.netloc or ""):
+        return False
+
+    try:
+        port = parsed.port
+    except ValueError:
+        return False
+    if port is not None:
+        if not ((scheme == "http" and port == 80) or (scheme == "https" and port == 443)):
+            return False
+
+    return is_allowed_shortlink_host(parsed.hostname, allowed_domains)
+
+
+def _should_continue_shortlink_hops(url: str) -> bool:
+    """判断当前 URL 是否仍处于短链/跳转封装路径，需要继续跟随下一跳。"""
+    try:
+        parsed = urlparse(url)
+    except Exception:
+        return False
+    host = (parsed.hostname or "").lower().rstrip(".")
+    path = (parsed.path or "").lower()
+    if is_allowed_shortlink_host(host, ("163cn.tv",)):
+        return True
+    if host in ("music.163.com", "y.music.163.com") and "/share/" in path:
+        return True
+    if is_allowed_shortlink_host(host, ("y.qq.com", "music.qq.com")) and (host == "c6.y.qq.com" or "fcgi-bin/u" in path):
+        return True
+    if host in ("t.kugou.com", "t1.kugou.com", "t2.kugou.com", "t3.kugou.com", "t.kuwo.cn", "c.migu.cn", "v.douyin.com"):
+        return True
+    if is_allowed_shortlink_host(host, ("qishui.douyin.com", "music.douyin.com", "qishui.com", "kuwo.cn")) and "/s/" in path:
+        return True
+    return False
+
+
 def resolve_shortlink(url_or_text: str, timeout: int = 8, max_hops: int = 5) -> str:
     """
-    解析短链接重定向，返回展开后的真实 URL。
-    支持最多 3 跳重定向（如 c6.y.qq.com -> taoge -> ryqq，或 163cn.tv，或 qishui /s/）。
-    采用智能双栈 + IPv4 降级重试机制。若非短链或解析超时则原样返回。
+    安全解析短链接重定向，返回展开后的真实 URL。
+    逐跳强制执行协议白名单（仅 http/https）、禁止内嵌凭证与非标准端口、严格主机白名单，
+    彻底防止任意 URL SSRF。若目标不合法或解析超时则不发起不安全请求并安全返回。
     """
     if not url_or_text:
         return ""
     text = url_or_text.strip()
 
+    # 显式非 http/https 协议直接拒绝，防止回退到裸域名提取
+    if re.match(r'^[a-zA-Z][a-zA-Z0-9+.-]*://', text) and not re.match(r'^https?://', text, re.I):
+        return text
+
     # 尝试提取文本中可能存在的 URL（优先在非汉字/非标点处截断）
-    m = re.search(r'https?://[^\s\u4e00-\u9fa5\u3000-\u303f\uff00-\uffef"\'<>`()\[\]{}]+', text)
+    m = re.search(r'https?://[^\s\u4e00-\u9fa5\u3000-\u303f\uff00-\uffef"\'<>`()\[\]{}]+', text, re.I)
     if not m:
         # 支持无协议前缀的常见短链
         m_bare = re.search(
             r'(?:^|[^\w.-])((?:(?:[a-zA-Z0-9-]+\.)*(?:y\.qq\.com|163cn\.tv|kugou\.com|kuwo\.cn|douyin\.com|qishui\.com|migu\.cn))[^\s\u4e00-\u9fa5\u3000-\u303f\uff00-\uffef"\'<>`()\[\]{}]+)',
-            text
+            text,
+            re.I,
         )
         if m_bare:
             target_url = f"https://{m_bare.group(1)}".rstrip('.,;:!?，。！？@')
@@ -122,22 +222,32 @@ def resolve_shortlink(url_or_text: str, timeout: int = 8, max_hops: int = 5) -> 
     else:
         target_url = m.group(0).rstrip('.,;:!?，。！？@')
 
+    if not validate_shortlink_url(target_url, ALLOWED_SHORTLINK_INITIAL_DOMAINS):
+        return text
+
     current_url = target_url
-    for _ in range(max_hops):
+    for hop in range(max_hops):
+        allowed_for_hop = (
+            ALLOWED_SHORTLINK_INITIAL_DOMAINS if hop == 0 else ALLOWED_SHORTLINK_REDIRECT_DOMAINS
+        )
+        if not validate_shortlink_url(current_url, allowed_for_hop):
+            break
+
         try:
             resp = request_with_ipv4_fallback(
                 "GET",
                 current_url,
                 headers=get_default_headers(mobile=True),
                 allow_redirects=False,
-                timeout=timeout
+                timeout=timeout,
             )
-            if resp.status_code in (301, 302, 303, 307, 308) and "Location" in resp.headers:
-                from urllib.parse import urljoin
-                loc = resp.headers["Location"].strip()
-                current_url = urljoin(current_url, loc)
-                # 如果已经到达明确的目标落地页且不再是短链/跳转封装路径，可以提前退出
-                if not any(s in current_url for s in ("163cn.tv", "/share/", "fcgi-bin/u", "/s/", "t.kuwo.cn", "c.migu.cn", "t.kugou.com", "t1.kugou.com", "t2.kugou.com", "t3.kugou.com")):
+            loc = resp.headers.get("Location") or resp.headers.get("location")
+            if resp.status_code in (301, 302, 303, 307, 308) and loc:
+                next_url = urljoin(current_url, str(loc).strip())
+                if not validate_shortlink_url(next_url, ALLOWED_SHORTLINK_REDIRECT_DOMAINS):
+                    break
+                current_url = next_url
+                if not _should_continue_shortlink_hops(current_url):
                     break
             else:
                 break

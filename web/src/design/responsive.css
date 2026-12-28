@@ -374,9 +374,9 @@
   }
 
   .header-brand-wordmark {
-    height: 2.35rem !important;
+    height: 2rem !important;
     width: auto !important;
-    max-width: 44vw;
+    max-width: 39vw;
   }
 
   .footer-brand-wordmark {
@@ -395,7 +395,7 @@
   .header-actions {
     display: flex !important;
     align-items: center !important;
-    gap: 0.28rem !important;
+    gap: 0.34rem !important;
     flex-shrink: 0 !important;
   }
 
@@ -404,23 +404,23 @@
   .header-github-btn > .header-github-btn-face,
   .header-lang-btn > .sticker-face,
   .header-theme-btn > .sticker-face {
-    height: 30px !important;
-    min-width: 30px !important;
-    padding: 0 0.45rem !important;
+    height: 36px !important;
+    min-width: 36px !important;
+    padding: 0 0.5rem !important;
     display: inline-flex !important;
     align-items: center !important;
     justify-content: center !important;
     box-sizing: border-box !important;
-    font-size: 0.86rem !important;
-    border-radius: 9px !important;
+    font-size: 0.88rem !important;
+    border-radius: 10px !important;
     white-space: nowrap !important;
     rotate: 0deg !important;
     transform: none !important;
   }
 
   .header-actions svg {
-    width: 15px !important;
-    height: 15px !important;
+    width: 16px !important;
+    height: 16px !important;
     flex-shrink: 0;
   }
 
@@ -1560,7 +1560,8 @@
   }
 
   .header-brand-wordmark {
-    height: 1.6rem !important;
+    height: 1.72rem !important;
+    max-width: 36vw !important;
   }
 
   .header-brand-tagline {
@@ -1568,16 +1569,19 @@
   }
 
   .header-actions {
-    gap: 0.26rem !important;
+    gap: 0.3rem !important;
     flex-shrink: 0 !important;
   }
 
   .header-desktop-btn > .header-desktop-btn-face,
   .header-github-btn > .header-github-btn-face,
-  .header-lang-btn > .sticker-face {
-    padding: 0.22rem 0.42rem !important;
-    font-size: 0.82rem !important;
-    border-radius: 8px !important;
+  .header-lang-btn > .sticker-face,
+  .header-theme-btn > .sticker-face {
+    height: 36px !important;
+    min-width: 36px !important;
+    padding: 0 0.48rem !important;
+    font-size: 0.86rem !important;
+    border-radius: 10px !important;
     white-space: nowrap !important;
   }
 

@@ -27,11 +27,36 @@ from .ui import (
 )
 
 
-def sanitize_spreadsheet_cell(value: Any) -> str:
-    """防电子表格公式注入 (CSV / Excel Formula Injection)"""
+_ILLEGAL_XML_CHARS_RE = re.compile(r'[\x00-\x08\x0b\x0c\x0e-\x1f]')
+
+
+def _clean_single_line(value: Any) -> str:
+    """将文本清洗为单行字符串（替换回车/换行并去除首尾空白）。"""
     if value is None:
         return ""
-    val_str = str(value)
+    return re.sub(r'[\r\n]+', ' ', str(value)).strip()
+
+
+def _format_timestamp(ts: Optional[Any], fallback: Optional[str] = None) -> Optional[str]:
+    """安全格式化时间戳：自动兼容 10 位秒级与 13 位毫秒级时间戳（> 1e11），异常时返回 fallback。"""
+    if ts is None or isinstance(ts, bool):
+        return fallback
+    try:
+        num = float(ts)
+        if num <= 0:
+            return fallback
+        if num > 1e11:
+            num = num / 1000.0
+        return datetime.fromtimestamp(num).strftime("%Y-%m-%d %H:%M:%S")
+    except (ValueError, TypeError, OverflowError, OSError):
+        return fallback
+
+
+def sanitize_spreadsheet_cell(value: Any) -> str:
+    """剥离 XML 1.0 非法控制字符并防电子表格公式注入 (CSV / Excel Formula Injection)"""
+    if value is None:
+        return ""
+    val_str = _ILLEGAL_XML_CHARS_RE.sub("", str(value))
     if re.match(r'^[\s]*[=+\-@\t\r]', val_str):
         return f"'{val_str}"
     return val_str
@@ -82,7 +107,7 @@ def export_xlsx(playlist: NormalizedPlaylist, output_file: str):
             t.index,
             get_track_type_code(t),
             t.is_vip,
-            t.status or ("unplayable" if not t.is_available else "playable")
+            t.status or ("unplayable" if t.is_available is False else "playable")
         ])
 
     # 调整 Tracks 列宽
@@ -105,8 +130,8 @@ def export_xlsx(playlist: NormalizedPlaylist, output_file: str):
     ws_info = wb.create_sheet(title="Playlist Info")
     ws_info.append(["field", "value"])
 
-    created_str = datetime.fromtimestamp(playlist.create_time).strftime("%Y-%m-%d %H:%M:%S") if playlist.create_time else ""
-    updated_str = datetime.fromtimestamp(playlist.update_time).strftime("%Y-%m-%d %H:%M:%S") if playlist.update_time else ""
+    created_str = _format_timestamp(playlist.create_time, "") or ""
+    updated_str = _format_timestamp(playlist.update_time, "") or ""
     exported_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
     info_rows = [
@@ -157,7 +182,7 @@ def export_csv(playlist: NormalizedPlaylist, output_file: str):
                 t.index,
                 get_track_type_code(t),
                 "" if t.is_vip is None else "true" if t.is_vip else "false",
-                t.status or ("unplayable" if not t.is_available else "playable")
+                t.status or ("unplayable" if t.is_available is False else "playable")
             ])
 
 
@@ -165,8 +190,8 @@ def export_json(playlist: NormalizedPlaylist, output_file: str):
     """导出为符合 Playlist Out 官方规范的 Canonical JSON Schema v1"""
     tracks_json = [t.to_canonical_dict() for t in playlist.tracks]
 
-    created_str = datetime.fromtimestamp(playlist.create_time).strftime("%Y-%m-%d %H:%M:%S") if playlist.create_time else None
-    updated_str = datetime.fromtimestamp(playlist.update_time).strftime("%Y-%m-%d %H:%M:%S") if playlist.update_time else None
+    created_str = _format_timestamp(playlist.create_time, None)
+    updated_str = _format_timestamp(playlist.update_time, None)
     exported_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
     payload = {
@@ -201,9 +226,10 @@ def export_json(playlist: NormalizedPlaylist, output_file: str):
     dur_ms = playlist.total_duration_ms
     dur_str = playlist.formatted_duration
     if dur_ms > 0:
-        if dur_str:
-            payload["totalDuration"] = dur_str
-        payload["totalDurationMs"] = dur_ms
+        if not playlist.is_partial_export:
+            if dur_str:
+                payload["totalDuration"] = dur_str
+            payload["totalDurationMs"] = dur_ms
         if dur_str:
             payload["loadedDuration"] = dur_str
         payload["loadedDurationMs"] = dur_ms
@@ -229,8 +255,8 @@ def export_txt(playlist: NormalizedPlaylist, output_file: str):
     导出为标准信纸版面的纯文本歌单。
     100% 对标 Web 端排版结构（双横线信头 + 完整歌曲标签）。
     """
-    created_str = datetime.fromtimestamp(playlist.create_time).strftime("%Y-%m-%d %H:%M:%S") if playlist.create_time else "未知"
-    updated_str = datetime.fromtimestamp(playlist.update_time).strftime("%Y-%m-%d %H:%M:%S") if playlist.update_time else None
+    created_str = _format_timestamp(playlist.create_time, "未知") or "未知"
+    updated_str = _format_timestamp(playlist.update_time, None)
     exported_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     dur_str = playlist.formatted_duration
     total_expected = playlist.track_count or len(playlist.tracks)
@@ -270,7 +296,7 @@ def export_txt(playlist: NormalizedPlaylist, output_file: str):
         artist = (t.artist or "未知歌手").replace("\r", " ").replace("\n", " ").strip()
         album = (t.album or "").replace("\r", " ").replace("\n", " ").strip()
         type_tag = " [视频原声]" if t.is_original_sound else (" [视频]" if t.status_text == "视频" else "")
-        status_tag = f" [{t.status_text}]" if (not t.is_available or (t.status and t.status != "playable") or (t.status_text and t.status_text != "正常")) else ""
+        status_tag = f" [{t.status_text}]" if (t.is_available is False or (t.status and t.status != "playable") or (t.status_text and t.status_text != "正常")) else ""
 
         if album:
             lines.append(f"{title} - {artist} - {album}{type_tag}{status_tag}")
@@ -287,9 +313,10 @@ def export_m3u8(playlist: NormalizedPlaylist, output_file: str):
     1. 若歌曲包含有效 playback_url，则写入流媒体/在线播放地址；
     2. 若无 playback_url，则保留本地媒体匹配模板 ('歌手 - 歌名.mp3')，用于本地音乐播放器关联同名音频文件。
     """
+    safe_playlist_name = _clean_single_line(playlist.name or "歌单")
     with open(output_file, 'w', encoding='utf-8') as f:
         f.write("#EXTM3U\n")
-        f.write(f"#PLAYLIST:{playlist.name}\n")
+        f.write(f"#PLAYLIST:{safe_playlist_name}\n")
         for t in playlist.tracks:
             artist = (t.artist or "未知歌手").replace("\r", " ").replace("\n", " ").strip()
             title = (t.title or "未知歌曲").replace("\r", " ").replace("\n", " ").strip()
@@ -297,27 +324,73 @@ def export_m3u8(playlist: NormalizedPlaylist, output_file: str):
             clean_display = f"{artist} - {title}" if artist else title
             f.write(f"#EXTINF:{dur_sec},{clean_display}\n")
             if t.playback_url and str(t.playback_url).strip():
-                f.write(f"{str(t.playback_url).strip()}\n")
+                safe_playback = re.sub(r'[\r\n]+', '', str(t.playback_url).strip())
+                f.write(f"{safe_playback}\n")
             else:
                 safe_track_file = sanitize_filename(clean_display) or "track"
                 f.write(f"{safe_track_file}.mp3\n")
 
 
 def export_markdown(playlist: NormalizedPlaylist, output_file: str):
-    def cell(value):
-        return str(value or '').replace('|', '\\|').replace('\n', ' ').replace('\r', ' ')
-    total_expected = playlist.track_count if (playlist.track_count and playlist.track_count > len(playlist.tracks)) else len(playlist.tracks)
-    count_line = (
-        f'已解析歌曲：{len(playlist.tracks)} / {total_expected} 首'
-        if playlist.is_partial_export
-        else f'歌曲总数：{total_expected} 首'
+    """
+    导出为带元数据信纸头与 GFM 表格的 Markdown (.md) 文档。
+    100% 对标 Web 端 markdownExportPlugin 与 docs/EXPORT-FORMATS.md 规范。
+    """
+    def cell(value: Any) -> str:
+        return _clean_single_line(value).replace("|", "\\|")
+
+    created_str = _format_timestamp(playlist.create_time, "未知") or "未知"
+    exported_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    duration_str = playlist.formatted_duration
+    total_expected = (
+        playlist.track_count
+        if (playlist.track_count and playlist.track_count > len(playlist.tracks))
+        else len(playlist.tracks)
     )
-    lines = [f'# {cell(playlist.name)}', '', f'平台：{cell(playlist.platform)}',
-             count_line, f'来源：{playlist.source_url}', '', '| 序号 | 歌名 | 歌手 | 专辑 | ISRC | 时长（秒） | 状态 |',
-             '|---|---|---|---|---|---|---|']
+
+    lines: List[str] = [f"# {_clean_single_line(playlist.name or '歌单')}", ""]
+    if playlist.creator and str(playlist.creator).strip():
+        lines.append(f"> **作者**: {_clean_single_line(playlist.creator)}  ")
+    lines.append(f"> **平台**: {_clean_single_line(playlist.platform)}  ")
+    lines.append(f"> **创建时间**: {created_str}  ")
+    lines.append(f"> **导出时间**: {exported_str}  ")
+    if playlist.is_partial_export:
+        dur_part = f" (已解析时长: {duration_str})" if duration_str else ""
+        lines.append(f"> **已解析歌曲**: {len(playlist.tracks)} / {total_expected} 首{dur_part}  ")
+    else:
+        dur_part = f" ({duration_str})" if duration_str else ""
+        lines.append(f"> **歌曲总数**: {total_expected} 首{dur_part}  ")
+
+    source_url = _clean_single_line(playlist.source_url)
+    if source_url:
+        lines.append(f"> **歌单链接**: [点击跳转]({source_url})  ")
+    lines.append("")
+
+    desc = _clean_single_line(playlist.description)
+    if desc:
+        lines.append("## 歌单简介")
+        lines.append("")
+        lines.append(desc)
+        lines.append("")
+
+    lines.append("## 曲目列表")
+    lines.append("")
+    lines.append("| # | 歌曲名 | 歌手 | 专辑 | 时长 | 状态 |")
+    lines.append("| :-: | :--- | :--- | :--- | :-: | :-: |")
+
     for t in playlist.tracks:
-        values = [t.index, t.title, t.artist, t.album, t.isrc, get_track_duration_seconds(t.duration_ms), t.status_text]
-        lines.append('| ' + ' | '.join(cell(v) for v in values) + ' |')
+        title = cell(t.title or "")
+        artist = cell(t.artist or "") or "-"
+        album = cell(t.album or "") or "-"
+        dur_sec = get_track_duration_seconds(t.duration_ms)
+        duration = f"{dur_sec}s" if dur_sec else "-"
+        status = cell(t.status_text or ("下架/无版权" if t.is_available is False else "正常"))
+        lines.append(f"| {t.index} | {title} | {artist} | {album} | {duration} | {status} |")
+
+    lines.append("")
+    lines.append("---")
+    lines.append(f"*由 [Playlist Out]({WEB_URL}) 生成导出*")
+
     with open(output_file, 'w', encoding='utf-8') as stream:
         stream.write('\n'.join(lines) + '\n')
 

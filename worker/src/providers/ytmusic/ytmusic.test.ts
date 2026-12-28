@@ -24,10 +24,24 @@ describe('YouTube Music Provider - Input Extraction', () => {
     expect(ytmusicId(olak)).toBe(olak);
   });
 
-  it('returns null on invalid inputs', () => {
+  it('returns null on invalid inputs, non-YouTube ?list= URLs, and unprefixed bare IDs', () => {
     expect(ytmusicId('')).toBeNull();
     expect(ytmusicId('https://example.com/playlist?list=123')).toBeNull();
+    expect(ytmusicId('https://example.com/playlist?list=PLrAlXlWqjN2test1234567890')).toBeNull();
+    expect(ytmusicId('https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M?list=PL123456789012')).toBeNull();
+    expect(ytmusicId('37i9dQZF1DXcBWIGoYBM5M')).toBeNull();
+    expect(ytmusicId('collection_3_1504683618_2_0')).toBeNull();
+    expect(ytmusicId('gcid_3zr52qfrzaz06a12345')).toBeNull();
     expect(ytmusicId('invalid_short_id')).toBeNull();
+  });
+
+  it('extracts IDs with UU/LL/FL prefixes and from share text containing YouTube URLs', () => {
+    expect(ytmusicId('UU0WP5P-ufpRfjbNrmOWwLBQ')).toBe('UU0WP5P-ufpRfjbNrmOWwLBQ');
+    expect(ytmusicId('LL1234567890abcdef')).toBe('LL1234567890abcdef');
+    expect(ytmusicId('FL1234567890abcdef')).toBe('FL1234567890abcdef');
+    expect(
+      ytmusicId('推荐歌单 https://music.youtube.com/playlist?list=PLrAlXlWqjN2test1234567890 快听'),
+    ).toBe('PLrAlXlWqjN2test1234567890');
   });
 
   it('provider matches works correctly', () => {
@@ -109,7 +123,8 @@ describe('YouTube Music Provider - Normalization with YouTube Namespace', () => 
           },
         ],
         playlistItemData: {
-          videoId: 'SET_VIDEO_ID_123',
+          videoId: '4NRXx6U8ABQ',
+          playlistSetVideoId: 'SET_VIDEO_ID_123',
         },
       },
     };
@@ -140,6 +155,19 @@ describe('YouTube Music Provider - Normalization with YouTube Namespace', () => 
     expect(track.youtube?.channelId).toBe('UC0WP5P-ufpRfjbNrmOWwLBQ');
     expect(track.youtube?.channelUrl).toBe('https://www.youtube.com/channel/UC0WP5P-ufpRfjbNrmOWwLBQ');
     expect(track.youtube?.setVideoId).toBe('SET_VIDEO_ID_123');
+
+    // When playlistSetVideoId is absent, setVideoId MUST be omitted (never populated from videoId)
+    const withoutSetId = normalizeYoutubeMusicTrack(
+      {
+        musicResponsiveListItemRenderer: {
+          ...mockItem.musicResponsiveListItemRenderer,
+          playlistItemData: { videoId: '4NRXx6U8ABQ' },
+        },
+      },
+      2,
+    );
+    expect(withoutSetId?.youtube?.videoId).toBe('4NRXx6U8ABQ');
+    expect(withoutSetId?.youtube?.setVideoId).toBeUndefined();
   });
 
   it('handles unplayable/disabled track correctly', () => {
@@ -222,6 +250,7 @@ describe('YouTube Music Provider - Mocked Client Flow', () => {
   const originalFetch = globalThis.fetch;
 
   afterEach(() => {
+    vi.useRealTimers();
     globalThis.fetch = originalFetch;
     vi.restoreAllMocks();
   });
@@ -364,6 +393,7 @@ describe('YouTube Music Provider - Mocked Client Flow', () => {
   });
 
   it('degrades gracefully when continuation page fails after loading first page tracks', async () => {
+    vi.useFakeTimers();
     const firstResponse = {
       header: {
         musicResponsiveHeaderRenderer: {
@@ -411,7 +441,9 @@ describe('YouTube Music Provider - Mocked Client Flow', () => {
       return new Response('Upstream Error', { status: 502 });
     });
 
-    const playlist = await fetchYoutubeMusicPlaylist('PL123456789012345678');
+    const playlistPromise = fetchYoutubeMusicPlaylist('PL123456789012345678');
+    await vi.runAllTimersAsync();
+    const playlist = await playlistPromise;
     expect(playlist.trackCount).toBe(2);
     expect(playlist.tracks).toHaveLength(1);
     expect(playlist.retrieval).toEqual({
@@ -420,5 +452,92 @@ describe('YouTube Music Provider - Mocked Client Flow', () => {
       expectedCount: 2,
       retrievedCount: 1,
     });
+  });
+
+  it('fails closed with PLAYLIST_NOT_FOUND when first screen has neither real title nor shelf', async () => {
+    globalThis.fetch = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ contents: {} }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      }),
+    );
+
+    await expect(fetchYoutubeMusicPlaylist('PL123456789012345678')).rejects.toMatchObject({
+      code: 'PLAYLIST_NOT_FOUND',
+      statusCode: 404,
+    });
+  });
+
+  it('URL-encodes continuation tokens and fails closed on continuation token replay loop', async () => {
+    const requestedUrls: string[] = [];
+    const makePage = (token: string) => ({
+      header: {
+        musicDetailHeaderRenderer: {
+          title: { runs: [{ text: 'Replay Test Playlist' }] },
+        },
+      },
+      contents: {
+        singleColumnBrowseResultsRenderer: {
+          tabs: [
+            {
+              tabRenderer: {
+                content: {
+                  sectionListRenderer: {
+                    contents: [
+                      {
+                        musicPlaylistShelfRenderer: {
+                          contents: [
+                            {
+                              musicResponsiveListItemRenderer: {
+                                flexColumns: [
+                                  { musicResponsiveListItemFlexColumnRenderer: { text: { runs: [{ text: 'Track 1' }] } } },
+                                  { musicResponsiveListItemFlexColumnRenderer: { text: { runs: [{ text: 'Artist 1' }] } } },
+                                ],
+                              },
+                            },
+                          ],
+                          continuations: [{ nextContinuationData: { continuation: token } }],
+                        },
+                      },
+                    ],
+                  },
+                },
+              },
+            },
+          ],
+        },
+      },
+      continuationContents: {
+        musicPlaylistShelfContinuation: {
+          contents: [
+            {
+              musicResponsiveListItemRenderer: {
+                flexColumns: [
+                  { musicResponsiveListItemFlexColumnRenderer: { text: { runs: [{ text: 'Track 2' }] } } },
+                  { musicResponsiveListItemFlexColumnRenderer: { text: { runs: [{ text: 'Artist 2' }] } } },
+                ],
+              },
+            },
+          ],
+          continuations: [{ nextContinuationData: { continuation: token } }],
+        },
+      },
+    });
+
+    globalThis.fetch = vi.fn().mockImplementation(async (url: string) => {
+      requestedUrls.push(url);
+      return new Response(JSON.stringify(makePage('tok+with/chars=1&bad=2')), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    });
+
+    await expect(fetchYoutubeMusicPlaylist('PL123456789012345678')).rejects.toMatchObject({
+      code: 'INCOMPLETE_PLAYLIST',
+      statusCode: 502,
+    });
+    expect(requestedUrls.length).toBe(2);
+    expect(requestedUrls[1]).toContain(encodeURIComponent('tok+with/chars=1&bad=2'));
+    expect(requestedUrls[1]).not.toContain('&bad=2');
   });
 });

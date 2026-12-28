@@ -16,7 +16,11 @@
     "netease",
     "kugou",
     "kuwo",
-    "qishui"
+    "qishui",
+    "migu",
+    "spotify",
+    "applemusic",
+    "ytmusic"
   ],
   "author": "LengxiQwQ",
   "license": "MIT"

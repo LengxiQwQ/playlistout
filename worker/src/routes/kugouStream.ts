@@ -19,7 +19,7 @@ import { isOriginAllowed } from '../cors';
 
 const POLL_INTERVAL_MS = 2500;
 const MAX_CONNECTION_MS = 95_000;
-const QRCODE_PATTERN = /^[A-Za-z0-9_-]{8,128}$/;
+export const QRCODE_PATTERN = /^[A-Za-z0-9_-]{8,128}$/;
 
 function sseFrame(event: string, data: unknown): Uint8Array {
   return new TextEncoder().encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
@@ -59,17 +59,40 @@ export function handleKugouLoginStream(
   const encoder = { write: (event: string, data: unknown) => sseFrame(event, data) };
   let settled = false;
   let waitTimer: ReturnType<typeof setTimeout> | undefined;
+  let wakeWaiter: (() => void) | undefined;
+
+  const stopWaiting = () => {
+    if (waitTimer) {
+      clearTimeout(waitTimer);
+      waitTimer = undefined;
+    }
+    if (wakeWaiter) {
+      const wake = wakeWaiter;
+      wakeWaiter = undefined;
+      wake();
+    }
+  };
 
   const stream = new ReadableStream({
     async start(controller) {
       const enqueue = (event: string, data: unknown) => {
-        if (!settled) controller.enqueue(encoder.write(event, data));
+        if (settled) return;
+        try {
+          controller.enqueue(encoder.write(event, data));
+        } catch {
+          settled = true;
+          stopWaiting();
+        }
       };
       const close = () => {
         if (settled) return;
         settled = true;
-        if (waitTimer) clearTimeout(waitTimer);
-        controller.close();
+        stopWaiting();
+        try {
+          controller.close();
+        } catch {
+          // Stream already closed/cancelled
+        }
       };
 
       const startedAt = Date.now();
@@ -77,7 +100,9 @@ export function handleKugouLoginStream(
 
       try {
         for (;;) {
+          if (settled) return;
           const result = await checkKugouQrCode(qrcode);
+          if (settled) return;
 
           if (result.status === 'success') {
             enqueue('success', { token: result.token, userid: result.userid });
@@ -100,20 +125,33 @@ export function handleKugouLoginStream(
             return;
           }
 
+          if (settled) return;
           await new Promise<void>((resolve) => {
-            waitTimer = setTimeout(resolve, POLL_INTERVAL_MS);
+            if (settled) {
+              resolve();
+              return;
+            }
+            wakeWaiter = resolve;
+            waitTimer = setTimeout(() => {
+              waitTimer = undefined;
+              wakeWaiter = undefined;
+              resolve();
+            }, POLL_INTERVAL_MS);
           });
+          if (settled) return;
         }
-      } catch (err) {
-        enqueue('failed', {
-          message: err instanceof Error ? err.message : 'Kugou upstream check failed.',
-        });
-        close();
+      } catch {
+        if (!settled) {
+          enqueue('failed', {
+            message: 'Kugou upstream check failed.',
+          });
+          close();
+        }
       }
     },
     cancel() {
       settled = true;
-      if (waitTimer) clearTimeout(waitTimer);
+      stopWaiting();
     },
   });
 

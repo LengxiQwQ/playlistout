@@ -374,3 +374,121 @@ def test_run_batch_flow_headless_invalid_selection_fails_closed(tmp_path, capsys
     assert not adapter.fetch_playlist.called
     captured = capsys.readouterr()
     assert "歌单选择 '999' 无效或超出可用序号范围" in captured.err
+
+
+def test_preprocess_playlist_never_clears_explicit_is_partial():
+    """P0-10: preprocess_playlist 仅允许单向升级 is_partial 为 True，绝不覆写显式 True 为 False"""
+    pl = NormalizedPlaylist(
+        platform="spotify",
+        id="p_partial",
+        name="显式残缺歌单",
+        track_count=2,
+        is_partial=True,
+        tracks=[
+            NormalizedTrack(index=1, title="Song 1", artist="Artist 1"),
+            NormalizedTrack(index=2, title="Song 2", artist="Artist 2"),
+        ],
+    )
+    preprocess_playlist(pl)
+    assert pl.is_partial is True
+    assert pl.is_partial_export is True
+
+
+def test_run_batch_flow_empty_subset_user_or_sub_does_not_fallback_to_all(tmp_path, capsys):
+    """P1: --select sub/user 对应子集为空时绝不静默回退全量，返回 total=0 并明确报错"""
+    adapter = MagicMock()
+    created_only_pls = NormalizedUserPlaylists(
+        platform="netease",
+        user_id="uid_no_sub",
+        nickname="无收藏用户",
+        playlists=[
+            UserPlaylistSummary(id="p1", name="自建歌单1", is_created=True),
+        ],
+    )
+    res_sub = run_batch_flow(
+        adapter=adapter,
+        user_playlists=created_only_pls,
+        output_dir=str(tmp_path / "empty_sub"),
+        formats=["json"],
+        interactive=False,
+        selection_input="sub",
+        reveal_folder_flag=False,
+    )
+    assert res_sub.total == 0
+    assert not adapter.fetch_playlist.called
+    assert "子集为空" in capsys.readouterr().err
+
+    sub_only_pls = NormalizedUserPlaylists(
+        platform="netease",
+        user_id="uid_no_created",
+        nickname="无自建用户",
+        playlists=[
+            UserPlaylistSummary(id="p2", name="收藏歌单1", is_created=False),
+        ],
+    )
+    res_user = run_batch_flow(
+        adapter=adapter,
+        user_playlists=sub_only_pls,
+        output_dir=str(tmp_path / "empty_user"),
+        formats=["json"],
+        interactive=False,
+        selection_input="user",
+        reveal_folder_flag=False,
+    )
+    assert res_user.total == 0
+    assert not adapter.fetch_playlist.called
+    assert "子集为空" in capsys.readouterr().err
+
+
+def test_run_batch_flow_sanitizes_user_id_and_supports_reverse_order(tmp_path):
+    """P1: user_id 经 sanitize_filename 防路径穿越；支持 headless -r 与交互菜单 r 倒序"""
+    import json
+
+    adapter = MagicMock()
+    adapter.fetch_playlist.side_effect = lambda pid, **kw: NormalizedPlaylist(
+        platform="netease",
+        id=pid,
+        name="顺序测试",
+        tracks=[
+            NormalizedTrack(index=1, title="First", artist="A"),
+            NormalizedTrack(index=2, title="Second", artist="B"),
+        ],
+    )
+    user_pls = NormalizedUserPlaylists(
+        platform="netease",
+        user_id="../../evil:user",
+        nickname="路径测试",
+        playlists=[UserPlaylistSummary(id="p1", name="顺序测试", is_created=True)],
+    )
+
+    # 1. Headless + reverse_order=True + unsafe user_id
+    out_root = tmp_path / "safe_root"
+    res = run_batch_flow(
+        adapter=adapter,
+        user_playlists=user_pls,
+        output_dir=str(out_root),
+        formats=["json"],
+        interactive=False,
+        reverse_order=True,
+        reveal_folder_flag=False,
+    )
+    assert res.success == 1
+    exported_path = os.path.abspath(res.exported_files[0])
+    assert exported_path.startswith(os.path.abspath(str(out_root)) + os.sep)
+    data = json.loads(open(exported_path, encoding="utf-8").read())
+    assert [t["title"] for t in data["tracks"]] == ["Second", "First"]
+    assert [t["index"] for t in data["tracks"]] == [1, 2]
+
+    # 2. Interactive mode: input '1', then 'r' to toggle reverse, then '2' (JSON)
+    out_inter = tmp_path / "inter_reverse"
+    with patch("builtins.input", side_effect=["1", "r", "2"]):
+        res_inter = run_batch_flow(
+            adapter=adapter,
+            user_playlists=user_pls,
+            output_dir=str(out_inter),
+            interactive=True,
+            reveal_folder_flag=False,
+        )
+    assert res_inter.success == 1
+    data_inter = json.loads(open(res_inter.exported_files[0], encoding="utf-8").read())
+    assert [t["title"] for t in data_inter["tracks"]] == ["Second", "First"]

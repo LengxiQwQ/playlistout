@@ -17,6 +17,7 @@ jobs:
   repo-policy:
     name: Repository Policy Validation
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
         with:
@@ -33,6 +34,7 @@ jobs:
   python-cli:
     name: Python CLI Validation
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
 
@@ -67,6 +69,7 @@ jobs:
   plugins:
     name: Player Plugin Validation
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
 
@@ -82,9 +85,13 @@ jobs:
       - name: Build, publish, and test all player plugins
         run: npm run validate:plugins
 
+      - name: Verify committed plugin registry freshness
+        run: node scripts/verify-plugin-registry.js
+
   web:
     name: Web Frontend Validation
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
 
@@ -117,6 +124,7 @@ jobs:
   worker:
     name: Cloudflare Worker Validation
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
 

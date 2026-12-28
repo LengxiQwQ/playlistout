@@ -215,8 +215,21 @@ export interface AnalyticsV2Snapshot {
   clientEnv: Array<Record<string, unknown>>;
 }
 
+export interface AnalyticsV2SnapshotOptions {
+  /** Number of trailing UTC days to export (default: 90, bounded 1..365). */
+  days?: number;
+  /** Maximum rows returned per aggregate cube to protect Worker memory (default: 20000, bounded 1..50000). */
+  maxRowsPerTable?: number;
+}
+
+const DEFAULT_SNAPSHOT_DAYS = 90;
+const MAX_SNAPSHOT_DAYS = 365;
+const DEFAULT_SNAPSHOT_ROW_LIMIT = 20_000;
+const MAX_SNAPSHOT_ROW_LIMIT = 50_000;
+
 export async function getAnalyticsV2Snapshot(
   db: D1Database | undefined,
+  options?: AnalyticsV2SnapshotOptions,
 ): Promise<AnalyticsV2Snapshot> {
   if (!db) {
     return {
@@ -230,34 +243,53 @@ export async function getAnalyticsV2Snapshot(
     };
   }
 
-  const hourlyWindowStart = dateDaysAgo(30);
+  const days = Math.min(
+    MAX_SNAPSHOT_DAYS,
+    Math.max(1, Math.floor(options?.days ?? DEFAULT_SNAPSHOT_DAYS)),
+  );
+  const rowLimit = Math.min(
+    MAX_SNAPSHOT_ROW_LIMIT,
+    Math.max(1, Math.floor(options?.maxRowsPerTable ?? DEFAULT_SNAPSHOT_ROW_LIMIT)),
+  );
+  const dailyWindowStart = dateDaysAgo(days - 1);
+  const hourlyWindowStart = dateDaysAgo(Math.min(days - 1, 30));
+
   const [dailyCore, hourlyCore, breakdowns, geo, clientEnv] = await Promise.all([
     db.prepare(`
       SELECT date, channel, client_id, platform, metric, count
       FROM analytics_v2_daily_core
+      WHERE date >= ?1
       ORDER BY date ASC
-    `).all(),
+      LIMIT ?2
+    `).bind(dailyWindowStart, rowLimit).all(),
     db.prepare(`
       SELECT date, hour, channel, client_id, platform, metric, count
       FROM analytics_v2_hourly_core
       WHERE date >= ?1
       ORDER BY date ASC, hour ASC
-    `).bind(hourlyWindowStart).all(),
+      LIMIT ?2
+    `).bind(hourlyWindowStart, rowLimit).all(),
     db.prepare(`
       SELECT date, channel, client_id, platform, dimension, value, count
       FROM analytics_v2_breakdown
+      WHERE date >= ?1
       ORDER BY date ASC
-    `).all(),
+      LIMIT ?2
+    `).bind(dailyWindowStart, rowLimit).all(),
     db.prepare(`
       SELECT date, channel, client_id, platform, country, region, metric, count
       FROM analytics_v2_geo
+      WHERE date >= ?1
       ORDER BY date ASC
-    `).all(),
+      LIMIT ?2
+    `).bind(dailyWindowStart, rowLimit).all(),
     db.prepare(`
       SELECT date, channel, client_id, device_class, browser_family, os_family, count
       FROM analytics_v2_client_env
+      WHERE date >= ?1
       ORDER BY date ASC
-    `).all(),
+      LIMIT ?2
+    `).bind(dailyWindowStart, rowLimit).all(),
   ]);
 
   return {

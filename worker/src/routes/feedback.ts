@@ -17,6 +17,7 @@ import type { ApiResponse } from '../models/playlist';
 import type { ApiErrorCode } from '../models/playlist';
 import {
   submitFeedback,
+  sanitizeFeedbackUrl,
   listFeedback,
   updateFeedbackStatus,
   FEEDBACK_ELIGIBLE_CODES,
@@ -32,6 +33,8 @@ import {
 import { isEventOriginAllowed } from '../cors';
 import { getClientIp, checkDurableRateLimit } from '../security/rate-limit';
 import { authenticateMaintainerRequest } from '../auth';
+import { getAnalyticsHashSalt } from '../env';
+import { readBoundedBody } from './event';
 
 const MAX_FEEDBACK_BODY = 2048;
 
@@ -95,29 +98,26 @@ export async function handleFeedback(
     );
   }
 
-  // 3. Bounded body read
-  const contentLength = request.headers.get('content-length');
-  if (contentLength) {
-    const parsed = parseInt(contentLength, 10);
-    if (!isNaN(parsed) && parsed > MAX_FEEDBACK_BODY) {
-      return jsonResponse(
-        { success: false, error: { code: 'INVALID_INPUT', message: 'Request body too large.' } },
-        400,
-        feedbackHeaders,
-      );
-    }
+  // 3. Streaming bounded body read (prevents chunked unbounded payload OOM)
+  const bounded = await readBoundedBody(request, MAX_FEEDBACK_BODY);
+  if (!bounded.ok) {
+    const isTooLarge = bounded.message.includes('too large');
+    return jsonResponse(
+      {
+        success: false,
+        error: {
+          code: 'INVALID_INPUT',
+          message: isTooLarge ? 'Request body too large.' : bounded.message,
+        },
+      },
+      isTooLarge ? 413 : 400,
+      feedbackHeaders,
+    );
   }
 
   let body: unknown;
   try {
-    const text = await request.text();
-    if (text.length > MAX_FEEDBACK_BODY) {
-      return jsonResponse(
-        { success: false, error: { code: 'INVALID_INPUT', message: 'Request body too large.' } },
-        400,
-        feedbackHeaders,
-      );
-    }
+    const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: false }).decode(bounded.buffer);
     body = JSON.parse(text);
   } catch {
     return jsonResponse(
@@ -164,6 +164,21 @@ export async function handleFeedback(
     );
   }
 
+  const sanitizedUrl = sanitizeFeedbackUrl(obj.url);
+  if (!sanitizedUrl) {
+    return jsonResponse(
+      {
+        success: false,
+        error: {
+          code: 'INVALID_INPUT',
+          message: 'Field "url" must contain a valid http(s) URL.',
+        },
+      },
+      400,
+      feedbackHeaders,
+    );
+  }
+
   if (typeof obj.errorCode !== 'string') {
     return jsonResponse(
       { success: false, error: { code: 'INVALID_INPUT', message: 'Field "errorCode" is required and must be a string.' } },
@@ -197,7 +212,15 @@ export async function handleFeedback(
 
   // 5. Rate limiting (10 submissions per minute per IP)
   const clientIp = getClientIp(request);
-  const rateCheck = await checkDurableRateLimit(env.DB, clientIp, 10, 60, 'feedback', ctx);
+  const rateCheck = await checkDurableRateLimit(
+    env.DB,
+    clientIp,
+    10,
+    60,
+    'feedback',
+    ctx,
+    getAnalyticsHashSalt(env),
+  );
   if (!rateCheck.allowed) {
     if (rateCheck.limiterFailed) {
       return new Response(null, { status: 204, headers: feedbackHeaders });
@@ -285,13 +308,21 @@ export async function handleInternalFeedback(
     const limit = parseInt(url.searchParams.get('limit') || '50', 10);
     const offset = parseInt(url.searchParams.get('offset') || '0', 10);
 
-    const result = await listFeedback(env.DB, {
-      status,
-      limit: isNaN(limit) ? 50 : limit,
-      offset: isNaN(offset) ? 0 : offset,
-    });
+    try {
+      const result = await listFeedback(env.DB, {
+        status,
+        limit: isNaN(limit) ? 50 : limit,
+        offset: isNaN(offset) ? 0 : offset,
+      });
 
-    return jsonResponse({ success: true, data: result }, 200, noAuthHeaders);
+      return jsonResponse({ success: true, data: result }, 200, noAuthHeaders);
+    } catch {
+      return jsonResponse(
+        { success: false, error: { code: 'INTERNAL_ERROR', message: 'Failed to query feedback entries.' } },
+        500,
+        noAuthHeaders,
+      );
+    }
   }
 
   // 3. PUT — update status
@@ -315,16 +346,24 @@ export async function handleInternalFeedback(
       );
     }
 
-    const updated = await updateFeedbackStatus(env.DB, parseInt(idParam, 10), statusParam as FeedbackStatus);
-    if (!updated) {
+    try {
+      const updated = await updateFeedbackStatus(env.DB, parseInt(idParam, 10), statusParam as FeedbackStatus);
+      if (!updated) {
+        return jsonResponse(
+          { success: false, error: { code: 'NOT_FOUND', message: `Feedback entry with id ${idParam} not found.` } },
+          404,
+          noAuthHeaders,
+        );
+      }
+
+      return jsonResponse({ success: true }, 200, noAuthHeaders);
+    } catch {
       return jsonResponse(
-        { success: false, error: { code: 'NOT_FOUND', message: `Feedback entry with id ${idParam} not found.` } },
-        404,
+        { success: false, error: { code: 'INTERNAL_ERROR', message: 'Failed to update feedback status.' } },
+        500,
         noAuthHeaders,
       );
     }
-
-    return jsonResponse({ success: true }, 200, noAuthHeaders);
   }
 
   return jsonResponse(

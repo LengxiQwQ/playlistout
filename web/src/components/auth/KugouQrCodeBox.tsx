@@ -59,7 +59,13 @@ export const KugouQrCodeBox: React.FC<KugouQrCodeBoxProps> = ({
           <div style={{ color: 'var(--status-error-text)', fontWeight: 600, fontSize: '0.85rem', marginBottom: '0.5rem' }}>
             {t.kugouAuth.loginExpired}
           </div>
-          <MarkerButton variant="paper" onClick={onReload}>
+          <MarkerButton
+            variant="paper"
+            onClick={(e) => {
+              e.stopPropagation();
+              onReload();
+            }}
+          >
             {t.kugouAuth.refreshQr}
           </MarkerButton>
         </div>

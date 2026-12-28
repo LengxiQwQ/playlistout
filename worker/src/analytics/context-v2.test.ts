@@ -112,7 +112,7 @@ describe('Analytics V2 request context', () => {
     expect(ctx.clientId).toBe('anonymous_api');
   });
 
-  it('bounds unknown plugins and rejects unbounded version/host values', () => {
+  it('bounds unknown plugins and rejects non-SemVer version and unknown host values', () => {
     const ctx = createAnalyticsRequestContextV2(request({
       'X-PlaylistOut-Client-Type': 'plugin',
       'X-PlaylistOut-Client-Id': 'made-up-plugin-user-123',
@@ -124,6 +124,28 @@ describe('Analytics V2 request context', () => {
     expect(ctx.clientId).toBe('unknown_plugin');
     expect(ctx.clientVersion).toBeNull();
     expect(ctx.hostPlatform).toBe('unknown');
+
+    // Arbitrary attacker tokens without spaces must also be rejected by strict SemVer regex
+    const ctxNoise = createAnalyticsRequestContextV2(request({
+      'X-PlaylistOut-Client-Type': 'plugin',
+      'X-PlaylistOut-Client-Id': 'musicfree',
+      'X-PlaylistOut-Client-Version': 'attacker_uuid_12345',
+    }));
+    expect(ctxNoise.clientVersion).toBeNull();
+
+    const ctxBuildMeta = createAnalyticsRequestContextV2(request({
+      'X-PlaylistOut-Client-Type': 'plugin',
+      'X-PlaylistOut-Client-Id': 'musicfree',
+      'X-PlaylistOut-Client-Version': '1.2.3+user_tracking_id',
+    }));
+    expect(ctxBuildMeta.clientVersion).toBeNull();
+
+    const ctxPreRelease = createAnalyticsRequestContextV2(request({
+      'X-PlaylistOut-Client-Type': 'plugin',
+      'X-PlaylistOut-Client-Id': 'musicfree',
+      'X-PlaylistOut-Client-Version': '2.3.0-beta.1',
+    }));
+    expect(ctxPreRelease.clientVersion).toBe('2.3.0-beta.1');
   });
 
   it('keeps ordinary API tools in product traffic but marks real crawlers automated', () => {

@@ -1,5 +1,6 @@
 import type { Playlist } from '../../api/types';
-import { API_BASE_URL, REMOTE_API_BASE_URL } from '../../api/client';
+import { API_BASE_URL, DEFAULT_API_TIMEOUT_MS, fetchWithTimeout, REMOTE_API_BASE_URL } from '../../api/client';
+import { isPartialPlaylist } from '../../utils/export/helpers';
 
 export const SOUNDIIZ_MAX_TRACKS = 200;
 
@@ -33,11 +34,35 @@ function getTrackIsrc(track: { isrc?: string }): string | undefined {
   return undefined;
 }
 
+function splitTrackArtists(artist?: string): string[] {
+  const trimmed = artist?.trim();
+  if (!trimmed) return [];
+  if (trimmed.includes(', ')) {
+    return trimmed
+      .split(', ')
+      .map((s) => s.trim())
+      .filter(Boolean);
+  }
+  if (trimmed.includes(' / ')) {
+    return trimmed
+      .split(' / ')
+      .map((s) => s.trim())
+      .filter(Boolean);
+  }
+  if (trimmed.includes('、')) {
+    return trimmed
+      .split('、')
+      .map((s) => s.trim())
+      .filter(Boolean);
+  }
+  return [trimmed];
+}
+
 export function buildSoundiizMigrationPayload(
   playlist: Playlist,
   destination: SoundiizDestination,
 ) {
-  const isPartial = playlist.tracks.length < playlist.trackCount;
+  const isPartial = isPartialPlaylist(playlist);
 
   return {
     title: playlist.name,
@@ -50,9 +75,7 @@ export function buildSoundiizMigrationPayload(
     loadedTrackCount: playlist.tracks.length,
     isPartial,
     tracks: playlist.tracks.map((track) => {
-      const artistsList = track.artist
-        ? track.artist.split(',').map((s) => s.trim()).filter(Boolean)
-        : [];
+      const artistsList = splitTrackArtists(track.artist);
       return {
         title: track.title,
         artists: artistsList,
@@ -84,14 +107,18 @@ async function requestMigration(
   playlist: Playlist,
   destination: SoundiizDestination,
 ): Promise<SoundiizMigrationResult> {
-  const response = await fetch(`${endpointBase}/api/migrate/soundiiz`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Accept: 'application/json',
+  const response = await fetchWithTimeout(
+    `${endpointBase}/api/migrate/soundiiz`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      body: JSON.stringify(buildSoundiizMigrationPayload(playlist, destination)),
     },
-    body: JSON.stringify(buildSoundiizMigrationPayload(playlist, destination)),
-  });
+    DEFAULT_API_TIMEOUT_MS,
+  );
 
   let body: MigrationApiResponse | null = null;
   try {

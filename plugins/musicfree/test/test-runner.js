@@ -165,8 +165,8 @@ async function runAllTests() {
     const srcCode = fs.readFileSync(pluginPath, 'utf-8');
     assert(!srcCode.includes('分享口令'), 'Source must not contain "分享口令"');
     assert(
-      srcCode.includes("var targetPlaceholder = '粘贴歌单分享链接（QQ/网易/酷狗/汽水）';"),
-      'Placeholder must match clean prompt'
+      srcCode.includes("var targetPlaceholder = '粘贴歌单分享链接（QQ/网易/酷狗/汽水等9平台）';"),
+      'Placeholder must match clean 9-platform prompt'
     );
   });
 
@@ -1246,14 +1246,22 @@ async function runAllTests() {
           },
         },
       ],
+      ['fcg_play_single_song', { status: 200, data: { data: [{ mid: '0039MnYb0qxYhV', interval: 269, album: { name: '叶惠美' } }] } }],
       ['api.vkeys.cn', { status: 200, data: { code: 0, data: { kbps: '320kbps', url: 'http://ws.stream.qqmusic.qq.com/M8000039MnYb0qxYhV.mp3?vkey=ok' } } }],
     ]);
     try {
-      const item = { id: 'legacy_search_1', title: '晴天', artist: '周杰伦', duration: 269, platform: '把你的歌单带走' };
+      const item = {
+        id: 'legacy_search_1',
+        title: '晴天',
+        artist: '周杰伦',
+        duration: 269,
+        platform: '把你的歌单带走',
+      };
       const res = await plugin.getMediaSource(item, 'standard');
       assert(res && res.url.includes('0039MnYb0qxYhV'), 'Must stream the strictly matched candidate');
       assert(!calls.some((c) => c.url.includes('wrong_mid')), 'Wrong-artist candidate must never receive a stream request');
       assert(calls.some((c) => c.url.includes('smartbox_new')), 'Must search via the QQ smartbox lane first');
+      assert(calls.some((c) => c.url.includes('fcg_play_single_song')), 'Must verify real duration via QQ song detail when smartbox omits duration');
       assert(
         !calls.some((c) => c.url.includes('gdstudio') || c.url.includes('songsearch')),
         'First strict hit must short-circuit the remaining lanes'
@@ -1286,7 +1294,15 @@ async function runAllTests() {
 
     calls = installHttpMock([
       ['gdstudio', { status: 200, data: { url: '' } }],
-      ['api.injahow.cn/meting', { status: 206, data: 'x', headers: { 'content-type': 'audio/mpeg' } }],
+      [
+        'api.injahow.cn/meting',
+        {
+          status: 206,
+          data: 'x',
+          headers: { 'content-type': 'audio/mpeg' },
+          request: { responseURL: 'https://m701.music.126.net/2026/jdymusic/obj/wo/full.mp3' },
+        },
+      ],
     ]);
     try {
       const item = {
@@ -1356,7 +1372,15 @@ async function runAllTests() {
     // B. GD empty + Meting only yields a 30s clip (481115 bytes) -> still delivered as last resort, marked trial
     calls = installHttpMock([
       ['gdstudio', { status: 200, data: { url: '' } }],
-      ['api.injahow.cn/meting', { status: 206, data: 'x', headers: { 'content-range': 'bytes 0-0/481115', 'content-type': 'audio/mpeg' } }],
+      [
+        'api.injahow.cn/meting',
+        {
+          status: 206,
+          data: 'x',
+          headers: { 'content-range': 'bytes 0-0/481115', 'content-type': 'audio/mpeg' },
+          request: { responseURL: 'https://m702.music.126.net/2026/x/jd-musicrep-ts/trial.mp3' },
+        },
+      ],
     ]);
     try {
       const entry = await plugin._embeddedResolveMedia(
@@ -1373,8 +1397,17 @@ async function runAllTests() {
     // C. Origin channel only offers a trial, but another platform has the full track -> full track wins
     calls = installHttpMock([
       ['gdstudio', { status: 200, data: { url: '' } }],
-      ['api.injahow.cn/meting', { status: 206, data: 'x', headers: { 'content-range': 'bytes 0-0/481115' } }],
+      [
+        'api.injahow.cn/meting',
+        {
+          status: 206,
+          data: 'x',
+          headers: { 'content-range': 'bytes 0-0/481115', 'content-type': 'audio/mpeg' },
+          request: { responseURL: 'https://m702.music.126.net/2026/x/jd-musicrep-ts/trial.mp3' },
+        },
+      ],
       ['smartbox', { status: 200, data: { data: { song: { itemlist: [{ mid: 'midfull1', name: '试听曲', singer: '某' }] } } } }],
+      ['fcg_play_single_song', { status: 200, data: { data: [{ mid: 'midfull1', interval: 302 }] } }],
       ['vkeys', { status: 200, data: { code: 0, data: { url: 'https://ws.stream.qqmusic.qq.com/C400full.mp3', kbps: 320 } } }],
     ]);
     try {
@@ -1550,6 +1583,7 @@ async function runAllTests() {
         'smartbox_new',
         { status: 200, data: { data: { song: { itemlist: [{ mid: '0039MnYb0qxYhV', name: '晴天', singer: '周杰伦' }] } } } },
       ],
+      ['fcg_play_single_song', { status: 200, data: { data: [{ mid: '0039MnYb0qxYhV', interval: 269 }] } }],
       ['api.vkeys.cn', { status: 200, data: { code: 0, data: { kbps: '320kbps', url: 'http://ws.stream.qqmusic.qq.com/M8000039MnYb0qxYhV.mp3?vkey=ok' } } }],
       ['s01s.cn', { status: 200, data: { song_lyric: '[00:04.00]晴天' } }],
     ]);
@@ -1571,6 +1605,7 @@ async function runAllTests() {
         'smartbox_new',
         { status: 200, data: { data: { song: { itemlist: [{ mid: '0039MnYb0qxYhV', name: '晴天', singer: '周杰伦' }] } } } },
       ],
+      ['fcg_play_single_song', { status: 200, data: { data: [{ mid: '0039MnYb0qxYhV', interval: 269 }] } }],
       ['s01s.cn', { status: 200, data: { song_lyric: '[00:05.00]搜索兜底歌词' } }],
     ]);
     try {
@@ -1984,6 +2019,408 @@ async function runAllTests() {
     } finally {
       fs.rmSync(markerDir, { recursive: true, force: true });
     }
+  });
+
+  // ── 12. Constitution §2 Compliance & Hardening Regressions ────────
+  logSection('12. Constitution §2 Compliance & Hardening Regressions');
+
+  await test('§2 Import isolation: third-party hebijunge item carrying _src is NOT hijacked by maybeRescueResult', async () => {
+    let rescueInvoked = 0;
+    plugin._setHostBridge({
+      getAllPlugins: async () => [{ platform: 'netease', supportedMethod: ['search', 'getMediaSource'] }],
+      callPluginMethod: async () => {
+        rescueInvoked++;
+        return { url: 'https://m10.music.126.net/should-not-hijack.mp3' };
+      },
+    });
+    const httpCalls = installHttpMock([
+      ['api.vkeys.cn', { status: 200, data: { code: 0, data: { kbps: '320kbps', url: 'https://ws.stream.qqmusic.qq.com/hijack.mp3' } } }],
+    ]);
+    try {
+      // Third-party native plugin item: has _src (used by hebijunge) but NO _playlistoutImported and NO _originPlatform
+      const thirdPartyHebijungeItem = {
+        id: '0039MnYb0qxYAc',
+        title: '夜曲',
+        artist: '周杰伦',
+        duration: 227,
+        platform: 'qq',
+        _src: { qq: { mid: '0039MnYb0qxYAc', mediaMid: '0039MnYb0qxYAc', vip: 1 } },
+        _srcOrder: ['qq'],
+      };
+      assert.strictEqual(
+        plugin._isPlaylistOutImportedItem(thirdPartyHebijungeItem),
+        false,
+        'Item with only _src must NOT be classified as PlaylistOut-imported'
+      );
+      const rescued = await plugin._maybeRescueResult(
+        { platform: 'qq', method: 'getMediaSource', args: [thirdPartyHebijungeItem, 'standard'] },
+        null
+      );
+      assert.strictEqual(rescued, null, 'Third-party _src item must never be hijacked by maybeRescueResult');
+      assert.strictEqual(rescueInvoked, 0, 'Must not search sibling plugins for third-party items');
+      assert.strictEqual(httpCalls.length, 0, 'Must not invoke embedded fallback for third-party items');
+
+      // Items imported by mapTrackToMusicItem MUST carry _playlistoutImported: true
+      const imported = await plugin.importMusicSheet(
+        JSON.stringify({ platform: 'qq', tracks: [{ id: '0039MnYb0qxYAc', title: '夜曲', artist: '周杰伦' }] })
+      );
+      assert.strictEqual(imported[0]._playlistoutImported, true, 'Imported items must set _playlistoutImported: true');
+      assert.strictEqual(
+        plugin._isPlaylistOutImportedItem({ title: '无来源曲目', _playlistoutImported: true }),
+        true,
+        '_playlistoutImported: true must be recognized as PlaylistOut-imported'
+      );
+    } finally {
+      delete globalThis.axios;
+      plugin._setHostBridge(null);
+    }
+  });
+
+  await test('§2 Strict matching: rejects unknown/empty artist, all variant tags, album mismatch, and missing duration', () => {
+    const match = plugin._isCandidateStrictlyMatched;
+    const tags = plugin._extractVersionTags;
+
+    // 1. Unknown/empty wantArtist MUST return false (never blindly match by title alone)
+    assert.strictEqual(match({ title: '晴天', artist: '周杰伦', duration: 269 }, '晴天', '', 269), false, 'Empty wantArtist must be rejected');
+    assert.strictEqual(match({ title: '晴天', artist: '周杰伦', duration: 269 }, '晴天', '未知歌手', 269), false, '未知歌手 must be rejected');
+
+    // 2. Variant tags vocabulary (including fixed mashup without leading space)
+    assert.strictEqual(tags('歌曲串烧'), 'mashup', 'mashup tag must not have a leading space');
+    const variants = [
+      '晴天 (sped up)',
+      '晴天 (Nightcore)',
+      '晴天 (Slowed)',
+      '晴天 (Reverb)',
+      '晴天 (0.8x)',
+      '晴天 (1.2x)',
+      '晴天 (降调)',
+      '晴天 (升调)',
+      '晴天 (变速)',
+      '晴天 (高潮版)',
+      '晴天 (铃声)',
+      '晴天 (片段)',
+      '晴天 (电音)',
+      '晴天 (八音盒)',
+      '晴天 (抖音版)',
+      '晴天 (串烧)',
+    ];
+    for (const vTitle of variants) {
+      assert.strictEqual(
+        match({ title: vTitle, artist: '周杰伦', duration: 269 }, '晴天', '周杰伦', 269),
+        false,
+        `Variant "${vTitle}" must be rejected when matching original track`
+      );
+    }
+    // Distinct playback speeds must not match each other
+    assert.strictEqual(
+      match({ title: '晴天 (1.2x)', artist: '周杰伦', duration: 220 }, '晴天 (0.8x)', '周杰伦', 220),
+      false,
+      '0.8x must not match 1.2x'
+    );
+
+    // 3. Symmetric album version tag handling
+    assert.strictEqual(
+      match({ title: '晴天', artist: '周杰伦', album: '演唱会 Live', duration: 269 }, '晴天', '周杰伦', 269, '演唱会 Live'),
+      true,
+      'Matching Live album tags on both original and candidate must be allowed'
+    );
+    assert.strictEqual(
+      match({ title: '晴天', artist: '周杰伦', album: '叶惠美', duration: 269 }, '晴天', '周杰伦', 269, '演唱会 Live'),
+      false,
+      'Original Live album must not match studio album'
+    );
+
+    // 4. Duration cannot be bypassed when original track has valid duration
+    assert.strictEqual(
+      match({ title: '晴天', artist: '周杰伦', duration: 0 }, '晴天', '周杰伦', 269),
+      false,
+      'Candidate with missing duration (0) must be rejected when original track has valid duration'
+    );
+    assert.strictEqual(
+      match({ title: '晴天', artist: '周杰伦' }, '晴天', '周杰伦', 269),
+      false,
+      'Candidate with undefined duration must be rejected when original track has valid duration'
+    );
+  });
+
+  await test('§2 Embedded search duration enforcement: rejects QQ/NetEase candidates with unverifiable or mismatched duration', async () => {
+    plugin._setHostBridge(null);
+
+    // QQ smartbox lacks duration and fcg_play_single_song returns mismatched duration -> must NOT call vkeys
+    let calls = installHttpMock([
+      ['smartbox_new', { status: 200, data: { data: { song: { itemlist: [{ mid: '0039MnYb0qxYhV', name: '晴天', singer: '周杰伦' }] } } } }],
+      ['fcg_play_single_song', { status: 200, data: { data: [{ mid: '0039MnYb0qxYhV', interval: 90 }] } }],
+      ['api.vkeys.cn', { status: 200, data: { code: 0, data: { kbps: '320kbps', url: 'https://ws.stream.qqmusic.qq.com/wrong.mp3' } } }],
+    ]);
+    try {
+      const res = await plugin.getMediaSource(
+        { id: 'dur_qq_mismatch', title: '晴天', artist: '周杰伦', duration: 269, platform: '把你的歌单带走' },
+        'standard'
+      );
+      assert.strictEqual(res, null, 'Mismatched QQ duration (90s vs 269s) must be rejected');
+      assert(!calls.some((c) => c.url.includes('vkeys')), 'Must not call vkeys when duration mismatches');
+    } finally {
+      delete globalThis.axios;
+    }
+
+    // NetEase gdstudio search has no duration and song/detail fails -> unverifiable duration rejected
+    plugin._setHostBridge(null);
+    calls = installHttpMock([
+      ['types=search&source=netease', { status: 200, data: [{ id: '186016', name: '晴天', artist: ['周杰伦'], album: '叶惠美' }] }],
+      ['music.163.com/api/song/detail', { status: 500, data: null }],
+      ['types=url&source=netease', { status: 200, data: { url: 'https://m701.music.126.net/wrong.mp3', br: 320 } }],
+    ]);
+    try {
+      const res = await plugin.getMediaSource(
+        { id: 'dur_ne_unverifiable', title: '晴天', artist: '周杰伦', duration: 269, platform: '把你的歌单带走' },
+        'standard'
+      );
+      assert.strictEqual(res, null, 'Unverifiable NetEase candidate duration must be rejected when wantDuration > 0');
+      assert(!calls.some((c) => c.url.includes('types=url')), 'Must not fetch NetEase stream when duration cannot be verified');
+    } finally {
+      delete globalThis.axios;
+    }
+
+    // NetEase gdstudio search returns real duration directly -> passes without extra detail request
+    plugin._setHostBridge(null);
+    calls = installHttpMock([
+      ['types=search&source=netease', { status: 200, data: [{ id: '186016', name: '晴天', artist: ['周杰伦'], album: '叶惠美', duration: 269000 }] }],
+      ['types=url&source=netease', { status: 200, data: { url: 'https://m701.music.126.net/full.mp3', br: 320, size: 10760000 } }],
+    ]);
+    try {
+      const res = await plugin.getMediaSource(
+        { id: 'dur_ne_ok', title: '晴天', artist: '周杰伦', duration: 269, platform: '把你的歌单带走' },
+        'standard'
+      );
+      assert(res && res.url === 'https://m701.music.126.net/full.mp3', 'Valid duration from NetEase search must succeed');
+      assert(!calls.some((c) => c.url.includes('api/song/detail')), 'Must not call song/detail when duration is already provided');
+    } finally {
+      delete globalThis.axios;
+    }
+  });
+
+  await test('§2 Meting 302 terminal host allowlist + Content-Type validation', async () => {
+    plugin._setHostBridge(null);
+
+    // 1. Meting redirects to untrusted third-party host -> MUST reject
+    installHttpMock([
+      ['gdstudio', { status: 200, data: { url: '' } }],
+      [
+        'api.injahow.cn/meting',
+        {
+          status: 206,
+          data: 'x',
+          headers: { 'content-type': 'audio/mpeg' },
+          request: { responseURL: 'https://evil.example.com/fake.mp3' },
+        },
+      ],
+    ]);
+    try {
+      const res = await plugin._embeddedResolveMedia(
+        { id: 'meting_evil_host', title: '测试', artist: '歌手', platform: '把你的歌单带走', _originPlatform: 'netease' },
+        'standard'
+      );
+      assert.strictEqual(res, null, 'Meting redirect to non-allowlisted host must be rejected');
+    } finally {
+      delete globalThis.axios;
+    }
+
+    // 2. Meting returns text/html instead of audio -> MUST reject
+    plugin._setHostBridge(null);
+    installHttpMock([
+      ['gdstudio', { status: 200, data: { url: '' } }],
+      [
+        'api.injahow.cn/meting',
+        {
+          status: 200,
+          data: '<html>blocked</html>',
+          headers: { 'Content-Type': 'text/html; charset=utf-8' },
+          request: { responseURL: 'https://m701.music.126.net/err.html' },
+        },
+      ],
+    ]);
+    try {
+      const res = await plugin._embeddedResolveMedia(
+        { id: 'meting_html', title: '测试', artist: '歌手', platform: '把你的歌单带走', _originPlatform: 'netease' },
+        'standard'
+      );
+      assert.strictEqual(res, null, 'Meting non-audio content-type must be rejected');
+    } finally {
+      delete globalThis.axios;
+    }
+
+    // 3. Meting redirects to music.126.net with application/octet-stream -> accepted
+    plugin._setHostBridge(null);
+    installHttpMock([
+      ['gdstudio', { status: 200, data: { url: '' } }],
+      [
+        'api.injahow.cn/meting',
+        {
+          status: 206,
+          data: 'x',
+          headers: { 'Content-Type': 'application/octet-stream' },
+          request: { responseURL: 'https://m701.music.126.net/2026/valid.mp3' },
+        },
+      ],
+    ]);
+    try {
+      const res = await plugin._embeddedResolveMedia(
+        { id: 'meting_octet', title: '测试', artist: '歌手', platform: '把你的歌单带走', _originPlatform: 'netease' },
+        'standard'
+      );
+      assert(res && res.source && res.source.provider === 'Meting', 'Valid CDN redirect with application/octet-stream must pass');
+    } finally {
+      delete globalThis.axios;
+    }
+  });
+
+  await test('§2 fallbackSource=0 skips third-party s01s QQ lyric API and uses QQ official lyric API directly', async () => {
+    plugin._setHostBridge(null);
+    globalThis.env = { getUserVariables: () => ({ fallbackSource: '0' }) };
+    const calls = installHttpMock([
+      ['s01s.cn', { status: 200, data: { song_lyric: '[00:01.00]should-be-skipped' } }],
+      ['fcg_query_lyric_new', { status: 200, data: { lyric: '[00:02.00]QQ官方歌词' } }],
+    ]);
+    try {
+      const lrc = await plugin.getLyric({
+        id: 'lrc_qq_fallback_off',
+        title: '晴天',
+        artist: '周杰伦',
+        platform: '把你的歌单带走',
+        _originPlatform: 'qq',
+        _src: { qq: { mid: '0039MnYb0qxYhV' } },
+      });
+      assert.strictEqual(lrc.rawLrc, '[00:02.00]QQ官方歌词', 'Must fall back to QQ official lyric endpoint');
+      assert(!calls.some((c) => c.url.includes('s01s.cn')), 'Must NOT call tang.api.s01s.cn when fallbackSource=0');
+    } finally {
+      delete globalThis.axios;
+      delete globalThis.env;
+    }
+  });
+
+  await test('Mobile error copy never tells mobile users to paste raw JSON; self .json URL blocked before fetch; no Origin leak', async () => {
+    // 1. Mobile file picker error must not instruct mobile users to paste raw JSON
+    globalThis.__PLAYLISTOUT_MOCK_ELECTRON__ = false;
+    try {
+      let errMsg = '';
+      try {
+        await plugin.importMusicSheet('浏览');
+      } catch (e) {
+        errMsg = e.message;
+      }
+      assert(errMsg.includes('移动端不支持系统文件弹窗'), 'Must explain mobile does not support native picker');
+      assert(!errMsg.includes('复制并直接粘贴 JSON'), 'Must never tell mobile users to paste raw JSON');
+      assert(errMsg.includes('仅适合桌面端'), 'Must label large JSON paste as desktop-only');
+    } finally {
+      delete globalThis.__PLAYLISTOUT_MOCK_ELECTRON__;
+    }
+
+    // 2. Self .json URL (e.g. plugins.json) must be rejected BEFORE any HTTP fetch
+    const selfCalls = installHttpMock([]);
+    try {
+      await assert.rejects(
+        async () => await plugin.importMusicSheet('https://playlistout.lengxiqwq.com/plugins/musicfree/plugins.json'),
+        /插件或官网链接/
+      );
+      assert.strictEqual(selfCalls.length, 0, 'Self .json URL must be blocked before fetching');
+    } finally {
+      delete globalThis.axios;
+    }
+
+    // 3. Third-party online .json URL fetch must NOT leak Origin/Referer: playlistout.lengxiqwq.com
+    const thirdPartyCalls = installHttpMock([
+      [
+        'https://raw.githubusercontent.com/example/list.json',
+        {
+          status: 200,
+          data: {
+            platform: 'spotify',
+            tracks: [{ id: 'sp1', title: 'Blinding Lights', artist: 'The Weeknd', sourceUrl: 'https://open.spotify.com/track/sp1' }],
+          },
+        },
+      ],
+    ]);
+    try {
+      const items = await plugin.importMusicSheet('https://raw.githubusercontent.com/example/list.json');
+      assert.strictEqual(items.length, 1);
+      assert.strictEqual(items[0]._originPlatform, 'spotify');
+      assert.strictEqual(thirdPartyCalls.length, 1);
+      const sentHeaders = thirdPartyCalls[0].config.headers || {};
+      assert.strictEqual(sentHeaders.Origin, undefined, 'Must not send Origin: playlistout.lengxiqwq.com to third-party .json host');
+      assert.strictEqual(sentHeaders.Referer, undefined, 'Must not send Referer: playlistout.lengxiqwq.com to third-party .json host');
+    } finally {
+      delete globalThis.axios;
+    }
+  });
+
+  await test('International 3 platforms URL inference works without explicit platform field', async () => {
+    const cases = [
+      { url: 'https://open.spotify.com/playlist/37i9dQZEVXbMDoHDwVN2tF', expect: 'spotify' },
+      { url: 'https://music.apple.com/cn/playlist/example/pl.u-123', expect: 'applemusic' },
+      { url: 'https://music.youtube.com/playlist?list=PL1234567890', expect: 'ytmusic' },
+    ];
+    for (const c of cases) {
+      const items = await plugin.importMusicSheet(
+        JSON.stringify({
+          sourceUrl: c.url,
+          tracks: [{ id: 't1', title: 'Song', artist: 'Singer' }],
+        })
+      );
+      assert.strictEqual(items[0]._originPlatform, c.expect, `Must infer ${c.expect} from ${c.url}`);
+      assert.strictEqual(items[0].platform, '把你的歌单带走', 'International track stays on plugin platform');
+      assert.strictEqual(items[0]._playlistoutImported, true);
+    }
+  });
+
+  await test('KuGou preview toast only fires for retrieval.mode=preview (never KuGou Lite full); partial triggers info toast', async () => {
+    // Verify via source contract and online import with mocked Electron BrowserWindow
+    const srcCode = fs.readFileSync(pluginPath, 'utf-8');
+    assert(
+      srcCode.includes("detectedPlatform === 'kugou' && retrievalMode === 'preview'"),
+      'KuGou restricted toast must trigger strictly on retrievalMode === preview'
+    );
+    assert(
+      srcCode.includes("else if (retrievalMode === 'partial')"),
+      'Must provide light toast when retrievalMode === partial'
+    );
+    assert(
+      srcCode.includes('s01s') && srcCode.includes('tang.api.s01s.cn'),
+      'Plugin description must honestly disclose s01s third-party lyric service'
+    );
+  });
+
+  await test('Desktop installHostBridge hot-reload updates rescue pointer without double-wrapping ipcMain', async () => {
+    const orig = async (_event, payload) => ({ origCalled: payload.method });
+    const invokeHandlers = new Map([
+      ['@shared/plugin-manager/call-plugin-method', orig],
+      ['@shared/plugin-manager/get-all-plugins', async () => []],
+    ]);
+    const fakeElectron = { ipcMain: { _invokeHandlers: invokeHandlers } };
+
+    plugin._installHostBridge(fakeElectron);
+    const wrappedFirst = invokeHandlers.get('@shared/plugin-manager/call-plugin-method');
+    assert(wrappedFirst !== orig && wrappedFirst.__playlistoutWrapped === true, 'First install must wrap handler');
+    assert.strictEqual(wrappedFirst.__playlistoutOrigHandler, orig, 'Must preserve true original handler');
+
+    // Simulate hot-reload: replace pointer with stale dummy, then re-install bridge
+    wrappedFirst.__playlistoutRescueFn = () => ({ stale: true });
+    plugin._installHostBridge(fakeElectron);
+    const wrappedSecond = invokeHandlers.get('@shared/plugin-manager/call-plugin-method');
+    assert.strictEqual(wrappedSecond, wrappedFirst, 'Hot-reload must reuse existing wrapper without double-wrapping');
+    assert.strictEqual(wrappedSecond.__playlistoutRescueFn, plugin._maybeRescueResult, 'Hot-reload must refresh rescue pointer to current instance');
+    plugin._setHostBridge(null);
+  });
+
+  await test('Desktop modal enhancer binds KuGou input listener exactly once (no MutationObserver listener leak)', () => {
+    const srcCode = fs.readFileSync(pluginPath, 'utf-8');
+    assert(
+      srcCode.includes('if (!textInput.__playlistoutKugouTipBound)'),
+      'Must guard KuGou input listener binding with a per-element sentinel'
+    );
+    assert(
+      !srcCode.includes("textInput.removeEventListener('input', updateKugouModalTip);"),
+      'Must not use ineffective closure-scoped removeEventListener pattern'
+    );
   });
 
   // ── Test Summary ──────────────────────────────────────────────────

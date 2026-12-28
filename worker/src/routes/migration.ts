@@ -4,8 +4,12 @@ import { checkDualTrackRateLimit, getClientIp } from '../security/rate-limit';
 import { recordProductEventV2 } from '../analytics/v2-recorder';
 import { getAnalyticsHashSalt, getSessionSigningSecret } from '../env';
 import { readBoundedBody } from './event';
+import { fetchControlledUpstream, readBoundedResponseJson } from '../providers/outbound-http';
 
 const SOUNDIIZ_ENDPOINT = 'https://soundiiz.com/go/import-playlist';
+const SOUNDIIZ_HOSTS: ReadonlySet<string> = new Set(['soundiiz.com']);
+const SOUNDIIZ_TIMEOUT_MS = 15_000;
+const SOUNDIIZ_MAX_RESPONSE_BYTES = 1024 * 1024;
 const SOUNDIIZ_MAX_TRACKS = 200;
 const MAX_BODY_BYTES = 256 * 1024;
 
@@ -180,10 +184,10 @@ export async function handleSoundiizMigration(
     );
   }
 
-  let body: MigrationRequestBody;
+  let parsedJson: unknown;
   try {
     const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: false }).decode(bounded.buffer);
-    body = JSON.parse(text) as MigrationRequestBody;
+    parsedJson = JSON.parse(text);
   } catch {
     return jsonResponse(
       {
@@ -194,6 +198,19 @@ export async function handleSoundiizMigration(
       responseHeaders,
     );
   }
+
+  if (!parsedJson || typeof parsedJson !== 'object' || Array.isArray(parsedJson)) {
+    return jsonResponse(
+      {
+        success: false,
+        error: { code: 'INVALID_INPUT', message: 'Request body must be a JSON object.' },
+      },
+      400,
+      responseHeaders,
+    );
+  }
+
+  const body = parsedJson as MigrationRequestBody;
 
   const title = cleanString(body.title, 200);
   const description = cleanString(body.description, 800);
@@ -264,26 +281,38 @@ export async function handleSoundiizMigration(
   );
 
   try {
-    const upstreamResponse = await fetch(SOUNDIIZ_ENDPOINT, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
-        'User-Agent': PLAYLISTOUT_USER_AGENT,
+    const upstreamResponse = await fetchControlledUpstream(
+      SOUNDIIZ_ENDPOINT,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+          'User-Agent': PLAYLISTOUT_USER_AGENT,
+        },
+        body: JSON.stringify({
+          title,
+          sourceName: 'Playlist Out',
+          sourceLogo: 'https://playlistout.lengxiqwq.com/logo-180.png',
+          ...(description ? { description } : {}),
+          ...(destination ? { destination } : {}),
+          tracklist,
+        }),
       },
-      body: JSON.stringify({
-        title,
-        sourceName: 'Playlist Out',
-        sourceLogo: 'https://playlistout.lengxiqwq.com/logo-180.png',
-        ...(description ? { description } : {}),
-        ...(destination ? { destination } : {}),
-        tracklist,
-      }),
-    });
+      {
+        allowedHosts: SOUNDIIZ_HOSTS,
+        timeoutMs: SOUNDIIZ_TIMEOUT_MS,
+        label: 'Soundiiz',
+      },
+    );
 
     let upstreamBody: any = null;
     try {
-      upstreamBody = await upstreamResponse.json();
+      upstreamBody = await readBoundedResponseJson(
+        upstreamResponse,
+        'Soundiiz',
+        SOUNDIIZ_MAX_RESPONSE_BYTES,
+      );
     } catch {
       upstreamBody = null;
     }

@@ -124,4 +124,50 @@ describe('MigrationPanel', () => {
     });
   });
 
+  it('keeps HelpTooltip open on mobile focus+click tap and closes on Escape', () => {
+    render(<MigrationPanel playlist={playlist} />);
+
+    const help = screen.getByRole('button', { name: '查看 Soundiiz 使用说明' });
+
+    // Simulate mobile tap firing focus immediately before click
+    fireEvent.focus(help);
+    fireEvent.click(help);
+    expect(screen.getByRole('tooltip')).toBeInTheDocument();
+
+    // Pressing Escape closes the tooltip
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+
+    // Pointer click opens and second click toggles closed
+    fireEvent.pointerDown(help, { pointerType: 'touch' });
+    fireEvent.focus(help);
+    fireEvent.click(help);
+    expect(screen.getByRole('tooltip')).toBeInTheDocument();
+
+    fireEvent.click(help);
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+  });
+
+  it('clears errorMessage when switching to a different playlist', async () => {
+    vi.spyOn(window, 'open').mockReturnValue(null);
+    vi.mocked(createSoundiizMigration).mockRejectedValueOnce(new Error('Service down'));
+
+    const { rerender } = render(<MigrationPanel playlist={playlist} />);
+    fireEvent.click(screen.getByRole('button', { name: '一键迁移' }));
+
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+
+    rerender(
+      <MigrationPanel
+        playlist={{
+          ...playlist,
+          id: '456',
+          name: '新歌单',
+        }}
+      />,
+    );
+
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
 });

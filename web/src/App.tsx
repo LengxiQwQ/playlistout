@@ -14,7 +14,7 @@ import { DeveloperPanel } from './components/developer/DeveloperPanel';
 import { StatsJournal, RunningDaysStamp } from './components/stats/StatsJournal';
 import { Footer } from './components/layout/Footer';
 import { ModalShellFallback } from './components/ui/ModalShellFallback';
-import { loadKugouAuthModal } from './components/auth/LazyKugouAuthModal';
+import { LazyKugouAuthModal, loadKugouAuthModal } from './components/auth/LazyKugouAuthModal';
 import { scheduleStaggeredIdlePrefetch } from './utils/export/prefetch';
 import { PinboardLayout } from './components/layout/PinboardLayout';
 import { TimelineLayout } from './components/layout/TimelineLayout';
@@ -52,6 +52,8 @@ export const AppContent: React.FC = () => {
   const [isPrivacyOpen, setIsPrivacyOpen] = useState(false);
   const [hasOpenedPrivacy, setHasOpenedPrivacy] = useState(false);
   const [hasOpenedDisambiguation, setHasOpenedDisambiguation] = useState(false);
+  const [isKugouAuthOpen, setIsKugouAuthOpen] = useState(false);
+  const [hasOpenedKugouAuth, setHasOpenedKugouAuth] = useState(false);
   const { language } = useTranslation();
 
   const { viewMode, setViewMode, saveScrollPosition, returnToBatch, resetViewMode } = useViewMode('single');
@@ -90,7 +92,7 @@ export const AppContent: React.FC = () => {
   const {
     inputUrl, setInputUrl, state, setState, playlist, userPlaylists,
     error, feedbackSubmitted, handleParse, handleReload,
-    handleReset, handleCancelParse, handleRetry, handleQuickSample, handleLookupFallbackUser,
+    handleReset, handleCancelParse, cancelInFlight, handleRetry, handleQuickSample, handleLookupFallbackUser,
     handleFeedback, handleSwitchChannel,
     handleViewAllUserPlaylists, handleDrilldownToSingle,
     handleSelectDisambiguationPlaylist, handleSelectDisambiguationUser,
@@ -124,9 +126,29 @@ export const AppContent: React.FC = () => {
   }, [language]);
 
   const handleReturnToBatch = useCallback(() => {
+    cancelInFlight();
     setState('success');
     returnToBatch(Boolean(userPlaylists));
-  }, [setState, returnToBatch, userPlaylists]);
+  }, [cancelInFlight, setState, returnToBatch, userPlaylists]);
+
+  const handleOpenKugouAuth = useCallback(() => {
+    setHasOpenedKugouAuth(true);
+    setIsKugouAuthOpen(true);
+  }, []);
+
+  const handleCloseKugouAuth = useCallback(() => {
+    setIsKugouAuthOpen(false);
+  }, []);
+
+  const handleKugouAuthSuccess = useCallback(() => {
+    if (state === 'error') {
+      handleRetry();
+    } else if (viewMode === 'single' && playlist) {
+      handleReload();
+    } else if (inputUrl.trim()) {
+      void handleParse();
+    }
+  }, [state, handleRetry, viewMode, playlist, handleReload, inputUrl, handleParse]);
 
   const handleClearInput = useCallback(() => {
     setInputUrl('');
@@ -185,6 +207,7 @@ export const AppContent: React.FC = () => {
           onViewAllUserPlaylists={handleViewAllUserPlaylists}
           inlineError={state === 'error' ? error : null}
           onRetry={handleRetry}
+          onOpenKugouAuth={handleOpenKugouAuth}
           onLookupUser={handleLookupFallbackUser}
           onFeedback={handleFeedback}
           feedbackSubmitted={feedbackSubmitted}
@@ -196,11 +219,13 @@ export const AppContent: React.FC = () => {
     (state === 'success' || state === 'loading' || state === 'error') && viewMode === 'batch' && userPlaylists ? (
       <Suspense fallback={<ResultPaperFallback />}>
         <LazyUserPlaylistsPaper
+          key={`${userPlaylists.platform}:${userPlaylists.userId}`}
           userData={userPlaylists}
           onReset={handleReset}
           onSelectSinglePlaylist={handleDrilldownToSingle}
           inlineError={state === 'error' ? error : null}
           onRetry={handleRetry}
+          onOpenKugouAuth={handleOpenKugouAuth}
           onLookupUser={handleLookupFallbackUser}
           onFeedback={handleFeedback}
           feedbackSubmitted={feedbackSubmitted}
@@ -269,6 +294,16 @@ export const AppContent: React.FC = () => {
             candidates={disambiguationCandidates}
             onSelectPlaylist={handleSelectDisambiguationPlaylist}
             onSelectUserPlaylists={handleSelectDisambiguationUser}
+          />
+        </Suspense>
+      )}
+
+      {(isKugouAuthOpen || hasOpenedKugouAuth) && (
+        <Suspense fallback={isKugouAuthOpen ? <ModalShellFallback maxWidth="480px" /> : null}>
+          <LazyKugouAuthModal
+            isOpen={isKugouAuthOpen}
+            onClose={handleCloseKugouAuth}
+            onSuccess={handleKugouAuthSuccess}
           />
         </Suspense>
       )}

@@ -1,5 +1,10 @@
 import type { Playlist } from '../../models/playlist';
 import { ProviderError } from '../../models/playlist';
+import {
+  discardResponseBody,
+  fetchControlledUpstream,
+  readBoundedResponseJson,
+} from '../outbound-http';
 import { collectTracksSafely, resolvePartialRetrieval } from '../partial';
 import {
   type RawQishuiMediaResource,
@@ -36,56 +41,16 @@ interface RawQishuiDetailResponse {
   media_resources?: RawQishuiMediaResource[];
 }
 
-/**
- * Fetch with timeout and strict host allowlist helper.
- */
 async function fetchWithTimeout(
   url: string,
   init: RequestInit,
   timeoutMs: number = FETCH_TIMEOUT_MS,
 ): Promise<Response> {
-  try {
-    const parsed = new URL(url);
-    if (!ALLOWED_QISHUI_HOSTS.has(parsed.hostname)) {
-      throw new ProviderError(
-        'FORBIDDEN',
-        `Outbound request to unauthorized host ${parsed.hostname} is strictly prohibited.`,
-        403,
-      );
-    }
-  } catch (err) {
-    if (err instanceof ProviderError) throw err;
-    throw new ProviderError('INVALID_INPUT', 'Malformed upstream request URL.', 400);
-  }
-
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
-
-  try {
-    const response = await fetch(url, {
-      ...init,
-      signal: controller.signal,
-    });
-    return response;
-  } catch (err: unknown) {
-    if (err instanceof ProviderError) {
-      throw err;
-    }
-    if (err instanceof Error && err.name === 'AbortError') {
-      throw new ProviderError(
-        'UPSTREAM_TIMEOUT',
-        `Request to Qishui Music timed out after ${timeoutMs}ms.`,
-        504,
-      );
-    }
-    throw new ProviderError(
-      'UPSTREAM_ERROR',
-      `Failed to connect to Qishui Music: ${err instanceof Error ? err.message : String(err)}`,
-      502,
-    );
-  } finally {
-    clearTimeout(timeoutId);
-  }
+  return fetchControlledUpstream(url, init, {
+    allowedHosts: ALLOWED_QISHUI_HOSTS,
+    timeoutMs,
+    label: 'Qishui Music',
+  });
 }
 
 /**
@@ -124,6 +89,7 @@ export async function fetchQishuiPlaylist(
   );
 
   if (!response.ok) {
+    await discardResponseBody(response);
     if (response.status === 404) {
       throw new ProviderError(
         'PLAYLIST_NOT_FOUND',
@@ -138,12 +104,7 @@ export async function fetchQishuiPlaylist(
     );
   }
 
-  let data: RawQishuiDetailResponse;
-  try {
-    data = await response.json();
-  } catch {
-    throw new ProviderError('PARSE_ERROR', 'Failed to parse Qishui upstream JSON response.', 502);
-  }
+  const data = await readBoundedResponseJson<RawQishuiDetailResponse>(response, 'Qishui');
 
   if (!data.playlist) {
     throw new ProviderError(
@@ -163,9 +124,12 @@ export async function fetchQishuiPlaylist(
   if (targetChannel === 'douyin') {
     const ownerId = String(playlistMeta.owner!.id).trim();
     const allAwemeItems: RawAwemeMusic[] = [];
+    const seenCursors = new Set<string>(['0']);
     let awemeCursor = '0';
     let awemePage = 0;
     let paginationIncomplete = false;
+    let reachedNaturalEnd = false;
+    let awemeReportedTotal = 0;
 
     while (awemePage < MAX_AWEME_PAGES) {
       awemePage++;
@@ -191,6 +155,7 @@ export async function fetchQishuiPlaylist(
       }
 
       if (!awemeRes.ok) {
+        await discardResponseBody(awemeRes);
         if (allAwemeItems.length > 0) {
           paginationIncomplete = true;
           break;
@@ -204,35 +169,59 @@ export async function fetchQishuiPlaylist(
 
       let awemeData: any;
       try {
-        awemeData = await awemeRes.json();
-      } catch {
+        awemeData = await readBoundedResponseJson(awemeRes, 'Douyin');
+      } catch (err) {
         if (allAwemeItems.length > 0) {
           paginationIncomplete = true;
           break;
         }
+        if (err instanceof ProviderError) throw err;
         throw new ProviderError('PARSE_ERROR', 'Failed to parse Douyin upstream JSON response.', 502);
       }
 
-      const items: RawAwemeMusic[] = Array.isArray(awemeData.mc_list) ? awemeData.mc_list : [];
+      if (typeof awemeData?.total === 'number' && awemeData.total > awemeReportedTotal) {
+        awemeReportedTotal = awemeData.total;
+      }
+
+      const items: RawAwemeMusic[] = Array.isArray(awemeData?.mc_list) ? awemeData.mc_list : [];
       allAwemeItems.push(...items);
 
-      const hasMore = Boolean(awemeData.has_more);
-      const nextCursor = awemeData.cursor !== undefined && awemeData.cursor !== null ? String(awemeData.cursor) : '';
+      const hasMore = Boolean(awemeData?.has_more);
+      const nextCursor =
+        awemeData?.cursor !== undefined && awemeData?.cursor !== null ? String(awemeData.cursor) : '';
 
-      if (!hasMore || !nextCursor || nextCursor === awemeCursor || items.length === 0) {
+      if (!hasMore) {
+        reachedNaturalEnd = true;
         break;
       }
+
+      if (!nextCursor || seenCursors.has(nextCursor) || items.length === 0) {
+        throw new ProviderError(
+          'INCOMPLETE_PLAYLIST',
+          '抖音收藏分页游标停滞或重放，已中止以防死循环。',
+          502,
+          { page: awemePage, cursor: nextCursor, actualCount: allAwemeItems.length },
+        );
+      }
+
+      seenCursors.add(nextCursor);
       awemeCursor = nextCursor;
     }
 
-    if (awemePage >= MAX_AWEME_PAGES) {
+    if (!reachedNaturalEnd && !paginationIncomplete) {
       paginationIncomplete = true;
     }
+
+    const metaExpected =
+      typeof playlistMeta.count_tracks === 'number' && playlistMeta.count_tracks > 0
+        ? playlistMeta.count_tracks
+        : 0;
+    const expectedCount = Math.max(awemeReportedTotal, metaExpected, allAwemeItems.length);
 
     const { tracks, skippedCount } = collectTracksSafely(allAwemeItems, normalizeAwemeMusicTrack);
     const { trackCount, retrieval } = resolvePartialRetrieval({
       tracks,
-      expectedCount: tracks.length,
+      expectedCount,
       skippedCount,
       paginationIncomplete,
       emptyPlaylistMessage: '未取得有效的抖音收藏曲目。',
@@ -251,11 +240,22 @@ export async function fetchQishuiPlaylist(
   const firstMedias = Array.isArray(data.media_resources) ? data.media_resources : [];
   allMediaResources.push(...firstMedias);
 
+  const seenCursors = new Set<string>(['0']);
   let hasMore = Boolean(data.has_more);
   let nextCursor = data.next_cursor !== undefined && data.next_cursor !== null ? String(data.next_cursor) : '';
   let paginationIncomplete = false;
 
-  while (hasMore && nextCursor && nextCursor !== cursor && page < MAX_PAGES) {
+  if (hasMore && (!nextCursor || seenCursors.has(nextCursor) || firstMedias.length === 0)) {
+    throw new ProviderError(
+      'INCOMPLETE_PLAYLIST',
+      '汽水音乐分页游标停滞或重放，已中止以防死循环。',
+      502,
+      { page: 1, cursor: nextCursor, actualCount: allMediaResources.length },
+    );
+  }
+
+  while (hasMore && page < MAX_PAGES) {
+    seenCursors.add(nextCursor);
     cursor = nextCursor;
     page++;
 
@@ -288,6 +288,7 @@ export async function fetchQishuiPlaylist(
     }
 
     if (!nextResponse.ok) {
+      await discardResponseBody(nextResponse);
       if (allMediaResources.length > 0) {
         paginationIncomplete = true;
         break;
@@ -301,12 +302,13 @@ export async function fetchQishuiPlaylist(
 
     let nextData: RawQishuiDetailResponse;
     try {
-      nextData = await nextResponse.json();
-    } catch {
+      nextData = await readBoundedResponseJson<RawQishuiDetailResponse>(nextResponse, 'Qishui');
+    } catch (err) {
       if (allMediaResources.length > 0) {
         paginationIncomplete = true;
         break;
       }
+      if (err instanceof ProviderError) throw err;
       throw new ProviderError('PARSE_ERROR', 'Failed to parse Qishui upstream JSON response.', 502);
     }
 
@@ -315,6 +317,15 @@ export async function fetchQishuiPlaylist(
 
     hasMore = Boolean(nextData.has_more);
     nextCursor = nextData.next_cursor !== undefined && nextData.next_cursor !== null ? String(nextData.next_cursor) : '';
+
+    if (hasMore && (!nextCursor || seenCursors.has(nextCursor) || medias.length === 0)) {
+      throw new ProviderError(
+        'INCOMPLETE_PLAYLIST',
+        '汽水音乐分页游标停滞或重放，已中止以防死循环。',
+        502,
+        { page, cursor: nextCursor, actualCount: allMediaResources.length },
+      );
+    }
   }
 
   if (hasMore && page >= MAX_PAGES) {
@@ -328,7 +339,7 @@ export async function fetchQishuiPlaylist(
       ? normalized.trackCount
       : tracks.length
     : normalized.trackCount;
-  const { retrieval } = resolvePartialRetrieval({
+  const { trackCount, retrieval } = resolvePartialRetrieval({
     tracks,
     expectedCount: expectedForMode,
     skippedCount,
@@ -339,6 +350,7 @@ export async function fetchQishuiPlaylist(
     ...normalized,
     channel: 'qishui',
     availableChannels,
+    trackCount,
     retrieval,
   };
 }

@@ -27,9 +27,20 @@ export const PUBLIC_PLUGIN_BASE_URL = (
   'https://playlistout.lengxiqwq.com/plugins'
 ).replace(/\/+$/, '');
 
-const NPM_COMMAND = process.platform === 'win32' ? 'npm.cmd' : 'npm';
 const CONFIG_FILE = 'plugin.config.json';
 const ALLOWED_ROLES = new Set(['entrypoint', 'subscription', 'asset']);
+
+function runNpmSync(args, options) {
+  const npmExecPath = process.env.npm_execpath;
+  if (npmExecPath && existsSync(npmExecPath) && /\.(?:c|m)?js$/i.test(npmExecPath)) {
+    return execFileSync(process.execPath, [npmExecPath, ...args], options);
+  }
+  if (process.platform === 'win32') {
+    const comspec = process.env.ComSpec || 'cmd.exe';
+    return execFileSync(comspec, ['/d', '/s', '/c', 'npm', ...args], options);
+  }
+  return execFileSync('npm', args, options);
+}
 
 function fail(message) {
   throw new Error(`[plugin-architecture] ${message}`);
@@ -54,6 +65,10 @@ function assertSafeRelativePath(value, label) {
 
   if (value.includes('\\') || value.startsWith('/')) {
     fail(`${label} must use a forward-slash relative path`);
+  }
+
+  if (/[()]/.test(value)) {
+    fail(`${label} must not contain parentheses "()" (use hyphens instead)`);
   }
 
   const segments = value.split('/');
@@ -231,10 +246,9 @@ export function ensurePluginDependencies(plugin) {
   }
 
   console.log(`📦 [${plugin.id}] Installing plugin-local dependencies with npm ci...`);
-  execFileSync(NPM_COMMAND, ['ci'], {
+  runNpmSync(['ci'], {
     cwd: plugin.pluginPath,
     stdio: 'inherit',
-    shell: process.platform === 'win32',
   });
 
   mkdirSync(nodeModulesDir, { recursive: true });
@@ -242,10 +256,9 @@ export function ensurePluginDependencies(plugin) {
 }
 
 export function runPluginScript(plugin, scriptName, extraEnv = {}) {
-  execFileSync(NPM_COMMAND, ['run', scriptName], {
+  runNpmSync(['run', scriptName], {
     cwd: plugin.pluginPath,
     stdio: 'inherit',
-    shell: process.platform === 'win32',
     env: { ...process.env, ...extraEnv },
   });
 }

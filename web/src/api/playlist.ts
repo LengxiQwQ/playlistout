@@ -1,6 +1,7 @@
 import type { ApiResponse, Playlist } from './types';
 import type { PlatformId } from '../constants/platforms';
 import { API_BASE_URL, REMOTE_API_BASE_URL } from './base';
+import { DEFAULT_API_TIMEOUT_MS, fetchWithTimeout, isTimeoutError } from './fetchWithTimeout';
 import { getWebSessionToken } from './session';
 import { notifyStatsIncrement } from './stats';
 import { getKugouAuth } from '../utils/kugouAuth';
@@ -98,10 +99,14 @@ async function executeFetchPlaylist(
   signal?: AbortSignal,
 ): Promise<ApiResponse<Playlist>> {
   try {
-    const response = await fetch(`${API_BASE_URL}/api/playlist?${queryString}`, {
-      signal,
-      headers: requestHeaders,
-    });
+    const response = await fetchWithTimeout(
+      `${API_BASE_URL}/api/playlist?${queryString}`,
+      {
+        signal,
+        headers: requestHeaders,
+      },
+      DEFAULT_API_TIMEOUT_MS,
+    );
 
     const contentType = response.headers.get('content-type') || '';
     if (contentType.includes('application/json')) {
@@ -123,10 +128,14 @@ async function executeFetchPlaylist(
     // If local dev proxy returned HTML, fallback to remote API
     if (import.meta.env.DEV && !import.meta.env.VITE_API_BASE_URL) {
       console.warn('[PlaylistOut Dev] Local worker proxy returned non-JSON. Falling back to remote API...');
-      const fallbackRes = await fetch(`${REMOTE_API_BASE_URL}/api/playlist?${queryString}`, {
-        signal,
-        headers: requestHeaders,
-      });
+      const fallbackRes = await fetchWithTimeout(
+        `${REMOTE_API_BASE_URL}/api/playlist?${queryString}`,
+        {
+          signal,
+          headers: requestHeaders,
+        },
+        DEFAULT_API_TIMEOUT_MS,
+      );
       if (fallbackRes.headers.get('content-type')?.includes('application/json')) {
         const fallbackData: ApiResponse<Playlist> = await fallbackRes.json();
         if (fallbackData.success) {
@@ -159,13 +168,27 @@ async function executeFetchPlaylist(
       throw err;
     }
 
+    if (isTimeoutError(err)) {
+      return {
+        success: false,
+        error: {
+          code: 'UPSTREAM_TIMEOUT',
+          message: '请求超时，请稍后重试。',
+        },
+      };
+    }
+
     if (import.meta.env.DEV && !import.meta.env.VITE_API_BASE_URL) {
       try {
         console.warn('[PlaylistOut Dev] Local fetch failed. Falling back to remote API...');
-        const fallbackRes = await fetch(`${REMOTE_API_BASE_URL}/api/playlist?${queryString}`, {
-          signal,
-          headers: requestHeaders,
-        });
+        const fallbackRes = await fetchWithTimeout(
+          `${REMOTE_API_BASE_URL}/api/playlist?${queryString}`,
+          {
+            signal,
+            headers: requestHeaders,
+          },
+          DEFAULT_API_TIMEOUT_MS,
+        );
         if (fallbackRes.headers.get('content-type')?.includes('application/json')) {
           return await fallbackRes.json();
         }
@@ -288,7 +311,7 @@ export async function parsePlaylist(
         }
       }
 
-      const sessionToken = await getWebSessionToken();
+      const sessionToken = await getWebSessionToken(internalController.signal);
       if (sessionToken) {
         requestHeaders['X-PlaylistOut-Session'] = sessionToken;
       }

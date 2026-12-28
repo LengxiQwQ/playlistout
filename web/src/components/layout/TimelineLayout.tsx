@@ -383,9 +383,6 @@ export const TimelineLayout: React.FC<{ slots: PinboardLayoutSlots }> = React.me
           {/* Row 3: Left Postage Stamp + Right Silky Bento Stats */}
           <div className="layout-a-row layout-a-row-right">
             <div className="layout-a-aside-slot">
-              <Reveal effect="pop" delay={520} rot={-10} data-deco-mobile="hide" className="layout-a-pop-sticker is-ch3-headphones" aria-hidden="true">
-                <DieCutHeadphonesSvg />
-              </Reveal>
               <div className="layout-a-aside-hit">
                 <Reveal effect="pop" rot={-2} className="layout-a-aside">
                   <span className="layout-a-step-pill is-taro font-marker">{t.timeline.step3Title}</span>
@@ -395,6 +392,9 @@ export const TimelineLayout: React.FC<{ slots: PinboardLayoutSlots }> = React.me
                   </p>
                 </Reveal>
               </div>
+              <Reveal effect="pop" delay={520} rot={-10} data-deco-mobile="hide" className="layout-a-pop-sticker is-ch3-headphones" aria-hidden="true">
+                <DieCutHeadphonesSvg />
+              </Reveal>
               <Reveal effect="pop" delay={760} rot={6} data-deco-mobile="hide" className="layout-a-pop-sticker is-ch3-tag" aria-hidden="true">
                 <span className="layout-a-mini-tag is-taro">♫ good vibes</span>
               </Reveal>

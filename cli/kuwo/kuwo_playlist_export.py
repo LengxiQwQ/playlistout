@@ -316,9 +316,19 @@ def get_playlist_info(playlist_id):
             release_date,
             max_quality,
         ))
+    raw_play = data.get("listencnt") if data.get("listencnt") is not None else data.get("playnum")
+    play_count = None
+    if raw_play is not None:
+        try:
+            parsed_play = int(raw_play)
+            if parsed_play > 0:
+                play_count = parsed_play
+        except (TypeError, ValueError):
+            pass
+
     extra_meta = {
-        "track_count": raw_total,
-        "play_count": int(data.get("playnum")) if data.get("playnum") and str(data.get("playnum")).isdigit() else None,
+        "track_count": max(raw_total, len(tracks)),
+        "play_count": play_count,
         "tags": [str(data.get("tag")).strip()] if data.get("tag") else [],
         "description": unescape_html(data.get("info") or ""),
     }

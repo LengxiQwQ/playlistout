@@ -7,7 +7,7 @@ Integrates Kuwo Music (kuwo.cn) into the unified CLI.
 
 from typing import Optional
 
-from .base import BasePlatformAdapter
+from .base import BasePlatformAdapter, resolve_track_status
 from .registry import register_platform
 from ..core.models import NormalizedPlaylist, NormalizedTrack
 
@@ -50,9 +50,9 @@ class KuwoAdapter(BasePlatformAdapter):
             tid = t[6] if len(t) > 6 else ""
             dt_ms = t[7] if len(t) > 7 and isinstance(t[7], (int, float)) and t[7] > 0 else None
             release_date = t[8] if len(t) > 8 else None
+            max_quality = t[9] if len(t) > 9 else None
 
-            is_vip = (status_text == "VIP专享")
-            is_avail = (status_text != "下架/无版权")
+            status, is_avail, is_vip, norm_status_text = resolve_track_status(status_text)
             source_url = f"https://www.kuwo.cn/play_detail/{tid}" if tid else None
 
             tracks.append(
@@ -68,16 +68,18 @@ class KuwoAdapter(BasePlatformAdapter):
                     release_date=release_date,
                     is_available=is_avail,
                     is_vip=is_vip,
-                    status="unplayable" if not is_avail else ("vip" if is_vip else "playable"),
-                    status_text=status_text or "正常",
+                    status=status,
+                    status_text=norm_status_text,
+                    max_quality=max_quality,
                     source_url=source_url,
                 )
             )
 
         extra = getattr(info, "extra_meta", {}) if hasattr(info, "extra_meta") else (info[5] if len(info) > 5 and isinstance(info[5], dict) else {})
-        track_count = extra.get("track_count")
+        raw_tc = extra.get("track_count")
         loaded_count = len(tracks)
-        is_partial = bool(track_count and loaded_count < track_count)
+        track_count = max(int(raw_tc), loaded_count) if raw_tc else loaded_count
+        is_partial = bool(raw_tc and loaded_count < int(raw_tc))
 
         return NormalizedPlaylist(
             platform=self.platform_id,

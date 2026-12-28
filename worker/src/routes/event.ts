@@ -756,7 +756,8 @@ export async function handleEvent(
 
   // 7. Abuse / Rate Limiting (Multi-tier: In-Memory + Durable D1)
   const clientIp = getClientIp(request);
-  const rateCheck = await checkDurableRateLimit(env.DB, clientIp, 60, 60, 'event', ctx);
+  const hashSalt = getAnalyticsHashSalt(env);
+  const rateCheck = await checkDurableRateLimit(env.DB, clientIp, 60, 60, 'event', ctx, hashSalt);
 
   if (!rateCheck.allowed) {
     if (rateCheck.limiterFailed) {
@@ -793,7 +794,7 @@ export async function handleEvent(
   }
 
   if (payload.type === 'batch' && !origin) {
-    const batchRateCheck = await checkDurableRateLimit(env.DB, clientIp, 20, 3600, 'event_batch', ctx);
+    const batchRateCheck = await checkDurableRateLimit(env.DB, clientIp, 20, 3600, 'event_batch', ctx, hashSalt);
     if (!batchRateCheck.allowed) {
       if (batchRateCheck.limiterFailed) {
         return new Response(null, {
@@ -823,8 +824,6 @@ export async function handleEvent(
       );
     }
   }
-
-  const hashSalt = getAnalyticsHashSalt(env);
 
   // 8. Record event asynchronously (best-effort via waitUntil)
   if (ctx && typeof ctx.waitUntil === 'function') {

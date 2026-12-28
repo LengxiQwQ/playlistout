@@ -161,7 +161,7 @@ curl "https://playlistout-api.lengxiqwq.com/api/v1/resolve?q=https://music.163.c
 
 支持长链接、短链和分享文本自动识别，多平台返回统一的数据结构，并允许浏览器跨域调用。
 
-公共端点单 IP 限制为每分钟最多 6 次请求。
+直接公共 API 单 IP 限频为 6 次/分钟（已注册播放器插件 12 次/分钟，官方网页端 30 次/分钟；Spotify / Apple Music / YouTube Music 另设每 IP 6 次/分钟持久限流）。
 
 👉 [Public API 完整文档](docs/API.md)
 
@@ -233,7 +233,7 @@ Windows、Linux、macOS Apple Silicon 和 macOS Intel 的完整发行包由 GitH
 
 推送版本 Tag 后，`Release CLI` Workflow 会在对应系统的 GitHub Runner 上完成构建、测试、校验文件生成和 Draft Release 创建。
 
-更完整的构建与发布流程见 [CLI 维护者发布手册](cli/README.md#-维护者发布手册draft-审核与回滚)，Web、Worker 和生产环境部署见 [部署与运维说明](docs/MANUAL-SETUP.md)。
+更完整的构建与发布流程见 [CLI 打包与构建说明](cli/README.md#4-打包与构建)，Web、Worker 和生产环境部署见 [部署与运维说明](docs/MANUAL-SETUP.md)。
 
 ---
 
@@ -244,7 +244,7 @@ Windows、Linux、macOS Apple Silicon 和 macOS Intel 的完整发行包由 GitH
 | [CLI 指南](cli/README.md) | CLI 使用、参数、认证、构建与发布 |
 | [Public API](docs/API.md) | API 参数、响应结构、错误码与限流 |
 | [JSON Schema](docs/JSON-SCHEMA.md) | Playlist Out 标准 JSON 数据协议 |
-| [导出格式](docs/EXPORT-FORMATS.md) | Excel、JSON、CSV、TXT、M3U8 格式规范 |
+| [导出格式](docs/EXPORT-FORMATS.md) | Excel、JSON、CSV、TXT、M3U8、Markdown 格式规范 |
 | [MusicFree 插件](plugins/musicfree/README.md) | 插件安装、使用、配置与开发 |
 | [生态接入说明](docs/ECOSYSTEM-INTEGRATION.md) | 第三方播放器、插件和其他音乐工具接入 |
 | [新平台接入](docs/PROVIDER-ONBOARDING.md) | 新音乐平台 Provider 接入流程 |

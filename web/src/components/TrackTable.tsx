@@ -4,6 +4,7 @@ import type { Playlist, Track } from '../api/types';
 import { formatDuration, formatTotalDuration } from '../utils/format';
 import { useTranslation } from '../i18n';
 import { TrackArtwork } from './playlist/TrackArtwork';
+import { getFocusableElements } from '../hooks/useDialog';
 import { useVirtualRows } from '../hooks/useVirtualRows';
 import { useViewportLayout } from '../hooks/useViewportLayout';
 import { buildArtworkCandidates } from '../utils/artwork';
@@ -22,7 +23,7 @@ export interface TrackTableProps {
   orderToggle?: React.ReactNode;
 }
 
-type StatusFilter = 'all' | 'playable' | 'vip' | 'unplayable';
+type StatusFilter = 'all' | 'playable' | 'vip' | 'unplayable' | 'unknown';
 type SortMode = 'default' | 'duration-desc' | 'duration-asc' | 'title-asc';
 
 const FULLSCREEN_EXPORT_FORMATS: { id: ExportFormat; label: string }[] = [
@@ -36,6 +37,8 @@ const FULLSCREEN_EXPORT_FORMATS: { id: ExportFormat; label: string }[] = [
 
 const isTrackUnplayable = (track: Track): boolean =>
   track.status === 'unplayable' || (track.isAvailable === false && track.status !== 'geo_blocked');
+
+const isTrackUnknown = (track: Track): boolean => track.status === 'unknown';
 
 const isTrackVip = (track: Track): boolean => Boolean(track.isVip || track.status === 'vip');
 
@@ -136,8 +139,8 @@ const ORIGINAL_SOUND_BADGE_STYLE: React.CSSProperties = {
   padding: '0.1rem 0.35rem',
   borderRadius: '4px',
   backgroundColor: 'var(--tint-sky-bg-soft)',
-  color: 'var(--accent-sky)',
-  border: '1px solid var(--accent-sky)',
+  color: 'var(--tint-sky-fg)',
+  border: '1px solid var(--tint-sky-line)',
   display: 'inline-block',
   lineHeight: '1.2',
   whiteSpace: 'nowrap',
@@ -651,9 +654,13 @@ export const TrackTable: React.FC<TrackTableProps> = memo(({ tracks, playlistNam
   );
 
   const fullscreenBtnRef = useRef<HTMLButtonElement>(null);
+  const fullscreenDialogRef = useRef<HTMLDivElement>(null);
   const exitFullscreenBtnRef = useRef<HTMLButtonElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const exportMenuRef = useRef<HTMLDivElement>(null);
+  const exportMenuBtnRef = useRef<HTMLButtonElement>(null);
+  const isExportMenuOpenRef = useRef(isExportMenuOpen);
+  isExportMenuOpenRef.current = isExportMenuOpen;
   const closeTimerRef = useRef<number | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const rowCopyTimerRef = useRef<number | null>(null);
@@ -679,6 +686,7 @@ export const TrackTable: React.FC<TrackTableProps> = memo(({ tracks, playlistNam
     let playable = 0;
     let vip = 0;
     let unplayable = 0;
+    let unknown = 0;
     let totalDurationMs = 0;
 
     for (const track of tracks) {
@@ -687,6 +695,8 @@ export const TrackTable: React.FC<TrackTableProps> = memo(({ tracks, playlistNam
       }
       if (isTrackUnplayable(track)) {
         unplayable++;
+      } else if (isTrackUnknown(track)) {
+        unknown++;
       } else if (isTrackVip(track)) {
         vip++;
       } else {
@@ -694,7 +704,7 @@ export const TrackTable: React.FC<TrackTableProps> = memo(({ tracks, playlistNam
       }
     }
 
-    return { playable, vip, unplayable, totalDurationMs };
+    return { playable, vip, unplayable, unknown, totalDurationMs };
   }, [tracks]);
 
   const filteredTracks = useMemo(() => {
@@ -704,8 +714,11 @@ export const TrackTable: React.FC<TrackTableProps> = memo(({ tracks, playlistNam
     if (statusFilter !== 'all') {
       result = result.filter((track) => {
         if (statusFilter === 'unplayable') return isTrackUnplayable(track);
-        if (statusFilter === 'vip') return !isTrackUnplayable(track) && isTrackVip(track);
-        return !isTrackUnplayable(track) && !isTrackVip(track);
+        if (statusFilter === 'unknown') return !isTrackUnplayable(track) && isTrackUnknown(track);
+        if (statusFilter === 'vip') {
+          return !isTrackUnplayable(track) && !isTrackUnknown(track) && isTrackVip(track);
+        }
+        return !isTrackUnplayable(track) && !isTrackUnknown(track) && !isTrackVip(track);
       });
     }
 
@@ -808,6 +821,9 @@ export const TrackTable: React.FC<TrackTableProps> = memo(({ tracks, playlistNam
     closeTimerRef.current = window.setTimeout(finishCloseFullscreen, 220);
   }, [isFullscreen, isClosingFullscreen, finishCloseFullscreen]);
 
+  const closeFullscreenRef = useRef(closeFullscreen);
+  closeFullscreenRef.current = closeFullscreen;
+
   useEffect(() => {
     return () => {
       if (closeTimerRef.current !== null) window.clearTimeout(closeTimerRef.current);
@@ -816,6 +832,7 @@ export const TrackTable: React.FC<TrackTableProps> = memo(({ tracks, playlistNam
     };
   }, []);
 
+  // Fullscreen lifecycle: body scroll lock + initial focus ONLY on fullscreen open/close
   useEffect(() => {
     if (!isFullscreen) return;
 
@@ -824,13 +841,53 @@ export const TrackTable: React.FC<TrackTableProps> = memo(({ tracks, playlistNam
     document.body.classList.add('has-fullscreen-table');
     exitFullscreenBtnRef.current?.focus({ preventScroll: true });
 
+    return () => {
+      document.body.classList.remove('has-fullscreen-table');
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [isFullscreen]);
+
+  // Fullscreen keyboard shortcuts & Tab focus trap (decoupled from export menu state)
+  useEffect(() => {
+    if (!isFullscreen) return;
+
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        if (isExportMenuOpen) {
+        if (isExportMenuOpenRef.current) {
           setIsExportMenuOpen(false);
+          exportMenuBtnRef.current?.focus({ preventScroll: true });
           return;
         }
-        closeFullscreen();
+        closeFullscreenRef.current();
+        return;
+      }
+
+      if (e.key === 'Tab') {
+        const dialogEl = fullscreenDialogRef.current;
+        if (!dialogEl) return;
+        const focusables = getFocusableElements(dialogEl);
+        if (focusables.length === 0) {
+          e.preventDefault();
+          dialogEl.focus({ preventScroll: true });
+          return;
+        }
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        const active = document.activeElement;
+        if (!active || !dialogEl.contains(active)) {
+          e.preventDefault();
+          (e.shiftKey ? last : first).focus({ preventScroll: true });
+          return;
+        }
+        if (e.shiftKey) {
+          if (active === first || active === dialogEl) {
+            e.preventDefault();
+            last.focus({ preventScroll: true });
+          }
+        } else if (active === last) {
+          e.preventDefault();
+          first.focus({ preventScroll: true });
+        }
         return;
       }
 
@@ -854,10 +911,8 @@ export const TrackTable: React.FC<TrackTableProps> = memo(({ tracks, playlistNam
 
     return () => {
       document.removeEventListener('keydown', handleKeyDown);
-      document.body.classList.remove('has-fullscreen-table');
-      document.body.style.overflow = prevOverflow;
     };
-  }, [isFullscreen, isExportMenuOpen, closeFullscreen]);
+  }, [isFullscreen]);
 
   useEffect(() => {
     if (!isFullscreen) return;
@@ -993,6 +1048,8 @@ export const TrackTable: React.FC<TrackTableProps> = memo(({ tracks, playlistNam
 
   const fullscreenOverlay = isFullscreen && (
     <div
+      ref={fullscreenDialogRef}
+      tabIndex={-1}
       className={`table-fullscreen-overlay${isClosingFullscreen ? ' is-exiting' : ''}`}
       role="dialog"
       aria-modal="true"
@@ -1106,7 +1163,7 @@ export const TrackTable: React.FC<TrackTableProps> = memo(({ tracks, playlistNam
 
           {nameToggle}
           {/* When both filters show the same songs, leave that space for the name toggle. */}
-          {(!nameToggle || trackStats.playable !== tracks.length) && (
+          {(!nameToggle || (trackStats.playable !== tracks.length && trackStats.unknown !== tracks.length)) && (
             <div className="table-fullscreen-filter-group" role="group" aria-label={t.table.colStatus}>
               <button
                 type="button"
@@ -1118,16 +1175,18 @@ export const TrackTable: React.FC<TrackTableProps> = memo(({ tracks, playlistNam
                 <span>{t.table.filterAll}</span>
                 <span className="table-filter-count font-mono">{tracks.length}</span>
               </button>
-              <button
-                type="button"
-                onClick={() => setStatusFilter('playable')}
-                aria-pressed={statusFilter === 'playable'}
-                className={`table-filter-pill is-playable ${statusFilter === 'playable' ? 'is-active' : ''}`}
-                data-testid="fullscreen-filter-playable"
-              >
-                <span>{t.table.filterPlayable}</span>
-                <span className="table-filter-count font-mono">{trackStats.playable}</span>
-              </button>
+              {trackStats.playable > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setStatusFilter('playable')}
+                  aria-pressed={statusFilter === 'playable'}
+                  className={`table-filter-pill is-playable ${statusFilter === 'playable' ? 'is-active' : ''}`}
+                  data-testid="fullscreen-filter-playable"
+                >
+                  <span>{t.table.filterPlayable}</span>
+                  <span className="table-filter-count font-mono">{trackStats.playable}</span>
+                </button>
+              )}
               {trackStats.vip > 0 && (
                 <button
                   type="button"
@@ -1150,6 +1209,18 @@ export const TrackTable: React.FC<TrackTableProps> = memo(({ tracks, playlistNam
                 >
                   <span>{t.table.filterUnplayable}</span>
                   <span className="table-filter-count font-mono">{trackStats.unplayable}</span>
+                </button>
+              )}
+              {trackStats.unknown > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setStatusFilter('unknown')}
+                  aria-pressed={statusFilter === 'unknown'}
+                  className={`table-filter-pill is-unknown ${statusFilter === 'unknown' ? 'is-active' : ''}`}
+                  data-testid="fullscreen-filter-unknown"
+                >
+                  <span>{t.search.statusUnknown}</span>
+                  <span className="table-filter-count font-mono">{trackStats.unknown}</span>
                 </button>
               )}
             </div>
@@ -1200,6 +1271,7 @@ export const TrackTable: React.FC<TrackTableProps> = memo(({ tracks, playlistNam
 
             <div className="table-export-dropdown" ref={exportMenuRef}>
               <button
+                ref={exportMenuBtnRef}
                 type="button"
                 onClick={() => setIsExportMenuOpen((prev) => !prev)}
                 onMouseEnter={prefetchXlsx}

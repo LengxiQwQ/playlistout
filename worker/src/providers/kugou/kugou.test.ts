@@ -1540,5 +1540,56 @@ describe('Kugou Provider Unit Tests', () => {
         globalThis.fetch = originalFetch;
       }
     });
+
+    it('isKugouAuthError returns false for transient/unknown errors and true only for explicit auth errors', async () => {
+      const { isKugouAuthError } = await import('./client');
+      expect(isKugouAuthError({ status: 1 })).toBe(false);
+      expect(isKugouAuthError({ status: 0, error_code: 50000, error: 'server busy' })).toBe(false);
+      expect(isKugouAuthError({ status: 0, error_code: 0, msg: 'request failed temporarily' })).toBe(false);
+      expect(isKugouAuthError({ status: 0, error_code: 20001 })).toBe(true);
+      expect(isKugouAuthError({ status: 0, error_code: 401 })).toBe(true);
+      expect(isKugouAuthError({ status: 0, error: 'token expired' })).toBe(true);
+      expect(isKugouAuthError({ status: 0, msg: '登录已过期' })).toBe(true);
+    });
+
+    it('validates userid format and token length in fetchKugouUserProfile', async () => {
+      await expect(fetchKugouUserProfile('valid_token', 'abc')).rejects.toMatchObject({
+        code: 'INVALID_INPUT',
+        statusCode: 400,
+      });
+      await expect(fetchKugouUserProfile('valid_token', '12')).rejects.toMatchObject({
+        code: 'INVALID_INPUT',
+        statusCode: 400,
+      });
+      await expect(fetchKugouUserProfile('ab', '1425711902')).rejects.toMatchObject({
+        code: 'INVALID_INPUT',
+        statusCode: 400,
+      });
+      await expect(fetchKugouUserProfile('a'.repeat(513), '1425711902')).rejects.toMatchObject({
+        code: 'INVALID_INPUT',
+        statusCode: 400,
+      });
+    });
+
+    it('fails closed with INCOMPLETE_PLAYLIST when H5 preview reports songs but yields 0 valid tracks', async () => {
+      const mockHtml = `<html><script>window.$output = {"encode_gic":"gcid_empty_preview","info":{"listinfo":{"name":"空预览歌单","count":50},"songs":[]}};</script></html>`;
+
+      globalThis.fetch = vi.fn().mockResolvedValueOnce({
+        ok: true,
+        text: async () => mockHtml,
+      } as Response);
+
+      const { fetchKugouPlaylist } = await import('./client');
+      await expect(
+        fetchKugouPlaylist({
+          type: 'songlist',
+          id: 'gcid_empty_preview',
+          originalUrl: 'https://m.kugou.com/songlist/gcid_empty_preview/',
+        }),
+      ).rejects.toMatchObject({
+        code: 'INCOMPLETE_PLAYLIST',
+        statusCode: 502,
+      });
+    });
   });
 });

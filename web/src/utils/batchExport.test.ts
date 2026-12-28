@@ -1,5 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { sanitizeSheetName, exportToMultiSheetExcel, exportToZip } from './batchExport';
+import {
+  sanitizeSheetName,
+  exportToMultiSheetExcel,
+  exportToZip,
+  abortableDelay,
+} from './batchExport';
 import type { Playlist } from '../api/types';
 
 describe('batchExport utilities', () => {
@@ -10,11 +15,25 @@ describe('batchExport utilities', () => {
   });
 
   describe('sanitizeSheetName', () => {
-    it('cleans invalid Excel characters and controls length', () => {
+    it('cleans invalid Excel characters, strips leading/trailing single quotes, and controls length', () => {
       expect(sanitizeSheetName('周杰伦:精选/列表*?')).toBe('周杰伦_精选_列表__');
+      expect(sanitizeSheetName("'周杰伦精选'")).toBe('周杰伦精选');
+      expect(sanitizeSheetName("'''onlyquotes'''")).toBe('onlyquotes');
+      expect(sanitizeSheetName("'''")).toBe('歌单');
       expect(sanitizeSheetName('')).toBe('歌单');
       const longName = '这是一个特别特别特别特别特别特别长长长长长长长长长长长长的歌单名字';
       expect(sanitizeSheetName(longName).length).toBeLessThanOrEqual(28);
+    });
+  });
+
+  describe('abortableDelay', () => {
+    it('resolves immediately when AbortSignal aborts', async () => {
+      const controller = new AbortController();
+      const start = Date.now();
+      const delayPromise = abortableDelay(10_000, controller.signal);
+      controller.abort();
+      await delayPromise;
+      expect(Date.now() - start).toBeLessThan(200);
     });
   });
 
@@ -96,6 +115,38 @@ describe('batchExport utilities', () => {
       expect(playlistRows[2][1]).toBe("'@SUM(A1:A2)");
       expect(playlistRows[3][1]).toBe('https://y.qq.com/n/ryqq/playlist/101');
       expect(playlistRows[4][1]).toBe("'-1+1");
+    });
+
+    it('deduplicates sheet names case-insensitively and preserves .xlsx extension for long nicknames', async () => {
+      const capturedBlobs: Blob[] = [];
+      window.URL.createObjectURL = vi.fn((blob: Blob) => {
+        capturedBlobs.push(blob);
+        return 'blob:mock-url';
+      });
+
+      const playlists: Playlist[] = [
+        {
+          platform: 'qqmusic',
+          id: '1',
+          name: 'Rock',
+          trackCount: 1,
+          tracks: [{ index: 1, title: 'Song 1', artist: 'A' }],
+        },
+        {
+          platform: 'qqmusic',
+          id: '2',
+          name: 'rock',
+          trackCount: 1,
+          tracks: [{ index: 1, title: 'Song 2', artist: 'B' }],
+        },
+      ];
+
+      const res = await exportToMultiSheetExcel(playlists, '超长昵称'.repeat(40), 'qqmusic');
+      expect(res.filename.endsWith('.xlsx')).toBe(true);
+
+      const XLSX = await import('xlsx');
+      const wb = XLSX.read(await capturedBlobs[0].arrayBuffer(), { type: 'array' });
+      expect(wb.SheetNames).toEqual(['【目录】歌单索引', 'Rock', 'rock_2']);
     });
   });
 
@@ -183,6 +234,24 @@ describe('batchExport utilities', () => {
       const JSZip = (await import('jszip')).default;
       const zip = await JSZip.loadAsync(await capturedBlobs[0].arrayBuffer());
       expect(Object.keys(zip.files).sort()).toEqual(['民谣合集 - 歌手A (2).csv', '民谣合集 - 歌手A.csv']);
+    });
+
+    it('preserves .zip extension for long nicknames', async () => {
+      const res = await exportToZip(
+        [
+          {
+            platform: 'qqmusic',
+            id: '101',
+            name: '歌单',
+            trackCount: 1,
+            tracks: [{ index: 1, title: 'Song', artist: 'A' }],
+          },
+        ],
+        '超长昵称'.repeat(40),
+        'csv',
+        'qqmusic',
+      );
+      expect(res.filename.endsWith('.zip')).toBe(true);
     });
   });
 

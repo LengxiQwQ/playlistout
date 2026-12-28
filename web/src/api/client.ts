@@ -7,6 +7,12 @@
 
 // Base configuration
 export { API_BASE_URL, REMOTE_API_BASE_URL } from './base';
+export {
+  fetchWithTimeout,
+  DEFAULT_API_TIMEOUT_MS,
+  SESSION_API_TIMEOUT_MS,
+  isTimeoutError,
+} from './fetchWithTimeout';
 
 // Session attestation
 export { getWebSessionToken, resetSessionToken } from './session';

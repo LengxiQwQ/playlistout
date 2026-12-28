@@ -281,5 +281,26 @@ describe('Abuse Protection & Security Hardening (Phase 6)', () => {
     expect(rawResponse).not.toContain('postgres');
     expect(rawResponse).not.toContain('internal/db.ts');
   });
+
+  it('uses provided hashSalt in hashRateLimitKey and caps in-memory ipStore size at MAX_IP_STORE_SIZE', async () => {
+    const {
+      checkRateLimit,
+      getRateLimitStoreSize,
+      hashRateLimitKey,
+      MAX_IP_STORE_SIZE,
+      resetRateLimitStore,
+    } = await import('./rate-limit');
+    resetRateLimitStore();
+
+    const defaultKey = await hashRateLimitKey('event', 100, '203.0.113.1');
+    const customSaltKey = await hashRateLimitKey('event', 100, '203.0.113.1', 'secret-prod-salt');
+    expect(customSaltKey).not.toBe(defaultKey);
+
+    for (let i = 0; i < MAX_IP_STORE_SIZE + 50; i++) {
+      checkRateLimit(`10.0.${Math.floor(i / 256)}.${i % 256}`, 10, 60, 'cap_test');
+    }
+    expect(getRateLimitStoreSize()).toBeLessThanOrEqual(MAX_IP_STORE_SIZE);
+    resetRateLimitStore();
+  });
 });
 

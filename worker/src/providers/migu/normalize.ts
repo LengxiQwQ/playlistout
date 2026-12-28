@@ -93,7 +93,7 @@ export function normalizeMiguTrack(raw: RawMiguSongItem, index: number): Track {
       ? raw.singerList
           .map((s) => (s.name || '').trim())
           .filter(Boolean)
-          .join(' / ') || '未知歌手'
+          .join(', ') || '未知歌手'
       : '未知歌手';
 
   const songId = String(raw.songId || raw.contentId || '').trim();
@@ -143,6 +143,7 @@ export function normalizeMiguPlaylist(
     name,
     creator,
     coverUrl,
+    sourceUrl: `https://music.migu.cn/v5/#/playlist/${playlistId}`,
     trackCount,
     tracks,
     ...(options?.retrieval ? { retrieval: options.retrieval } : {}),

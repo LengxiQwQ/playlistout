@@ -7,7 +7,7 @@ Integrates Migu Music (migu.cn) into the unified CLI.
 
 from typing import Optional
 
-from .base import BasePlatformAdapter
+from .base import BasePlatformAdapter, resolve_track_status
 from .registry import register_platform
 from ..core.models import NormalizedPlaylist, NormalizedTrack
 
@@ -33,8 +33,7 @@ def normalize_migu_info(info, playlist_id: Optional[str] = None) -> NormalizedPl
         release_date = t[8] if len(t) > 8 else None
         max_quality = t[9] if len(t) > 9 else None
 
-        is_vip = (status_text == "VIP专享")
-        is_avail = (status_text != "下架/无版权")
+        status, is_avail, is_vip, norm_status_text = resolve_track_status(status_text)
         source_url = f"https://music.migu.cn/v5/#/song/{tid}" if tid else None
 
         tracks.append(
@@ -50,8 +49,8 @@ def normalize_migu_info(info, playlist_id: Optional[str] = None) -> NormalizedPl
                 release_date=release_date,
                 is_available=is_avail,
                 is_vip=is_vip,
-                status="unplayable" if not is_avail else ("vip" if is_vip else "playable"),
-                status_text=status_text or "正常",
+                status=status,
+                status_text=norm_status_text,
                 max_quality=max_quality,
                 source_url=source_url,
             )

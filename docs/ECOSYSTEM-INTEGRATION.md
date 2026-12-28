@@ -15,7 +15,7 @@
 4. **私有格式碎片化**：各大开源播放器大多各自定义了一套私有备份 JSON 格式，彼此互不兼容，用户难以在不同工具间流转。
 
 ### 1.2 PlaylistOut 的生态定位
-PlaylistOut（把你的歌单带走）已建立成熟的**跨平台歌单元数据解析与清洗引擎**：QQ 音乐、网易云音乐、酷我音乐、汽水音乐与咪咕音乐支持免登录公开歌单解析；酷狗音乐普通歌单免登录受官方限制仅提供前 10 首公开预览，需通过扫码登录解锁完整歌单（其概念版集合歌单支持免登全量抓取）；大歌单支持有界自动翻页。项目同时提供标准化 JSON、CSV、Excel、M3U8、Markdown 导出及 Public API。Web 导出字段与兼容性约定统一维护在 [Web 导出格式规范](EXPORT-FORMATS.md)，JSON 的完整数据契约维护在 [JSON Schema](JSON-SCHEMA.md)。
+PlaylistOut（把你的歌单带走）已建立成熟的**跨平台歌单元数据解析与清洗引擎**，当前覆盖 **9 个音乐平台**：QQ 音乐、网易云音乐、酷我音乐、汽水音乐、咪咕音乐、Spotify、Apple Music 与 YouTube Music 支持免登录公开歌单解析；酷狗音乐普通歌单免登录受官方限制仅提供前 10 首公开预览，需通过扫码登录解锁完整歌单（其概念版集合歌单支持免登全量抓取）；大歌单支持有界自动翻页。项目同时提供标准化 JSON、CSV、Excel、M3U8、Markdown 导出及 Public API。Web 导出字段与兼容性约定统一维护在 [Web 导出格式规范](EXPORT-FORMATS.md)，JSON 的完整数据契约维护在 [JSON Schema](JSON-SCHEMA.md)。
 
 本规划旨在**不重复造轮子**的前提下，作为各大开源播放器的**“外部歌单输入基础设施”**，帮助开源播放器用户一键搬家。
 
@@ -104,8 +104,9 @@ playlistout/
 - **落地方案**：
   1. **【即发即用】开发独立插件 `musicfree-plugin-playlistout`**：
      - 在插件中调用 `GET https://playlistout-api.lengxiqwq.com/api/v1/resolve?q=<url>`。
-     - 一站式支持 QQ音乐、网易云（无损千首）、酷狗、汽水音乐所有链接与短链。
-     - 双入口设计：输入框粘贴链接秒级解析；插件提示信息引导访问网页端进行批量备份。
+     - 一站式支持 QQ 音乐、网易云、酷狗（含概念版）、酷我、汽水、咪咕、Spotify、Apple Music、YouTube Music 共 9 平台公开歌单链接与本地标准 JSON 文件导入。
+     - 播放优先交给用户设备上已安装的原生音源插件；仅对本插件自身导入的曲目在缺失原生音源时启用端侧严格匹配兜底（详见 `plugins/musicfree/README.md` 与宪法 §2）。
+     - 移动端请引导用户使用歌单链接或播放器支持的文件导入，勿要求移动端粘贴大段原始 JSON（React Native 剪贴板约 2000 字符截断）。
   2. **【主程序增强】提交 Issue / PR**：
      - 建议作者在主程序的“导入本地歌单”功能中，增加对本地标准 JSON 歌单文件的读取支持。
 
@@ -179,7 +180,7 @@ playlistout/
 | PlaylistOut 标准字段 | 含义 | MusicFree 目标字段 | LX Music 目标字段 | Listen 1 目标字段 |
 | :--- | :--- | :--- | :--- | :--- |
 | `title` | 歌曲名称 | `title` | `name` | `title` |
-| `artists` | 歌手合并字符串 | `artist` | `singer` | `artist` |
+| `artist` | 歌手合并字符串（以 `, ` 连接） | `artist` | `singer` | `artist` |
 | `album` | 专辑名称 | `album` | `albumName` | `album` |
 | `durationMs` | 歌曲时长 (毫秒) | `duration` (秒) | `interval` (分:秒) | `—` |
 | `coverUrl` | 封面图地址 | `artwork` | `img` | `img_url` |
@@ -359,11 +360,11 @@ function getPluginHeaders() {
 
 在与各开源项目作者沟通与提 PR 时，必须严格恪守以下原则：
 
-1. **不处理音源文件**：
-   - PlaylistOut 仅解析和传递公开歌单的**文字元数据（歌名、歌手、专辑）**，绝不提取、存储或代理任何未授权音频流文件。
-   - 所有播放音源均由目标播放器自身的音源插件或用户自建源完成匹配。
-2. **零隐私追踪**：
+1. **服务端仅处理元数据**：
+   - PlaylistOut 托管端（Web / Worker API / CLI）仅解析和传递公开歌单的**文字元数据（歌名、歌手、专辑等）**，绝不提取、存储或代理任何音频流文件。
+   - 播放音源由目标播放器自身的原生音源插件或端侧严格匹配兜底在用户设备本地解析，不经过 PlaylistOut 服务器转发。
+2. **隐私边界清晰**：
    - 本地 JSON 文件导入 100% 在用户本地设备运行，无需网络请求。
-   - Public API 采用纯无状态设计，绝不存储任何用户歌单与曲目历史。
-3. **高可用保障**：
-   - 生产 API 全链路部署于 Cloudflare 边缘计算节点，内置单 IP 30次/分钟的防刷限频，免费计划支持每日 100,000 次请求，具备充足的冗余度。
+   - Public API 不将用户歌单或曲目历史写入 D1 数据库（未登录的完整公开歌单仅走 Cloudflare Edge 5 分钟只读响应缓存，含凭据请求完全绕过缓存）。
+3. **分级限流与配额**：
+   - 生产 API 部署于 Cloudflare Workers 边缘节点，按调用方实施分级限流：**直接公共 API 6 次/分钟、已注册播放器插件 12 次/分钟、官方网页前端 30 次/分钟**（国际三平台 `spotify` / `applemusic` / `ytmusic` 另设每 IP 6 次/分钟持久限流），保护免费套餐稳定性。

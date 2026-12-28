@@ -10,6 +10,7 @@ import {
   formatTotalDuration,
   getTrackDurationSeconds,
   getTrackStatusText,
+  isPartialPlaylist,
 } from '../helpers';
 
 /**
@@ -28,8 +29,7 @@ export function generateMarkdown(playlist: Playlist): string {
   if (playlist.creator) {
     lines.push(`> **作者**: ${cleanSingleLine(playlist.creator)}  `);
   }
-  const isPartial =
-    playlist.tracks.length < playlist.trackCount || playlist.retrieval?.mode === 'partial';
+  const isPartial = isPartialPlaylist(playlist);
   lines.push(`> **平台**: ${playlist.platform}  `);
   lines.push(`> **创建时间**: ${createdStr}  `);
   lines.push(`> **导出时间**: ${exportedStr}  `);

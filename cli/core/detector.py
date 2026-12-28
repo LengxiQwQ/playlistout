@@ -10,9 +10,17 @@ import re
 from dataclasses import dataclass
 from enum import Enum
 from typing import Tuple, Optional
-from urllib.parse import urlparse
+from urllib.parse import urlparse, parse_qs
 
 from .http import resolve_shortlink
+
+
+def _host_matches(hostname: str, *domains: str) -> bool:
+    """精确主机名或合法子域名匹配（禁止子串匹配以防 evil-163.com 欺骗）。"""
+    host = (hostname or "").strip().lower().rstrip(".")
+    if not host:
+        return False
+    return any(host == d or host.endswith(f".{d}") for d in domains)
 
 
 class PlatformType(str, Enum):
@@ -108,7 +116,7 @@ def extract_user_profile_target(input_text: str) -> Optional[Tuple[PlatformType,
         hostname = (parsed.hostname or "").lower()
 
         # QQ 音乐用户主页
-        if "y.qq.com" in hostname or "music.qq.com" in hostname:
+        if _host_matches(hostname, "y.qq.com", "music.qq.com"):
             is_playlist = any(p in parsed.path for p in ("/playlist", "/taoge", "/playsquare")) or any(
                 k in parsed.query for k in ("disstid=", "dissid=", "tid=")
             )
@@ -122,7 +130,7 @@ def extract_user_profile_target(input_text: str) -> Optional[Tuple[PlatformType,
                     return PlatformType.QQMUSIC, m_path.group(1).rstrip('*')
 
         # 网易云音乐用户主页
-        if "music.163.com" in hostname or "163.com" in hostname:
+        if _host_matches(hostname, "163.com"):
             is_playlist = "/playlist" in parsed.path or "/song" in parsed.path
             is_profile = "/user" in parsed.path or "/home" in parsed.path
             if is_profile and not is_playlist:
@@ -134,7 +142,7 @@ def extract_user_profile_target(input_text: str) -> Optional[Tuple[PlatformType,
                     return PlatformType.NETEASE, m_path.group(1)
 
         # 酷狗音乐用户主页
-        if "kugou.com" in hostname:
+        if _host_matches(hostname, "kugou.com"):
             is_profile = "/user" in parsed.path or "/profile" in parsed.path or "uid=" in parsed.query or "userid=" in parsed.query
             if is_profile and "/songlist" not in parsed.path and "global_specialid=" not in parsed.query:
                 m_uid = re.search(r'(?:^|[?&])(?:uid|userid)=(\d{4,18})', parsed.query)
@@ -175,11 +183,15 @@ class SmartDetector:
             # 18~19 位 Snowflake ID 也不再无条件强判汽水，统一由 resolve_target 结合参数判定
             return PlatformType.AMBIGUOUS_DIGITS, text
 
-        # 2. 检查酷狗特有的特殊参数或标识 (gcid_, collection_, src_cid, 或 raw gcid CID)
-        if "global_specialid=collection_" in text or "gcid_" in text or "src_cid=" in text:
-            return PlatformType.KUGOU, text
-        if re.fullmatch(r'gcid_[a-zA-Z0-9]+', text, re.I):
-            return PlatformType.KUGOU, text
+        # 2. 检查酷狗特有的非 URL 裸参数或标识 (gcid_, collection_, src_cid)
+        #    若是完整 URL，交由后续严格主机名白名单校验，防止 evil-kugou.com/songlist/gcid_xxx 欺骗
+        if not re.match(r'^https?://', text, re.I):
+            if "global_specialid=collection_" in text or "gcid_" in text or "src_cid=" in text:
+                return PlatformType.KUGOU, text
+            if re.fullmatch(r'gcid_[a-zA-Z0-9]+', text, re.I):
+                return PlatformType.KUGOU, text
+            if re.fullmatch(r'collection_\d+_\d+_\d+_\d+', text, re.I):
+                return PlatformType.KUGOU, text
 
         # 检查 YouTube 歌单裸 ID (以 PL, RD, OLAK, VL 开头)
         if re.fullmatch(r'(?:PL|RD|OLAK5uy_|VL)[A-Za-z0-9_-]{10,}', text, re.I):
@@ -189,11 +201,36 @@ class SmartDetector:
         url_to_check = text if (text.startswith("http://") or text.startswith("https://")) else (extract_url_from_text(text) or text)
 
         def _matches_shortlink(candidate: str) -> bool:
-            return (
-                any(s in candidate for s in ("163cn.tv", "c6.y.qq.com", "fcgi-bin/u", "t.kugou.com", "t1.kugou.com", "t2.kugou.com", "t3.kugou.com", "t.kuwo.cn", "v.douyin.com", "/s/"))
-                or bool(re.search(r'(?:^|[/.\b])c\.migu\.cn', candidate))
-                or bool(re.search(r'(?:y\.)?music\.163\.com/share/', candidate, re.I))
-            )
+            if not candidate:
+                return False
+            cand_url = candidate if re.match(r'^https?://', candidate, re.I) else f"https://{candidate}"
+            try:
+                cp = urlparse(cand_url)
+            except Exception:
+                return False
+            if (cp.scheme or "").lower() not in ("http", "https"):
+                return False
+            chost = (cp.hostname or "").lower().rstrip(".")
+            cpath = (cp.path or "").lower()
+            if not chost:
+                return False
+            if _host_matches(chost, "163cn.tv"):
+                return True
+            if chost in ("music.163.com", "y.music.163.com") and "/share/" in cpath:
+                return True
+            if _host_matches(chost, "y.qq.com", "music.qq.com") and (chost == "c6.y.qq.com" or "fcgi-bin/u" in cpath):
+                return True
+            if chost in ("t.kugou.com", "t1.kugou.com", "t2.kugou.com", "t3.kugou.com"):
+                return True
+            if chost == "t.kuwo.cn" or (_host_matches(chost, "kuwo.cn") and "/s/" in cpath):
+                return True
+            if chost == "v.douyin.com":
+                return True
+            if _host_matches(chost, "qishui.douyin.com", "music.douyin.com", "qishui.com") and "/s/" in cpath:
+                return True
+            if chost == "c.migu.cn":
+                return True
+            return False
 
         # 4. 如果是短链/历史跳转且允许重定向，先解析多跳重定向
         is_shortlink = _matches_shortlink(url_to_check)
@@ -204,16 +241,27 @@ class SmartDetector:
 
         still_shortlink = _matches_shortlink(url_to_check)
 
-        # 5. 域名特征匹配 (严格收紧域名白名单，杜绝非音乐域名误判)
+        # 5. 域名特征匹配 (严格收紧域名白名单，杜绝非音乐域名误判与域名欺骗)
         parsed = urlparse(url_to_check)
-        hostname = (parsed.hostname or "").lower()
+        hostname = (parsed.hostname or "").lower().rstrip(".")
         effective_path = parsed.path
         if (effective_path in ("", "/")) and parsed.fragment.startswith("/"):
             effective_path = parsed.fragment.split("?", 1)[0]
         path_and_query = f"{parsed.path}{parsed.query}{parsed.fragment}".lower()
 
         # 拦截明显非歌单/主页的平台根首页、单曲、专辑、歌手或活动分享页
-        if hostname and re.search(r'(?:qq\.com|163\.com|kugou\.com|kuwo\.cn|migu\.cn|qishui|douyin\.com|spotify\.com|music\.apple\.com)', hostname):
+        if hostname and _host_matches(
+            hostname,
+            "qq.com",
+            "163.com",
+            "kugou.com",
+            "kuwo.cn",
+            "migu.cn",
+            "qishui.com",
+            "douyin.com",
+            "spotify.com",
+            "music.apple.com",
+        ):
             has_playlist_or_profile_hint = bool(
                 still_shortlink
                 or re.search(r'(?:playlist|songlist|taoge|playsquare|special/single|global_specialid=|gcid_|src_cid=|listid=|/profile|/user|/portal/profile)', path_and_query)
@@ -238,22 +286,21 @@ class SmartDetector:
                     return PlatformType.UNKNOWN, text
 
         # 网易云音乐
-        if "163.com" in hostname or "163cn.tv" in hostname or "music.163.com" in url_to_check:
+        if _host_matches(hostname, "163.com", "163cn.tv"):
             return PlatformType.NETEASE, url_to_check
 
         # QQ 音乐 (收紧：仅匹配音乐专属二级/三级域名，或明确带有音乐路径的 qq.com)
-        qq_music_hosts = ("y.qq.com", "music.qq.com", "i.y.qq.com", "c6.y.qq.com", "c.y.qq.com", "y.gtimg.cn")
-        if any(h in hostname for h in qq_music_hosts):
+        if _host_matches(hostname, "y.qq.com", "music.qq.com", "y.gtimg.cn"):
             return PlatformType.QQMUSIC, url_to_check
         if hostname == "qq.com" and any(p in parsed.path for p in ("/music", "/playlist", "/profile", "/taoge")):
             return PlatformType.QQMUSIC, url_to_check
 
         # 酷狗音乐
-        if "kugou.com" in hostname:
+        if _host_matches(hostname, "kugou.com"):
             return PlatformType.KUGOU, url_to_check
 
         # 酷我音乐
-        if "kuwo.cn" in hostname:
+        if _host_matches(hostname, "kuwo.cn"):
             return PlatformType.KUWO, url_to_check
 
         if hostname in {"open.spotify.com", "spotify.link", "spoti.fi"}:
@@ -261,16 +308,19 @@ class SmartDetector:
         if hostname in {"music.apple.com", "geo.music.apple.com"}:
             return PlatformType.APPLEMUSIC, url_to_check
         if hostname in {"music.youtube.com", "www.youtube.com", "youtube.com", "m.youtube.com", "youtu.be"}:
-            return PlatformType.YTMUSIC, url_to_check
+            qs = parse_qs(parsed.query)
+            if any(v and v.strip() for v in (qs.get("list") or [])):
+                return PlatformType.YTMUSIC, url_to_check
+            return PlatformType.UNKNOWN, text
 
         # 咪咕音乐
-        if "migu.cn" in hostname:
+        if _host_matches(hostname, "migu.cn"):
             return PlatformType.MIGU, url_to_check
 
         # 汽水音乐 / 抖音音乐 (收紧：普通抖音短视频/图文不得误判为汽水歌单)
-        if any(h in hostname for h in ("qishui.douyin.com", "qishui.com", "music.douyin.com", "v.douyin.com")):
+        if _host_matches(hostname, "qishui.douyin.com", "qishui.com", "music.douyin.com") or hostname == "v.douyin.com":
             return PlatformType.QISHUI, url_to_check
-        if "douyin.com" in hostname:
+        if _host_matches(hostname, "douyin.com", "iesdouyin.com"):
             is_douyin_music = (
                 "/qishui/" in parsed.path
                 or "/music/" in parsed.path
@@ -280,22 +330,6 @@ class SmartDetector:
             )
             if is_douyin_music:
                 return PlatformType.QISHUI, url_to_check
-
-        # 6. 仅当包含 URL 时才做文案关键词兜底检测，纯普通汉字关键词不误判为平台目标
-        if url_to_check.startswith("http://") or url_to_check.startswith("https://"):
-            raw_strip = raw_input.strip()
-            if "汽水音乐" in raw_strip or "qishui" in raw_strip.lower():
-                return PlatformType.QISHUI, url_to_check
-            if "咪咕音乐" in raw_strip or "migu" in raw_strip.lower():
-                return PlatformType.MIGU, url_to_check
-            if "网易云音乐" in raw_strip or "163.com" in raw_strip.lower():
-                return PlatformType.NETEASE, url_to_check
-            if "QQ音乐" in raw_strip or "qqmusic" in raw_strip.lower():
-                return PlatformType.QQMUSIC, url_to_check
-            if "酷狗音乐" in raw_strip or "kugou" in raw_strip.lower():
-                return PlatformType.KUGOU, url_to_check
-            if "酷我音乐" in raw_strip or "kuwo" in raw_strip.lower():
-                return PlatformType.KUWO, url_to_check
 
         # 无法识别
         return PlatformType.UNKNOWN, text

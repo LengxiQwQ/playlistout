@@ -192,3 +192,93 @@ def test_resolve_export_formats_parsing():
     assert resolve_export_formats("（1，2）") == ["xlsx", "json"]
     assert resolve_export_formats("(2)") == ["json"]
     assert resolve_export_formats("[1, 3]") == ["xlsx", "csv"]
+
+
+def test_exporter_xml_illegal_chars_and_ms_timestamps_and_partial_json(tmp_path):
+    """P1: XML 控制字符剥离防 openpyxl 崩溃、13位毫秒及异常时间戳保护、partial 省略 totalDuration*、M3U8 换行清洗"""
+    import openpyxl
+    from cli.core.exporter import sanitize_spreadsheet_cell, export_markdown
+
+    assert sanitize_spreadsheet_cell("\x00\x07Hello\x1fWorld") == "HelloWorld"
+    assert sanitize_spreadsheet_cell("\x00=CMD|' /C calc'!A0") == "'=CMD|' /C calc'!A0"
+
+    pl = NormalizedPlaylist(
+        platform="netease",
+        id="p_edge",
+        name="恶意\x00歌单\n#EXTINF:0,injected",
+        creator="作者\x0b测试",
+        description="第一行\n第二行\x07简介",
+        source_url="",
+        track_count=10,
+        create_time=1704067200000,   # 13 位毫秒时间戳
+        update_time=-999,            # 非法负时间戳应安全降级
+        is_partial=True,
+        tracks=[
+            NormalizedTrack(
+                index=1,
+                title="\x00=SUM(A1:A2)\x08歌名",
+                artist="歌手A",
+                album="专辑\x0cA",
+                duration_ms=200000,
+                is_available=None,
+                is_vip=None,
+                status="",
+                status_text="正常",
+            ),
+        ],
+    )
+
+    # 1. XLSX 不触发 IllegalCharacterError 且安全格式化 13 位时间戳、status 兜底不将 None 误判 unplayable
+    xlsx_path = str(tmp_path / "edge.xlsx")
+    export_xlsx(pl, xlsx_path)
+    wb = openpyxl.load_workbook(xlsx_path)
+    ws_tracks = wb["Tracks"]
+    assert ws_tracks.cell(row=2, column=1).value == "'=SUM(A1:A2)歌名"
+    assert ws_tracks.cell(row=2, column=10).value == "playable"
+    info_map = {r[0]: r[1] for r in wb["Playlist Info"].iter_rows(values_only=True) if r}
+    assert str(info_map["createTime"]).startswith("2024-01-")
+    assert info_map["updateTime"] in ("", None)
+    wb.close()
+
+    # 2. CSV status 兜底对 is_available=None 不误判为 unplayable
+    csv_path = str(tmp_path / "edge.csv")
+    export_csv(pl, csv_path)
+    csv_text = open(csv_path, encoding="utf-8-sig").read()
+    assert ",playable" in csv_text
+    assert ",unplayable" not in csv_text
+
+    # 3. Partial JSON 省略 totalDuration/totalDurationMs，保留 loadedDuration/loadedDurationMs
+    json_path = str(tmp_path / "edge.json")
+    export_json(pl, json_path)
+    jdata = json.loads(open(json_path, encoding="utf-8").read())
+    assert jdata["isPartial"] is True
+    assert "totalDuration" not in jdata
+    assert "totalDurationMs" not in jdata
+    assert jdata["loadedDurationMs"] == 200000
+    assert "loadedDuration" in jdata
+    assert jdata["createTime"].startswith("2024-01-")
+    assert "updateTime" not in jdata
+
+    # 4. M3U8 #PLAYLIST 单行清洗防换行注入
+    m3u8_path = str(tmp_path / "edge.m3u8")
+    export_m3u8(pl, m3u8_path)
+    m3u8_lines = open(m3u8_path, encoding="utf-8").read().splitlines()
+    assert m3u8_lines[0] == "#EXTM3U"
+    assert m3u8_lines[1].startswith("#PLAYLIST:")
+    assert "#EXTINF:0,injected" in m3u8_lines[1]
+    assert not any(line == "#EXTINF:0,injected" for line in m3u8_lines)
+
+    # 5. Markdown 对齐 Web/文档结构（元数据头、简介、source_url 为空时不输出链接、统一 6 列）
+    md_path = str(tmp_path / "edge.md")
+    export_markdown(pl, md_path)
+    md_text = open(md_path, encoding="utf-8").read()
+    assert "> **作者**:" in md_text
+    assert "> **平台**: netease" in md_text
+    assert "> **创建时间**: 2024-01-" in md_text
+    assert "> **已解析歌曲**: 1 / 10 首" in md_text
+    assert "**歌单链接**" not in md_text
+    assert "## 歌单简介" in md_text
+    assert "## 曲目列表" in md_text
+    assert "| # | 歌曲名 | 歌手 | 专辑 | 时长 | 状态 |" in md_text
+    assert "| :-: | :--- | :--- | :--- | :-: | :-: |" in md_text
+    assert "200s" in md_text

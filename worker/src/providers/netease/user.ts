@@ -1,5 +1,10 @@
 import type { UserPlaylistsData, UserPlaylistSummary } from '../../models/playlist';
 import { ProviderError } from '../../models/playlist';
+import {
+  discardResponseBody,
+  fetchControlledUpstream,
+  readBoundedResponseJson,
+} from '../outbound-http';
 import { ALLOWED_NETEASE_HOSTS } from './client';
 import {
   encryptWeapiPayload,
@@ -49,34 +54,11 @@ interface RawNeteaseUserDetailResponse {
 }
 
 async function fetchWithTimeout(url: string, init: RequestInit, timeoutMs: number = FETCH_TIMEOUT_MS): Promise<Response> {
-  try {
-    const parsed = new URL(url);
-    if (!ALLOWED_NETEASE_HOSTS.has(parsed.hostname)) {
-      throw new ProviderError('FORBIDDEN', `Outbound request to unauthorized host ${parsed.hostname} is prohibited.`, 403);
-    }
-  } catch (err) {
-    if (err instanceof ProviderError) throw err;
-    throw new ProviderError('INVALID_INPUT', 'Malformed upstream request URL.', 400);
-  }
-
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
-
-  try {
-    const response = await fetch(url, {
-      ...init,
-      signal: controller.signal,
-    });
-    return response;
-  } catch (err: unknown) {
-    if (err instanceof ProviderError) throw err;
-    if (err instanceof Error && err.name === 'AbortError') {
-      throw new ProviderError('UPSTREAM_TIMEOUT', `Request to NetEase Music timed out after ${timeoutMs}ms.`, 504);
-    }
-    throw new ProviderError('UPSTREAM_ERROR', `Failed to connect to NetEase Music: ${err instanceof Error ? err.message : String(err)}`, 502);
-  } finally {
-    clearTimeout(timeoutId);
-  }
+  return fetchControlledUpstream(url, init, {
+    allowedHosts: ALLOWED_NETEASE_HOSTS,
+    timeoutMs,
+    label: 'NetEase Music',
+  });
 }
 
 /**
@@ -106,10 +88,15 @@ export async function fetchNeteaseUserPlaylists(uid: string): Promise<UserPlayli
       },
     );
     if (detailRes.ok) {
-      const detailData: RawNeteaseUserDetailResponse = await detailRes.json();
+      const detailData = await readBoundedResponseJson<RawNeteaseUserDetailResponse>(
+        detailRes,
+        'NetEase user detail',
+      );
       if (detailData.profile?.nickname) {
         nickname = detailData.profile.nickname;
       }
+    } else {
+      await discardResponseBody(detailRes);
     }
   } catch {
     // Non-fatal, nickname will fall back or be obtained from playlist creator
@@ -181,6 +168,7 @@ export async function fetchNeteaseUserPlaylists(uid: string): Promise<UserPlayli
       }
 
       if (!response.ok) {
+        await discardResponseBody(response);
         if (response.status === 404) {
           throw new ProviderError('USER_NOT_FOUND', `NetEase user "${cleanUid}" was not found.`, 404);
         }
@@ -214,7 +202,10 @@ export async function fetchNeteaseUserPlaylists(uid: string): Promise<UserPlayli
 
       let data: RawNeteaseUserPlaylistResponse;
       try {
-        data = await response.json();
+        data = await readBoundedResponseJson<RawNeteaseUserPlaylistResponse>(
+          response,
+          'NetEase user playlist',
+        );
       } catch {
         const parseErr = new ProviderError('PARSE_ERROR', 'Failed to parse NetEase user playlist response.', 502);
         if (!isRiskError(lastErr)) lastErr = parseErr;

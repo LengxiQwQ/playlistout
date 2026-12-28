@@ -59,18 +59,21 @@ describe('Coarse User-Agent Parser', () => {
       expect(parseUserAgent('Mozilla/5.0 (Linux; Android 13) XBrowser/4.0.0').browserFamily).toBe('xbrowser');
     });
 
-    it('dynamically extracts unlisted custom browsers', () => {
-      expect(parseUserAgent('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0.0.0 Safari/537.36 Waterfox/115.0').browserFamily).toBe('waterfox');
-      expect(parseUserAgent('Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/116.0 Mobile Safari/537.36 AlohaBrowser/5.0').browserFamily).toBe('alohabrowser');
-      expect(parseUserAgent('Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/116.0 Mobile Safari/537.36 Kiwi/116.0').browserFamily).toBe('kiwi');
-      expect(parseUserAgent('Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36 SoulBrowser/1.4.1').browserFamily).toBe('soulbrowser');
+    it('converges unlisted or dynamic UA tokens into static finite browser families', () => {
+      expect(parseUserAgent('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0.0.0 Safari/537.36 Waterfox/115.0').browserFamily).toBe('chrome');
+      expect(parseUserAgent('Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/116.0 Mobile Safari/537.36 AlohaBrowser/5.0').browserFamily).toBe('chrome');
+      expect(parseUserAgent('Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/116.0 Mobile Safari/537.36 Kiwi/116.0').browserFamily).toBe('chrome');
+      expect(parseUserAgent('Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36 SoulBrowser/1.4.1').browserFamily).toBe('other');
+      expect(parseUserAgent('ArbitraryAttackerToken/1.0').browserFamily).toBe('other');
     });
 
-    it('identifies first-party player plugin runtimes', () => {
+    it('identifies registered first-party player plugin runtimes and rejects unregistered plugin UA tokens', () => {
       expect(parseUserAgent('PlaylistOut-MusicFree/1.3.9').browserFamily).toBe('plugin:musicfree');
-      expect(parseUserAgent('PlaylistOut-AnotherPlayer/2.0.1').browserFamily).toBe('plugin:anotherplayer');
+      expect(parseUserAgent('PlaylistOut-BBPlayer/2.7.0').browserFamily).toBe('plugin:bbplayer');
       // Leading whitespace is tolerated; the token must still be at the UA start
       expect(parseUserAgent('  PlaylistOut-MusicFree/1.4.0').browserFamily).toBe('plugin:musicfree');
+      // Unregistered plugin IDs must not inject dynamic values into primary keys
+      expect(parseUserAgent('PlaylistOut-UnregisteredRandom/2.0.1').browserFamily).toBe('other');
     });
 
     it('does not treat a plugin token appearing later in a browser UA as a plugin', () => {

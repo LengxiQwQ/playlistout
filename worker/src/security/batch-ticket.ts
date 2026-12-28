@@ -12,10 +12,17 @@
  */
 
 import { constantTimeCompare } from '../auth';
+import { extractCleanUrlOrInput } from '../utils/clean-url';
+import { providerRegistry } from '../providers';
 
 export const BATCH_TICKET_PREFIX = 'b1';
 export const DEFAULT_BATCH_SALT = 'playlistout_batch_ticket_2026';
 export const MAX_BATCH_TICKET_IDS = 60;
+
+export interface BatchTicketTarget {
+  platform: string;
+  canonicalId: string;
+}
 
 export interface BatchTicketClaims {
   v: 1;
@@ -47,6 +54,7 @@ export interface VerifyBatchTicketResult {
     | 'EXPIRED'
     | 'FUTURE_TIMESTAMP'
     | 'IP_MISMATCH'
+    | 'PLATFORM_MISMATCH'
     | 'RESOURCE_NOT_IN_TICKET';
 }
 
@@ -116,45 +124,70 @@ async function signHmacSha256(data: string, secret: string): Promise<string> {
 }
 
 /**
- * Escapes special regex characters in a string.
+ * Resolves raw user playlist input into an exact (platform, canonicalId) target
+ * without performing network I/O. Short links are strictly rejected (return null)
+ * because their true target cannot be attested prior to upstream redirection.
  */
-function escapeRegex(str: string): string {
-  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
-/**
- * Checks if a requested playlist URL or ID belongs to the allowed ticket IDs list.
- */
-export function isPlaylistIdAllowedInTicket(requestedInput: string, allowedIds: string[]): boolean {
-  if (!requestedInput || !Array.isArray(allowedIds) || allowedIds.length === 0) {
-    return false;
-  }
-  const cleanInput = requestedInput.trim();
-
-  // 1. Exact match check
-  if (allowedIds.includes(cleanInput)) {
-    return true;
+export function resolveBatchTicketTarget(
+  rawInput: string | null | undefined,
+  platformParam?: string | null,
+): BatchTicketTarget | null {
+  if (!rawInput || typeof rawInput !== 'string') {
+    return null;
   }
 
-  // 2. URL parameter or path segment match
-  for (const id of allowedIds) {
-    if (!id) continue;
-    if (cleanInput === id) return true;
+  const cleaned = extractCleanUrlOrInput(rawInput).trim();
+  if (!cleaned) {
+    return null;
+  }
 
-    // Boundary-checked regex to prevent partial substring attacks (e.g. id "1" matching "1000")
-    try {
-      const boundaryRegex = new RegExp(`(?:[/?&=:]|^)${escapeRegex(id)}(?:[&/?#.]|$)`, 'i');
-      if (boundaryRegex.test(cleanInput)) {
-        return true;
-      }
-    } catch {
-      if (cleanInput.includes(id)) {
-        return true;
-      }
+  // Short links must never bypass standard rate limits via batch tickets
+  if (providerRegistry.resolveShortLink(cleaned)) {
+    return null;
+  }
+
+  const normalizedPlatformParam = platformParam?.trim().toLowerCase();
+  const hasExplicitPlatform = Boolean(normalizedPlatformParam && normalizedPlatformParam !== 'auto');
+
+  if (/^\d{1,20}$/.test(cleaned)) {
+    if (hasExplicitPlatform) {
+      const explicitProvider = providerRegistry.get(normalizedPlatformParam!);
+      if (!explicitProvider) return null;
+      const canonicalId = explicitProvider.extractPlaylistId(cleaned);
+      return canonicalId ? { platform: explicitProvider.meta.id, canonicalId } : null;
     }
+
+    if (cleaned.length >= 19) {
+      return { platform: 'qishui', canonicalId: cleaned };
+    }
+    if (cleaned.length >= 5) {
+      return { platform: 'qqmusic', canonicalId: cleaned };
+    }
+    return null;
   }
 
-  return false;
+  const matchedProvider = providerRegistry.resolveByInput(cleaned);
+  if (!matchedProvider) {
+    return null;
+  }
+
+  if (matchedProvider.isShortLink?.(cleaned)) {
+    return null;
+  }
+
+  if (hasExplicitPlatform && matchedProvider.meta.id !== normalizedPlatformParam) {
+    return null;
+  }
+
+  const canonicalId = matchedProvider.extractPlaylistId(cleaned);
+  if (!canonicalId) {
+    return null;
+  }
+
+  return {
+    platform: matchedProvider.meta.id,
+    canonicalId,
+  };
 }
 
 /**
@@ -199,7 +232,7 @@ export async function generateBatchTicket(options: GenerateBatchTicketOptions): 
 export async function verifyBatchTicket(
   ticket: string | null | undefined,
   clientIp: string,
-  playlistParam?: string,
+  target: BatchTicketTarget | null | undefined,
   secret: string = '',
 ): Promise<VerifyBatchTicketResult> {
   if (!ticket || typeof ticket !== 'string') {
@@ -228,7 +261,13 @@ export async function verifyBatchTicket(
     return { valid: false, reason: 'INVALID_PAYLOAD' };
   }
 
-  if (claims.v !== 1 || claims.sub !== 'batch' || !Array.isArray(claims.ids)) {
+  if (
+    claims.v !== 1 ||
+    claims.sub !== 'batch' ||
+    typeof claims.plt !== 'string' ||
+    !claims.plt ||
+    !Array.isArray(claims.ids)
+  ) {
     return { valid: false, reason: 'INVALID_PAYLOAD' };
   }
 
@@ -248,12 +287,15 @@ export async function verifyBatchTicket(
     return { valid: false, claims, reason: 'IP_MISMATCH' };
   }
 
-  // 5. Verify resource closure constraint (requested playlist must be in ticket)
-  if (playlistParam) {
-    const isAllowed = isPlaylistIdAllowedInTicket(playlistParam, claims.ids);
-    if (!isAllowed) {
-      return { valid: false, claims, reason: 'RESOURCE_NOT_IN_TICKET' };
-    }
+  // 5. Verify exact resolved platform and exact canonical playlist ID closure
+  if (!target || !target.platform || !target.canonicalId) {
+    return { valid: false, claims, reason: 'RESOURCE_NOT_IN_TICKET' };
+  }
+  if (claims.plt !== target.platform) {
+    return { valid: false, claims, reason: 'PLATFORM_MISMATCH' };
+  }
+  if (!claims.ids.includes(target.canonicalId)) {
+    return { valid: false, claims, reason: 'RESOURCE_NOT_IN_TICKET' };
   }
 
   return { valid: true, claims };

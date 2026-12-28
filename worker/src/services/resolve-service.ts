@@ -26,16 +26,13 @@ import {
 } from '../models/playlist';
 import { parsePlaylistService } from './playlist-service';
 import { fetchUserPlaylistsService } from './user-service';
-import { submitFeedback, sanitizeFeedbackUrl } from './feedback-service';
 import { extractCleanUrlOrInput } from '../utils/clean-url';
 import {
   isPlainNonPlaylistNoise,
-  isReportableAutoFeedback,
   isSelfOriginInputUrl,
 } from './input-noise';
 import { providerRegistry, type SupportedPlatform } from '../providers';
 import { recordResolveV2 } from '../analytics/v2-recorder';
-import { createAnalyticsRequestContextV2 } from '../analytics/context';
 import {
   classifyInputType,
   classifyResolveFailureCode,
@@ -266,39 +263,6 @@ function recordResolveFailure(
           endpoint: 'resolve',
           hashSalt,
         }),
-      );
-    }
-
-    // Auto-record diagnosable format/parsing failures into feedback registry for developer debugging & repair
-    const requestCtx = createAnalyticsRequestContextV2(request);
-    const errDetails =
-      err instanceof ProviderError && typeof err.details === 'object' && err.details !== null
-        ? (err.details as Record<string, unknown>)
-        : null;
-    const isMissingPlaylistId = errDetails?.reason === 'missing_playlist_id';
-    const isNonPlaylistResource = errDetails?.reason === 'non_playlist_resource';
-    const errMessage = err instanceof Error ? err.message : String(err || '');
-    if (
-      !requestCtx.isAutomated &&
-      isReportableAutoFeedback(rawInput || '', rawCode, {
-        requestedType: tracking.requestedType,
-        isUserProfileConflict: tracking.isUserProfileConflict,
-        isMissingPlaylistId,
-        isNonPlaylistResource,
-        failureClass,
-        errorMessage: errMessage,
-      })
-    ) {
-      const sanitized = sanitizeFeedbackUrl(rawInput, 1024);
-
-      runAsync(
-        submitFeedback(
-          db,
-          sanitized,
-          rawCode as any,
-          platform !== 'unknown' ? platform : undefined,
-          request,
-        ).catch(() => {}),
       );
     }
   }

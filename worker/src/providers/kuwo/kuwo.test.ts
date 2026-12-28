@@ -89,10 +89,11 @@ describe('Kuwo Music Provider — Data Normalization', () => {
     expect(track.isVip).toBe(true);
     expect(track.isAvailable).toBe(true);
     expect(track.status).toBe('vip');
+    expect(track.statusText).toBe('VIP专享');
     expect(track.sourceUrl).toBe('https://www.kuwo.cn/play_detail/332106');
   });
 
-  it('marks offline songs as unplayable', () => {
+  it('marks offline songs as unplayable and playable songs with statusText', () => {
     const rawSong: RawKuwoSong = {
       rid: 99999,
       name: '下架曲目',
@@ -103,6 +104,14 @@ describe('Kuwo Music Provider — Data Normalization', () => {
     const track = normalizeKuwoTrack(rawSong, 2);
     expect(track.isAvailable).toBe(false);
     expect(track.status).toBe('unplayable');
+    expect(track.statusText).toBe('下架/无版权');
+
+    const playableTrack = normalizeKuwoTrack(
+      { rid: 100000, name: '免费曲目', artist: '歌手', online: 1 },
+      3,
+    );
+    expect(playableTrack.status).toBe('playable');
+    expect(playableTrack.statusText).toBe('正常');
   });
 
   it('normalizes playlist metadata properly', () => {
@@ -147,6 +156,7 @@ describe('Kuwo Music Provider — Upstream Client & Fetch Flow', () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     globalThis.fetch = originalFetch;
   });
 
@@ -267,16 +277,19 @@ describe('Kuwo Music Provider — Upstream Client & Fetch Flow', () => {
   });
 
   it('throws UPSTREAM_ERROR when network fails or returns 500', async () => {
+    vi.useFakeTimers();
     globalThis.fetch = vi.fn().mockResolvedValue({
       ok: false,
       status: 500,
     } as unknown as Response);
 
-    await expect(fetchKuwoPlaylist('2311665489')).rejects.toThrow(ProviderError);
-    await expect(fetchKuwoPlaylist('2311665489')).rejects.toMatchObject({
+    const p1 = fetchKuwoPlaylist('2311665489');
+    const a1 = expect(p1).rejects.toMatchObject({
       code: 'UPSTREAM_ERROR',
       statusCode: 502,
     });
+    await vi.runAllTimersAsync();
+    await a1;
   });
 
   it('throws PARSE_ERROR when JSON is malformed', async () => {
@@ -296,6 +309,7 @@ describe('Kuwo Music Provider — Upstream Client & Fetch Flow', () => {
   });
 
   it('recovers from transient 502 on page 1 via retry and degrades cleanly when page 2 fails', async () => {
+    vi.useFakeTimers();
     const page1Songs: RawKuwoSong[] = Array.from({ length: 100 }, (_, i) => ({
       rid: 1000 + i,
       name: `歌曲_${i + 1}`,
@@ -324,7 +338,9 @@ describe('Kuwo Music Provider — Upstream Client & Fetch Flow', () => {
       return { ok: false, status: 502 } as unknown as Response;
     });
 
-    const playlist = await fetchKuwoPlaylist('2311665489');
+    const playlistPromise = fetchKuwoPlaylist('2311665489');
+    await vi.runAllTimersAsync();
+    const playlist = await playlistPromise;
     expect(page1Attempts).toBe(2);
     expect(playlist.trackCount).toBe(150);
     expect(playlist.tracks).toHaveLength(100);
@@ -337,6 +353,7 @@ describe('Kuwo Music Provider — Upstream Client & Fetch Flow', () => {
   });
 
   it('recovers cleanly via nplserver.kuwo.cn fallback (with 0-based paging) when m.kuwo.cn fails', async () => {
+    vi.useFakeTimers();
     const { resetKuwoSessionForTest } = await import('./client');
     resetKuwoSessionForTest();
 
@@ -396,7 +413,9 @@ describe('Kuwo Music Provider — Upstream Client & Fetch Flow', () => {
       return { ok: false, status: 500 } as unknown as Response;
     });
 
-    const playlist = await fetchKuwoPlaylist('2311665489');
+    const playlistPromise = fetchKuwoPlaylist('2311665489');
+    await vi.runAllTimersAsync();
+    const playlist = await playlistPromise;
     expect(playlist.name).toBe('备用通道测试歌单');
     expect(playlist.trackCount).toBe(120);
     expect(playlist.tracks).toHaveLength(120);
@@ -408,6 +427,7 @@ describe('Kuwo Music Provider — Upstream Client & Fetch Flow', () => {
   });
 
   it('recovers via www.kuwo.cn CSRF + Secret fallback when m.kuwo.cn and nplserver fail', async () => {
+    vi.useFakeTimers();
     const { resetKuwoSessionForTest, computeKuwoSecret } = await import('./client');
     resetKuwoSessionForTest();
 
@@ -446,10 +466,36 @@ describe('Kuwo Music Provider — Upstream Client & Fetch Flow', () => {
       return { ok: false, status: 500 } as unknown as Response;
     });
 
-    const playlist = await fetchKuwoPlaylist('2311665489');
+    const playlistPromise = fetchKuwoPlaylist('2311665489');
+    await vi.runAllTimersAsync();
+    const playlist = await playlistPromise;
     expect(playlist.name).toBe('桌面CSRF通道恢复歌单');
     expect(playlist.tracks).toHaveLength(1);
     expect((playlist as any).__providerPath).toBe('fallback');
     resetKuwoSessionForTest();
+  });
+
+  it('fails closed with INCOMPLETE_PLAYLIST on duplicate pagination replay', async () => {
+    const page1Songs: RawKuwoSong[] = Array.from({ length: 100 }, (_, i) => ({
+      rid: 1000 + i,
+      name: `歌曲_${i + 1}`,
+      artist: '歌手',
+      duration: 180,
+      online: 1,
+    }));
+
+    globalThis.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        code: 200,
+        data: { name: '重放歌单', uname: '测试', total: 200, musicList: page1Songs },
+      }),
+    } as unknown as Response);
+
+    await expect(fetchKuwoPlaylist('2311665489')).rejects.toMatchObject({
+      code: 'INCOMPLETE_PLAYLIST',
+      statusCode: 502,
+    });
   });
 });

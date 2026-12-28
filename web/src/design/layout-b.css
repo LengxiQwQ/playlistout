@@ -380,7 +380,7 @@
 [data-layout-demo='b'] .search-input-row .marker-button > .marker-button-face {
   border-radius: 11px !important;
   padding: 0.78rem 1.8rem !important;
-  border: 1.5px solid var(--line-ink) !important;
+  border: none !important;
   background-color: var(--btn-primary-bg) !important;
   background-image:
     var(--b-washi-paper),
@@ -413,13 +413,20 @@
   background-color: var(--tint-strawberry-bg) !important;
   background-image: var(--b-washi-paper) !important;
   background-size: 256px 256px !important;
-  border-color: var(--tint-strawberry-line) !important;
+  color: color-mix(in srgb, var(--text) 62%, var(--btn-primary-bg)) !important;
+  border: none !important;
   box-shadow: inset 0 1px 0 color-mix(in srgb, var(--gloss) 35%, transparent), 0 2px 0 color-mix(in srgb, var(--hue-strawberry) 24%, transparent) !important;
+  opacity: 0.82 !important;
 }
 
 /* Tactile Cotton-Paper Rounded-Rectangle Platform & Sample Buttons */
 [data-layout-demo='b'] .search-platforms-row .sticker,
+[data-layout-demo='b'] .search-platforms-row .sticker-hitbox > .sticker-face,
 [data-layout-demo='b'] .search-sample-row .sticker-hitbox > .sticker-face {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  line-height: 1.35 !important;
   border-radius: 10px !important;
   border: 1.5px solid color-mix(in srgb, var(--shadow-color) 44%, transparent) !important;
   background-image: var(--b-washi-paper) !important;
@@ -441,14 +448,22 @@
   transition: --hx var(--b-spring), --hy var(--b-spring), --hr var(--b-spring), box-shadow var(--b-smooth) !important;
 }
 
-[data-layout-demo='b'] .search-platforms-row .sticker:nth-child(4n + 1),
-[data-layout-demo='b'] .search-sample-row > :nth-child(4n + 1) .sticker-face { border-color: color-mix(in srgb, var(--hue-mint) 56%, transparent) !important; }
-[data-layout-demo='b'] .search-platforms-row .sticker:nth-child(4n + 2),
-[data-layout-demo='b'] .search-sample-row > :nth-child(4n + 2) .sticker-face { border-color: color-mix(in srgb, var(--hue-strawberry) 56%, transparent) !important; }
-[data-layout-demo='b'] .search-platforms-row .sticker:nth-child(4n + 3),
-[data-layout-demo='b'] .search-sample-row > :nth-child(4n + 3) .sticker-face { border-color: color-mix(in srgb, var(--hue-lemon) 56%, transparent) !important; }
-[data-layout-demo='b'] .search-platforms-row .sticker:nth-child(4n + 4),
-[data-layout-demo='b'] .search-sample-row > :nth-child(4n + 4) .sticker-face { border-color: color-mix(in srgb, var(--hue-sky) 56%, transparent) !important; }
+/* Match each platform/sample sticker's border harmoniously to its own tint hue */
+[data-layout-demo='b'] .search-platforms-row .sticker[data-color='green'],
+[data-layout-demo='b'] .search-platforms-row .sticker[data-color='cyan'],
+[data-layout-demo='b'] .search-sample-row .sticker[data-color='green'] { border-color: var(--tint-mint-line) !important; }
+[data-layout-demo='b'] .search-platforms-row .sticker[data-color='red'],
+[data-layout-demo='b'] .search-platforms-row .sticker[data-color='pink'],
+[data-layout-demo='b'] .search-sample-row .sticker[data-color='red'],
+[data-layout-demo='b'] .search-sample-row .sticker[data-color='pink'] { border-color: var(--tint-strawberry-line) !important; }
+[data-layout-demo='b'] .search-platforms-row .sticker[data-color='lime'],
+[data-layout-demo='b'] .search-sample-row .sticker[data-color='lime'] { border-color: var(--tint-matcha-line) !important; }
+[data-layout-demo='b'] .search-platforms-row .sticker[data-color='yellow'],
+[data-layout-demo='b'] .search-sample-row .sticker[data-color='yellow'] { border-color: var(--tint-lemon-line) !important; }
+[data-layout-demo='b'] .search-platforms-row .sticker[data-color='blue'],
+[data-layout-demo='b'] .search-sample-row .sticker[data-color='blue'] { border-color: var(--tint-sky-line) !important; }
+[data-layout-demo='b'] .search-platforms-row .sticker[data-color='purple'],
+[data-layout-demo='b'] .search-sample-row .sticker[data-color='purple'] { border-color: var(--tint-taro-line) !important; }
 
 @media (min-width: 769px) and (hover: hover) and (pointer: fine) {
   [data-layout-demo='b'] .search-platforms-row .sticker-hitbox:hover > .sticker-face,
@@ -811,7 +826,11 @@
     inset 0 -1px 0 color-mix(in srgb, var(--shadow-color) 14%, transparent),
     0 2px 0 color-mix(in srgb, var(--shadow-color) 24%, transparent),
     0 4px 10px -4px color-mix(in srgb, var(--shadow-color) 14%, transparent) !important;
-  font-size: 0.88rem !important;
+  font-size: 0.96rem !important;
+  line-height: 1.25 !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
   --hx: 0px;
   --hy: 0px;
   --hs: 1;
@@ -832,19 +851,25 @@
   }
 }
 
+[data-layout-demo='b'] .plugin-app-primary-buttons .plugin-action-link > .marker-button-face,
 [data-layout-demo='b'] .plugin-action-link > .marker-button-face {
-  background-color: var(--btn-primary-bg) !important;
-  background-image:
-    var(--b-washi-paper),
-    linear-gradient(180deg, color-mix(in srgb, var(--gloss) 18%, transparent) 0%, color-mix(in srgb, var(--hue-taro) 14%, transparent) 100%) !important;
-  background-size: 256px 256px, 100% 100% !important;
-  color: var(--text-on-accent) !important;
-  border-color: var(--line-ink) !important;
+  background-color: var(--tint-peach-bg) !important;
+  background-image: var(--b-washi-paper) !important;
+  background-size: 256px 256px !important;
+  color: var(--text) !important;
+  border: 1.5px solid color-mix(in srgb, var(--hue-peach) 42%, transparent) !important;
   box-shadow:
-    inset 0 1px 0 color-mix(in srgb, var(--gloss) 40%, transparent),
-    inset 0 -1px 0 color-mix(in srgb, var(--hue-taro) 16%, transparent),
-    0 2px 0 color-mix(in srgb, var(--hue-taro) 34%, transparent),
-    0 4px 10px -4px color-mix(in srgb, var(--hue-taro) 24%, transparent) !important;
+    inset 0 1px 0 color-mix(in srgb, var(--gloss) 75%, transparent),
+    0 2px 0 color-mix(in srgb, var(--hue-peach) 28%, transparent),
+    0 4px 10px -4px color-mix(in srgb, var(--hue-peach) 22%, transparent) !important;
+}
+
+@media (min-width: 769px) and (hover: hover) and (pointer: fine) {
+  [data-layout-demo='b'] .plugin-app-primary-buttons .plugin-action-link:hover > .marker-button-face,
+  [data-layout-demo='b'] .plugin-action-link:hover > .marker-button-face {
+    background-color: color-mix(in srgb, var(--hue-peach) 40%, var(--bg-surface)) !important;
+    border-color: color-mix(in srgb, var(--hue-peach) 54%, transparent) !important;
+  }
 }
 
 /* ---------------- 7. Cell 2 (4 cols): Lace Coaster Stamp + 3 Scrapbook Clippings ---------------- */

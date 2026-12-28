@@ -73,6 +73,23 @@ export async function fetchYoutubeMusicPlaylist(rawInput: string): Promise<Playl
     }
   }
 
+  // 首屏完整性 fail-closed 校验：既无真实标题又无 shelf 时拒绝伪造空 200 歌单
+  const header =
+    firstData?.contents?.twoColumnBrowseResultsRenderer?.tabs?.[0]?.tabRenderer?.content?.sectionListRenderer?.contents?.[0]?.musicResponsiveHeaderRenderer ||
+    firstData?.header?.musicDetailHeaderRenderer ||
+    firstData?.header?.musicResponsiveHeaderRenderer ||
+    firstData?.header?.musicEditablePlaylistDetailHeaderRenderer?.header?.musicDetailHeaderRenderer;
+  const realTitle =
+    (Array.isArray(header?.title?.runs) ? header.title.runs.map((r: any) => r?.text || '').join('').trim() : '') ||
+    (typeof header?.title?.simpleText === 'string' ? header.title.simpleText.trim() : '') ||
+    (typeof firstData?.microformat?.microformatDataRenderer?.title === 'string'
+      ? firstData.microformat.microformatDataRenderer.title.trim()
+      : '');
+
+  if (!realTitle && !shelf) {
+    throw new ProviderError('PLAYLIST_NOT_FOUND', '未找到有效的 YouTube Music 歌单，可能不存在或未公开。', 404);
+  }
+
   const trackItems: any[] = [];
   let continuationToken: string | undefined;
 
@@ -91,10 +108,16 @@ export async function fetchYoutubeMusicPlaylist(rawInput: string): Promise<Playl
     continuationToken = extractContinuationToken(shelf?.continuations);
   }
 
-  // 2. 分页处理 Continuation Tokens (上限 3000 首，请求次数受 RequestBudget 限制)
+  // 2. 分页处理 Continuation Tokens (上限 3000 首，请求次数受 RequestBudget 限制，防令牌重放死循环)
+  const seenTokens = new Set<string>();
   let paginationIncomplete = false;
   while (continuationToken && trackItems.length < 3000) {
-    const nextUrl = `https://music.youtube.com/youtubei/v1/browse?key=${INNERTUBE_API_KEY}&continuation=${continuationToken}`;
+    if (seenTokens.has(continuationToken)) {
+      throw new ProviderError('INCOMPLETE_PLAYLIST', 'YouTube Music 分页令牌重放，已中止以防死循环。', 502);
+    }
+    seenTokens.add(continuationToken);
+
+    const nextUrl = `https://music.youtube.com/youtubei/v1/browse?key=${INNERTUBE_API_KEY}&continuation=${encodeURIComponent(continuationToken)}`;
     const nextPayload = JSON.stringify({
       context: DEFAULT_CONTEXT,
     });

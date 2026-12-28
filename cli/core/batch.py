@@ -18,6 +18,7 @@ from .ui import (
     print_format_menu,
     resolve_export_formats,
     reveal_folder,
+    sanitize_filename,
     print_divider,
     print_title,
     prompt_input,
@@ -116,13 +117,12 @@ def preprocess_playlist(playlist: NormalizedPlaylist) -> int:
     统一歌单数据预处理管道。
     对齐单歌单导出与批量导出的 duplicate 标记与 partial 元数据校验，
     无论单歌单还是批量导出均执行完全一致的处理。
+    is_partial 仅允许单向升级为 True，绝不覆写适配器显式标记的 True。
     """
     dup_count = playlist.mark_duplicates()
     if playlist.track_count is not None and playlist.track_count > 0:
         if len(playlist.tracks) < playlist.track_count:
             playlist.is_partial = True
-        elif len(playlist.tracks) >= playlist.track_count:
-            playlist.is_partial = False
     return dup_count
 
 
@@ -178,9 +178,9 @@ def resolve_batch_target_playlists(
     if sel_lower in ("all", "a", "*", "全部", "全量", "全部歌单"):
         return list(all_pls)
     if sel_lower in ("user", "u", "created", "c", "自建", "用户", "自建歌单", "用户歌单"):
-        return list(user_playlists.created_playlists or all_pls)
+        return list(user_playlists.created_playlists)
     if sel_lower in ("sub", "s", "subscribed", "收藏", "收藏歌单"):
-        return list(user_playlists.subscribed_playlists or all_pls)
+        return list(user_playlists.subscribed_playlists)
 
     indices = parse_playlist_selection(sel, len(all_pls))
     if not indices:
@@ -196,6 +196,7 @@ def run_batch_flow(
     interactive: bool = False,
     reveal_folder_flag: bool = True,
     selection_input: Optional[str] = None,
+    reverse_order: bool = False,
     **fetch_options
 ) -> BatchResult:
     """
@@ -214,7 +215,7 @@ def run_batch_flow(
     if interactive:
         print_user_playlists_menu(user_playlists)
         if user_playlists.subscribed_playlists:
-            sel_prompt = "选择要导出的歌单序号（输入 all 导出全部，输入 user 仅自建歌单，可多选如 1,3,5 或 1-3，输入 0 返回）："
+            sel_prompt = "选择要导出的歌单序号（输入 all 导出全部，输入 user 仅自建歌单，输入 sub 仅收藏歌单，可多选如 1,3,5 或 1-3，输入 0 返回）："
         else:
             sel_prompt = "选择要导出的歌单序号（输入 all 全部导出，可多选如 1,3,5 或 1-3，输入 0 返回）："
         try:
@@ -226,26 +227,37 @@ def run_batch_flow(
             return BatchResult(total=0, success=0, failed=0, exported_files=[], failures=[])
 
         resolved = resolve_batch_target_playlists(sel_str, user_playlists)
-        if resolved is None or not resolved:
-            if resolved is None:
-                warn_msg = "⚠️ 未选择有效歌单。"
-                print(color_yellow(warn_msg) if supports_color() else warn_msg)
+        if resolved is None:
+            warn_msg = "⚠️ 未选择有效歌单。"
+            print(color_yellow(warn_msg) if supports_color() else warn_msg)
+            return BatchResult(total=0, success=0, failed=0, exported_files=[], failures=[])
+        if not resolved:
+            empty_msg = f"⚠️ 当前用户没有符合「{sel_str}」条件的歌单，未导出任何歌单。"
+            print(color_yellow(empty_msg) if supports_color() else empty_msg)
             return BatchResult(total=0, success=0, failed=0, exported_files=[], failures=[])
         target_pls = resolved
 
-        # 交互模式确认格式
-        print_format_menu()
-        try:
-            fmt_choice = prompt_input("选择格式，可多选，例如 (1, 2)：", divider_on_empty=True)
-            formats = resolve_export_formats(fmt_choice)
-            if not formats:
-                print("已返回，不导出。")
-                if interactive:
+        # 交互模式确认格式（支持 r 切换正/倒序）
+        while True:
+            print_format_menu(reversed_order=reverse_order)
+            try:
+                fmt_choice = prompt_input("选择格式，可多选，例如 (1, 2)：", divider_on_empty=True)
+                if fmt_choice.strip().lower() in ("r", "reverse", "倒序", "正序"):
+                    reverse_order = not reverse_order
+                    order_msg = "✅ 曲目顺序已切换为：倒序" if reverse_order else "✅ 曲目顺序已切换为：原序"
+                    print(color_green(order_msg) if supports_color() else order_msg)
                     print("")
+                    continue
+                formats = resolve_export_formats(fmt_choice)
+                if not formats:
+                    print("已返回，不导出。")
+                    if interactive:
+                        print("")
+                    return BatchResult(total=0, success=0, failed=0, exported_files=[], failures=[])
+                break
+            except (KeyboardInterrupt, EOFError):
+                print("\n已取消批量导出。\n")
                 return BatchResult(total=0, success=0, failed=0, exported_files=[], failures=[])
-        except (KeyboardInterrupt, EOFError):
-            print("\n已取消批量导出。\n")
-            return BatchResult(total=0, success=0, failed=0, exported_files=[], failures=[])
     else:
         # 非交互 (Headless) 模式：严格使用传入参数，不发起任何 input()
         if selection_input:
@@ -253,6 +265,10 @@ def run_batch_flow(
             if resolved is None:
                 err_sel = f"× 歌单选择 '{selection_input}' 无效或超出可用序号范围 (1-{len(all_pls)})。"
                 print(err_sel, file=sys.stderr)
+                return BatchResult(total=0, success=0, failed=0, exported_files=[], failures=[])
+            if not resolved:
+                err_empty = f"× 歌单选择 '{selection_input}' 对应的歌单子集为空，未导出任何歌单。"
+                print(err_empty, file=sys.stderr)
                 return BatchResult(total=0, success=0, failed=0, exported_files=[], failures=[])
             target_pls = resolved
         else:
@@ -270,7 +286,8 @@ def run_batch_flow(
     # ─────────────────────────────────────────────────────────────
     # 步骤 2：批量执行抓取、预处理与碰撞安全导出
     # ─────────────────────────────────────────────────────────────
-    target_dir = os.path.join(output_dir, str(user_playlists.user_id))
+    safe_user_dir = sanitize_filename(str(user_playlists.user_id or "user"))
+    target_dir = os.path.join(output_dir, safe_user_dir)
     os.makedirs(target_dir, exist_ok=True)
 
     batch_start = f"\n🚀 开始批量导出 {len(target_pls)} 个歌单..."
@@ -298,6 +315,8 @@ def run_batch_flow(
 
             # 统一预处理：mark_duplicates 与元数据标准化
             preprocess_playlist(norm_pl)
+            if reverse_order:
+                norm_pl.reverse_tracks()
 
             # 计算防碰撞文件名（统一命名：【平台】歌单名 - 作者，(2)/(3) 递增防覆盖）
             base_name = resolve_collision_safe_base_name(

@@ -539,3 +539,114 @@ def test_cli_flags_without_input_rejects_and_never_enters_interactive(capsys):
     assert "缺少目标歌单链接或 ID" in captured.err
 
 
+def test_cli_kugou_token_userid_with_user_runs_batch_without_saving_global_auth():
+    """P0-10: -p kugou --user --token --userid 直接用于单次批量导出，不覆写全局凭证也不提前 return"""
+    tok = "c7a8b9e6f1234567890abcdef1234567"
+    uid = "1425711902"
+    mock_user_pls = NormalizedUserPlaylists(
+        platform="kugou",
+        user_id=uid,
+        nickname="是冷汐呀",
+        playlists=[UserPlaylistSummary(id="4", name="我喜欢", track_count=10, is_created=True)],
+    )
+
+    test_args = ["main.py", "-p", "kugou", "--user", "--token", tok, "--userid", uid, "-f", "json", "-r", "--no-open"]
+    with patch.object(sys, "argv", test_args), \
+         patch("cli.platforms.kugou.configure_auth_non_interactive", side_effect=AssertionError("Must not overwrite global auth without --save-auth!")), \
+         patch("cli.platforms.kugou.KugouAdapter.fetch_user_playlists", return_value=mock_user_pls) as mock_fetch, \
+         patch("cli.main.run_batch_flow", return_value=BatchResult(total=1, success=1, failed=0)) as mock_batch:
+        main()
+        mock_fetch.assert_called_once_with("", token=tok, userid=uid)
+        mock_batch.assert_called_once()
+        assert mock_batch.call_args.kwargs["token"] == tok
+        assert mock_batch.call_args.kwargs["userid"] == uid
+        assert mock_batch.call_args.kwargs["reverse_order"] is True
+
+
+def test_cli_kugou_token_userid_user_with_save_auth_saves_and_exports():
+    """验证 --user --token --userid --save-auth 同时保存全局凭证并继续执行批量导出"""
+    tok = "c7a8b9e6f1234567890abcdef1234567"
+    uid = "1425711902"
+    mock_user_pls = NormalizedUserPlaylists(
+        platform="kugou",
+        user_id=uid,
+        nickname="是冷汐呀",
+        playlists=[UserPlaylistSummary(id="4", name="我喜欢", track_count=10, is_created=True)],
+    )
+
+    test_args = ["main.py", "-p", "kugou", "--user", "--token", tok, "--userid", uid, "--save-auth", "-f", "json", "--no-open"]
+    with patch.object(sys, "argv", test_args), \
+         patch("cli.platforms.kugou.configure_auth_non_interactive", return_value=(True, "ok", "/tmp/kugou_auth.json")) as mock_cfg, \
+         patch("cli.platforms.kugou.KugouAdapter.fetch_user_playlists", return_value=mock_user_pls) as mock_fetch, \
+         patch("cli.main.run_batch_flow", return_value=BatchResult(total=1, success=1, failed=0)) as mock_batch:
+        main()
+        mock_cfg.assert_called_once_with(tok, uid)
+        mock_fetch.assert_called_once_with("", token=tok, userid=uid)
+        mock_batch.assert_called_once()
+
+
+def test_cli_login_non_tty_exits_code_2(capsys):
+    """P1: 非 TTY 环境下传入 --login 返回退出码 2，绝不调起交互式扫码菜单"""
+    test_args = ["main.py", "-p", "kugou", "--login"]
+    with patch.object(sys, "argv", test_args), \
+         patch("sys.stdin.isatty", return_value=False), \
+         patch("cli.platforms.kugou.KugouAdapter.handle_interactive", side_effect=AssertionError("Must not call interactive login in non-TTY!")):
+        with pytest.raises(SystemExit) as exc:
+            main()
+        assert exc.value.code == 2
+
+    captured = capsys.readouterr()
+    assert "非交互终端" in captured.err
+
+
+def test_cli_fetch_playlist_exception_catches_and_reports_telemetry(capsys):
+    """P1: fetch_playlist 抛出 RuntimeError / RequestException / KeyError / JSONDecodeError 时捕获并上报失败遥测"""
+    import json
+    import requests
+
+    exceptions = [
+        RuntimeError("酷狗接口异常"),
+        requests.exceptions.Timeout("upstream timeout"),
+        KeyError("missing_key"),
+        json.JSONDecodeError("bad json", "{", 1),
+    ]
+    for err in exceptions:
+        test_args = ["main.py", "12345", "-p", "netease", "-f", "json", "--no-open"]
+        with patch.object(sys, "argv", test_args), \
+             patch("cli.platforms.netease.NetEaseAdapter.fetch_playlist", side_effect=err), \
+             patch("cli.main.report_resolve") as mock_report:
+            with pytest.raises(SystemExit) as exc:
+                main()
+            assert exc.value.code == 1
+            mock_report.assert_called_once()
+            assert mock_report.call_args.args[0] == "netease"
+            assert mock_report.call_args.args[1] == "failure"
+            assert mock_report.call_args.kwargs["failure_code"] == "upstream_error"
+        captured = capsys.readouterr()
+        assert "获取歌单失败" in captured.err
+
+
+def test_run_cli_entry_waits_for_enter_only_in_standalone_console():
+    """P1: run_cli_entry 仅在 is_standalone_console() 且无参启动时才等待回车"""
+    # 1. 非独立控制台（即使在 win32 + isatty + len(argv)<=1）：不得阻塞等待 input()
+    with patch.object(sys, "argv", ["PlaylistOut.exe"]), \
+         patch("sys.platform", "win32"), \
+         patch("sys.stdin.isatty", return_value=True), \
+         patch("cli.main.is_standalone_console", return_value=False), \
+         patch("cli.main.main", side_effect=SystemExit(1)), \
+         patch("builtins.input", side_effect=AssertionError("Must not block on input in non-standalone console!")):
+        with pytest.raises(SystemExit) as exc:
+            run_cli_entry()
+        assert exc.value.code == 1
+
+    # 2. 独立控制台且无参异常退出：等待一次回车
+    with patch.object(sys, "argv", ["PlaylistOut.exe"]), \
+         patch("cli.main.is_standalone_console", return_value=True), \
+         patch("cli.main.main", side_effect=RuntimeError("boom")), \
+         patch("builtins.input", return_value="") as mock_input:
+        with pytest.raises(SystemExit) as exc:
+            run_cli_entry()
+        assert exc.value.code == 1
+        mock_input.assert_called_once()
+
+

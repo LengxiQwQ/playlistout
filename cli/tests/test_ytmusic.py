@@ -127,7 +127,8 @@ def test_ytmusic_fetch_playlist_and_continuation(monkeypatch):
                                                                 }
                                                             ],
                                                             "playlistItemData": {
-                                                                "videoId": "SET_001"
+                                                                "videoId": "vid_001",
+                                                                "playlistSetVideoId": "SET_001"
                                                             }
                                                         }
                                                     }
@@ -330,3 +331,99 @@ def test_ytmusic_filters_generic_zh_creator_label(monkeypatch):
     assert playlist.tracks[0].status == "playable"
     assert playlist.tracks[0].status_text == "正常"
     assert "isVip" not in playlist.tracks[0].to_canonical_dict()
+
+
+def test_ytmusic_client_version_pure_digits_and_missing_set_video_id(monkeypatch):
+    from cli.platforms.ytmusic import DEFAULT_CONTEXT, DEFAULT_HEADERS, _is_valid_playlist_id
+
+    # 1. 最新 clientVersion 同步
+    assert DEFAULT_CONTEXT["client"]["clientVersion"] == "1.20260401.01.00"
+    assert DEFAULT_HEADERS["X-YouTube-Client-Version"] == "1.20260401.01.00"
+
+    # 2. _is_valid_playlist_id 不吞纯数字（如 19 位汽水/抖音 ID）
+    assert _is_valid_playlist_id("7087507348697186339") is False
+    assert _is_valid_playlist_id("12345678901234567890") is False
+    assert _extract_ytmusic_id("7087507348697186339") is None
+
+    # 3. 缺 playlistSetVideoId 时必须省略 setVideoId（即使存在 playlistItemData.videoId）
+    adapter = YouTubeMusicAdapter()
+    mock_page = {
+        "header": {"musicResponsiveHeaderRenderer": {"title": {"runs": [{"text": "No SetId"}]}}},
+        "contents": {
+            "twoColumnBrowseResultsRenderer": {
+                "secondaryContents": {
+                    "sectionListRenderer": {
+                        "contents": [{
+                            "musicPlaylistShelfRenderer": {
+                                "contents": [{
+                                    "musicResponsiveListItemRenderer": {
+                                        "playlistItemData": {"videoId": "vid_only"},
+                                        "flexColumns": [
+                                            {"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [{"text": "Song 1"}]}}},
+                                            {"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [{"text": "Artist 1"}]}}},
+                                        ],
+                                    }
+                                }]
+                            }
+                        }]
+                    }
+                }
+            }
+        },
+    }
+    from cli.platforms.international import _Requests
+    monkeypatch.setattr(_Requests, "post", lambda self, url, **kw: json.dumps(mock_page))
+    pl = adapter.fetch_playlist("PL123456789012345678")
+    assert pl is not None
+    assert "setVideoId" not in pl.tracks[0].raw_extra["youtube"]
+
+
+def test_ytmusic_pagination_stall_marks_partial(monkeypatch):
+    """验证分页返回空页（停滞）时置 pagination_incomplete / is_partial = True"""
+    adapter = YouTubeMusicAdapter()
+    page1 = {
+        "header": {"musicResponsiveHeaderRenderer": {"title": {"runs": [{"text": "Stalled YT"}]}}},
+        "contents": {
+            "twoColumnBrowseResultsRenderer": {
+                "secondaryContents": {
+                    "sectionListRenderer": {
+                        "contents": [{
+                            "musicPlaylistShelfRenderer": {
+                                "contents": [
+                                    {
+                                        "musicResponsiveListItemRenderer": {
+                                            "flexColumns": [
+                                                {"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [{"text": "Song 1", "navigationEndpoint": {"watchEndpoint": {"videoId": "v1"}}}]}}},
+                                                {"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [{"text": "Artist 1"}]}}},
+                                            ]
+                                        }
+                                    },
+                                    {
+                                        "continuationItemRenderer": {
+                                            "continuationEndpoint": {"continuationCommand": {"token": "TOK_STALL"}}
+                                        }
+                                    },
+                                ]
+                            }
+                        }]
+                    }
+                }
+            }
+        },
+    }
+    page2_empty = {"onResponseReceivedActions": [{"appendContinuationItemsAction": {"continuationItems": []}}]}
+
+    calls = 0
+
+    def fake_post(self, url, **kw):
+        nonlocal calls
+        calls += 1
+        return json.dumps(page1 if calls == 1 else page2_empty)
+
+    from cli.platforms.international import _Requests
+    monkeypatch.setattr(_Requests, "post", fake_post)
+    pl = adapter.fetch_playlist("PL123456789012345678")
+    assert pl is not None
+    assert len(pl.tracks) == 1
+    assert pl.is_partial is True
+    assert pl.is_partial_export is True

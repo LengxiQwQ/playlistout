@@ -7,7 +7,7 @@ Integrates NetEase Cloud Music (music.163.com / 163cn.tv) into the unified CLI.
 
 from typing import Optional
 
-from .base import BasePlatformAdapter
+from .base import BasePlatformAdapter, resolve_track_status
 from .registry import register_platform
 from ..core.models import (
     NormalizedPlaylist,
@@ -82,8 +82,7 @@ class NetEaseAdapter(BasePlatformAdapter):
                 max_quality = t[12] if len(t) > 12 else None
 
             artist_str = str(singers).replace(" / ", ", ").strip() if singers else "未知歌手"
-            is_vip = (status_text == "VIP专享")
-            is_avail = (status_text != "下架/无版权")
+            status, is_avail, is_vip, norm_status_text = resolve_track_status(status_text)
             source_url = f"https://music.163.com/#/song?id={tid_str}" if tid_str else None
             mv_url = f"https://music.163.com/#/mv?id={mv_id}" if mv_id else None
 
@@ -102,8 +101,8 @@ class NetEaseAdapter(BasePlatformAdapter):
                     disc_number=disc_num,
                     is_available=is_avail,
                     is_vip=is_vip,
-                    status="unplayable" if not is_avail else ("vip" if is_vip else "playable"),
-                    status_text=status_text or "正常",
+                    status=status,
+                    status_text=norm_status_text,
                     max_quality=max_quality,
                     source_url=source_url,
                     mv_id=mv_id,

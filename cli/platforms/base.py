@@ -11,6 +11,28 @@ from typing import Optional, List, Tuple
 from ..core.models import NormalizedPlaylist, NormalizedUserPlaylists
 
 
+def resolve_track_status(
+    status_text: Optional[str],
+) -> Tuple[str, Optional[bool], Optional[bool], str]:
+    """
+    统一将平台状态文案映射为 (status, is_available, is_vip, normalized_status_text)。
+    完整保留 paid / geo_blocked / unknown，不再强制压回 playable。
+    """
+    text = str(status_text or "").strip()
+    lower = text.lower()
+    if text in ("下架/无版权", "下架/不可播", "下架") or lower == "unplayable":
+        return "unplayable", False, False, text or "下架/无版权"
+    if text in ("仅海外受限", "地区受限", "区域受限") or lower == "geo_blocked":
+        return "geo_blocked", False, False, text or "仅海外受限"
+    if text in ("付费专辑", "付费单曲", "数字专辑") or lower == "paid":
+        return "paid", True, False, text or "付费专辑"
+    if text in ("VIP专享", "VIP") or lower == "vip":
+        return "vip", True, True, text or "VIP专享"
+    if text in ("未知",) or lower == "unknown":
+        return "unknown", None, None, text or "未知"
+    return "playable", True, False, text or "正常"
+
+
 class BasePlatformAdapter(ABC):
     """
     平台适配器抽象基类。

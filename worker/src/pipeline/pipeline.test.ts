@@ -102,7 +102,7 @@ describe('PlaylistPipeline', () => {
   });
 
   describe('vipAnnotator middleware', () => {
-    it('standardizes vip and paid track status', async () => {
+    it('standardizes vip status without forcing paid tracks to isVip=true', async () => {
       const playlist = createMockPlaylist([
         { title: 'Free Track' },
         { title: 'VIP Track', isVip: true },
@@ -118,7 +118,8 @@ describe('PlaylistPipeline', () => {
       expect(playlist.tracks[0].isVip).toBeUndefined();
       expect(playlist.tracks[1].status).toBe('vip');
       expect(playlist.tracks[2].isVip).toBe(true);
-      expect(playlist.tracks[3].isVip).toBe(true);
+      expect(playlist.tracks[3].status).toBe('paid');
+      expect(playlist.tracks[3].isVip).toBeUndefined();
     });
   });
 

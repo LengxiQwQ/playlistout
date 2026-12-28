@@ -17,14 +17,19 @@ describe('Migu Music Provider — Input Matching & ID Extraction', () => {
     expect(matchesMiguInput('https://h5.nf.migu.cn/app/v4/p/share/playlist/index.html?id=236858196')).toBe(true);
     expect(matchesMiguInput('https://music.migu.cn/v5/#/playlist/236858196')).toBe(true);
     expect(matchesMiguInput('https://music.migu.cn/v3/music/playlist/236858196')).toBe(true);
-    expect(matchesMiguInput('这是来自咪咕音乐的歌单分享')).toBe(true);
+    expect(matchesMiguInput('这是来自咪咕音乐的歌单分享 236858196')).toBe(true);
   });
 
-  it('rejects unrelated URLs', () => {
+  it('rejects unrelated URLs and does not hijack other platforms containing migu or 咪咕音乐', () => {
     expect(matchesMiguInput('https://music.163.com/#/playlist?id=123')).toBe(false);
     expect(matchesMiguInput('https://y.qq.com/n/ryqq/playlist/123')).toBe(false);
     expect(matchesMiguInput('https://www.kugou.com/songlist/123/')).toBe(false);
     expect(matchesMiguInput('https://www.kuwo.cn/playlist_detail/123')).toBe(false);
+    expect(matchesMiguInput('https://open.spotify.com/playlist/37i9dQZF1DXmigu1234567')).toBe(false);
+    expect(matchesMiguInput('https://evilmigu.cn/playlist/236858196')).toBe(false);
+    expect(matchesMiguInput('https://music.163.com/playlist?id=12345 咪咕音乐')).toBe(false);
+    expect(matchesMiguInput('这是来自咪咕音乐的歌单分享')).toBe(false);
+    expect(matchesMiguInput('hello migu world')).toBe(false);
     expect(matchesMiguInput('')).toBe(false);
   });
 
@@ -149,7 +154,17 @@ describe('Migu Music Provider — Data Normalization', () => {
     expect(track.statusText).toBe('下架/无版权');
   });
 
-  it('normalizes playlist metadata', () => {
+  it('normalizes playlist metadata and multi-artist separator', () => {
+    const multiArtistTrack = normalizeMiguTrack(
+      {
+        songId: '1004665872',
+        songName: '合唱曲',
+        singerList: [{ name: '歌手A' }, { name: '歌手B' }],
+      },
+      1,
+    );
+    expect(multiArtistTrack.artist).toBe('歌手A, 歌手B');
+
     const playlist = normalizeMiguPlaylist(
       {
         title: '我的测试歌单',
@@ -166,6 +181,7 @@ describe('Migu Music Provider — Data Normalization', () => {
     expect(playlist.name).toBe('我的测试歌单');
     expect(playlist.creator).toBe('测试用户');
     expect(playlist.coverUrl).toBe('https://d.musicapp.migu.cn/cover.jpg');
+    expect(playlist.sourceUrl).toBe('https://music.migu.cn/v5/#/playlist/236858196');
     expect(playlist.trackCount).toBe(10);
   });
 });
@@ -304,6 +320,52 @@ describe('Migu Music Provider — Client Fetching & Pagination', () => {
       reason: 'pagination_incomplete',
       expectedCount: 80,
       retrievedCount: 50,
+    });
+  });
+
+  it('throws UPSTREAM_ERROR when song page 1 returns non-000000 API code', async () => {
+    globalThis.fetch = vi.fn().mockImplementation(async (url: string) => {
+      if (url.includes('/resource/playlist/v2.0')) {
+        return new Response(
+          JSON.stringify({ code: '000000', data: { title: '异常歌单', ownerName: '用户', musicNum: 10 } }),
+          { status: 200 },
+        );
+      }
+      return new Response(
+        JSON.stringify({ code: '999999', info: '上游限流' }),
+        { status: 200 },
+      );
+    });
+
+    await expect(fetchMiguPlaylist('236858196')).rejects.toMatchObject({
+      code: 'UPSTREAM_ERROR',
+      statusCode: 502,
+    });
+  });
+
+  it('fails closed with INCOMPLETE_PLAYLIST on duplicate pagination replay', async () => {
+    const page1Songs: RawMiguSongItem[] = Array.from({ length: 50 }, (_, i) => ({
+      songId: `s_${i + 1}`,
+      songName: `歌曲_${i + 1}`,
+      singerList: [{ name: '歌手' }],
+    }));
+
+    globalThis.fetch = vi.fn().mockImplementation(async (url: string) => {
+      if (url.includes('/resource/playlist/v2.0')) {
+        return new Response(
+          JSON.stringify({ code: '000000', data: { title: '重放咪咕歌单', ownerName: '用户', musicNum: 100 } }),
+          { status: 200 },
+        );
+      }
+      return new Response(
+        JSON.stringify({ code: '000000', data: { totalCount: 100, songList: page1Songs } }),
+        { status: 200 },
+      );
+    });
+
+    await expect(fetchMiguPlaylist('236858196')).rejects.toMatchObject({
+      code: 'INCOMPLETE_PLAYLIST',
+      statusCode: 502,
     });
   });
 });

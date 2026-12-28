@@ -1,4 +1,9 @@
 import { ProviderError, type UserPlaylistsData, type UserPlaylistSummary } from '../../models/playlist';
+import {
+  discardResponseBody,
+  fetchControlledUpstream,
+  readBoundedResponseJson,
+} from '../outbound-http';
 
 const UPSTREAM_USER_AGENT =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
@@ -127,38 +132,33 @@ export async function fetchQQUserPlaylists(uin: string): Promise<UserPlaylistsDa
     needNewCode: '0',
   });
 
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
-
-  let response: Response;
-  try {
-    response = await fetch(`${endpoint}?${params.toString()}`, {
+  const response = await fetchControlledUpstream(
+    `${endpoint}?${params.toString()}`,
+    {
       method: 'GET',
       headers: {
         'User-Agent': UPSTREAM_USER_AGENT,
         Referer: 'https://y.qq.com/portal/profile.html',
         Accept: 'application/json',
       },
-      signal: controller.signal,
-      redirect: 'manual',
-    });
-  } catch (err: unknown) {
-    if (err instanceof Error && err.name === 'AbortError') {
-      throw new ProviderError('UPSTREAM_TIMEOUT', `Request to QQ Music timed out after ${FETCH_TIMEOUT_MS}ms.`, 504);
-    }
-    throw new ProviderError('UPSTREAM_ERROR', `Failed to connect to QQ Music: ${err instanceof Error ? err.message : String(err)}`, 502);
-  } finally {
-    clearTimeout(timeoutId);
-  }
+    },
+    {
+      allowedHosts: ALLOWED_UPSTREAM_HOSTS,
+      timeoutMs: FETCH_TIMEOUT_MS,
+      label: 'QQ Music',
+    },
+  );
 
   if (!response.ok) {
+    await discardResponseBody(response);
     throw new ProviderError('UPSTREAM_ERROR', `QQ Music returned HTTP status ${response.status}.`, 502);
   }
 
   let data: RawUserCreatedDissResponse;
   try {
-    data = await response.json();
-  } catch {
+    data = await readBoundedResponseJson<RawUserCreatedDissResponse>(response, 'QQ Music');
+  } catch (err) {
+    if (err instanceof ProviderError && err.code === 'UPSTREAM_ERROR') throw err;
     throw new ProviderError('UPSTREAM_ERROR', 'Failed to parse JSON response from QQ Music.', 502);
   }
 

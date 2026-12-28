@@ -28,13 +28,14 @@ PlaylistOut is not a music player, downloader, streaming service, account system
 
 ## 2. Current Production Scope
 
-The original QQ Music-only Web MVP shipped with v2.0.0 and is release history. The current production baseline is the v2.2.x maintenance line.
+The original QQ Music-only Web MVP shipped with v2.0.0 and is release history. The current production baseline is the v3.1.x maintenance line (`v3.1.0`).
 
 Current supported product capabilities are:
 
-- public playlist parsing for **QQ Music**, **NetEase Cloud Music**, **KuGou Music**, **QiShui Music**, **KuWo Music**, and **Migu Music**
-- public user-playlist discovery where a provider exposes a supported, trustworthy path
-- browser-local TXT / CSV / XLSX / JSON / M3U8 / Markdown export via modular plugin pipeline
+- public playlist parsing for **9 music platforms**: **QQ Music** (`qqmusic`), **NetEase Cloud Music** (`netease`), **KuGou Music** (`kugou`, including zero-login KuGou Lite collections), **QiShui Music** (`qishui`, with dual `qishui`/`douyin` channels), **KuWo Music** (`kuwo`), **Migu Music** (`migu`), **Spotify** (`spotify`), **Apple Music** (`applemusic`, with `appleNames=original|storefront` preference), and **YouTube Music** (`ytmusic`)
+- public user-playlist discovery where a provider exposes a supported, trustworthy path (`qqmusic`, `netease`, and authenticated `kugou`)
+- browser-local TXT / CSV / XLSX / JSON / M3U8 / Markdown export via modular plugin pipeline (plus domestic-platform LX Music / Listen 1 export formats)
+- standalone cross-platform Python CLI (`cli/main.py` / `python -m cli`) covering all 9 platforms and all 6 standard export formats
 - clipboard copy workflows
 - Public API v1 for third-party applications, scripts, and migration tools
 - the MusicFree integration plugin plus an active interoperability lane for other open-source players
@@ -65,9 +66,9 @@ Third-party platform authentication is allowed only when required to access cont
 **Player-integration boundary (deliberate revision, 2026-10-16).** The non-goals above scope every **PlaylistOut-hosted surface** — website, Worker API, CLI, analytics: those stay parse-only and never stream, proxy, download, or persist media. The **client-side player integration** (`plugins/musicfree/`) runs entirely inside the user's own player on the user's own device and is a consumer of this project, not a hosted service. To keep playlists that the plugin itself imported playable after its native-platform routing migration, that integration may resolve playback and lyric sources for those imported items from public third-party endpoints, strictly as a last-resort fallback after native plugins and cross-plugin rescue, and only under all of these limits:
 
 - client-side only: nothing is proxied, cached, or stored by PlaylistOut servers; no generic `/proxy?url=...` endpoint exists;
-- scoped to items the plugin itself imported (marked via `_originPlatform` / `_src`); no bulk crawling of catalogs;
-- strict matching only: same title + artist + version + duration; anything else is skipped rather than played;
-- media URLs are validated against a fixed host allowlist; unknown or fabricated source hosts are never returned;
+- scoped to items the plugin itself imported (explicitly marked via `_playlistoutImported: true` or legacy `_originPlatform`, never merely by third-party `_src` fields); no bulk crawling of catalogs;
+- strict matching only: same title + exact artist (unknown/empty artists rejected) + symmetric version tags + verified duration; anything else is skipped rather than played;
+- media URLs (including 302 redirect terminal hosts and audio `Content-Type`) are validated against a fixed host allowlist; unknown or fabricated source hosts are never returned;
 - no download, export, or offline-media features are added on this boundary.
 
 This deliberately restores (and upgrades) the client-side fallback capability that plugin v2.0.0 had temporarily removed, and supersedes the blanket reading of the "music streaming/playback" and "lyrics scraping" bullets **for this client-side plugin lane only**.
@@ -84,7 +85,7 @@ The initial architecture is fixed as follows.
 - TypeScript
 - Vite
 - static deployment
-- GitHub Pages as the initial frontend hosting target
+- **Cloudflare Pages** (primary production target) and **GitHub Pages** (secondary mirror / initial target), both deployed from `.github/workflows/deploy-pages.yml`
 - custom domain: `playlistout.lengxiqwq.com`
 
 Do not replace this with Next.js, Nuxt, SSR, a Node server, or another full-stack framework without first revising this constitution.
@@ -107,7 +108,7 @@ The Worker exists only because browsers cannot reliably request every music-plat
 
 ### Python CLI
 
-The standalone Python exporters (QQ Music, NetEase, KuGou, Kuwo, Qishui) and the unified entrypoint (`cli/main.py` / `cli/playlistout.py`) built upon `cli/core/` remain first-class standalone tools and technical references.
+The unified CLI entrypoint (`cli/main.py` / `cli/playlistout.py`) with platform adapters under `cli/platforms/` (covering all 9 platforms) and shared `cli/core/`, together with the legacy standalone per-vendor scripts (`cli/<vendor>/`), remain first-class standalone tools and technical references.
 
 They must stay independently testable and must never become a hidden runtime dependency of the Worker.
 
@@ -158,10 +159,16 @@ The Worker must **not**:
 
 - generate XLSX/CSV/TXT/JSON/M3U8/Markdown files
 - store exported files
-- store playlist contents
-- store song lists
+- persist playlist contents or song lists to D1 or any application database
 - maintain user accounts
 - become a general-purpose HTTP proxy
+
+**Short-lived public Edge Cache boundary (deliberate revision, v3.1.0).** To protect free-tier upstream budgets and reduce duplicate upstream fetches for viral public playlists, the Worker may store **read-only, unauthenticated, complete public playlists** (`HTTP 200`, `retrieval.mode === 'full'`, `tracks.length > 0`) in Cloudflare Edge Cache (`caches.default`) with a fixed **5-minute TTL (`300s`)** (`worker/src/utils/playlist-cache.ts`). This is strictly a short-lived HTTP response cache, not persistent storage:
+
+- requests carrying any credentials (`Authorization` / `X-Kugou-Token` / `X-Kugou-Userid`) bypass cache completely (never read, never written);
+- error responses, empty playlists, `partial` retrievals, and `preview` retrievals are never cached;
+- cache keys contain only normalized public identifiers (`platform`, canonical playlist ID, and public formatting parameters such as `appleNames`/`storefront`/`channel`), never user identifiers;
+- all cache operations fail open and never persist data into D1 or user histories.
 
 ---
 
@@ -169,14 +176,19 @@ The Worker must **not**:
 
 Every music platform must be isolated behind a provider implementation.
 
-Current production providers:
+Current production providers (9 platforms, single source of truth in `worker/src/providers/platforms.ts`):
 
 - `qqmusic`
 - `netease`
 - `kugou`
 - `qishui`
+- `kuwo`
+- `migu`
+- `spotify`
+- `applemusic`
+- `ytmusic`
 
-Possible future providers such as Kuwo or Migu may be added only when there is a concrete user or integration need. Provider count is not a product goal.
+Additional providers may be added only when there is a concrete user or integration need. Provider count is not a product goal.
 
 Adding or maintaining a provider must not require redesigning the frontend or normalized playlist model.
 
@@ -210,6 +222,10 @@ interface Playlist {
   coverUrl?: string;
   trackCount: number;
   tracks: Track[];
+  retrieval?: PlaylistRetrievalInfo;
+  channel?: 'qishui' | 'douyin';
+  availableChannels?: ('qishui' | 'douyin')[];
+  youtube?: YoutubePlaylistMeta;
 }
 
 interface Track {
@@ -218,8 +234,12 @@ interface Track {
   artist: string;
   album?: string;
   id?: string;
+  isrc?: string;
   durationMs?: number;
   sourceUrl?: string;
+  status?: 'playable' | 'unplayable' | 'geo_blocked' | 'vip' | 'paid' | 'unknown';
+  appleStorefront?: { title: string; artist: string; album?: string };
+  youtube?: YoutubeTrackMeta;
 }
 ```
 
@@ -228,7 +248,8 @@ Exact implementation details may evolve, but the following invariants must remai
 - track order is explicit
 - multiple artists are represented correctly
 - UI/export code is platform-neutral
-- missing optional metadata is represented safely, not fabricated
+- missing optional metadata is represented safely, not fabricated (for example, `status: 'unknown'` must never fabricate `isVip: false` or `isAvailable: true`)
+- platform-specific extensions (such as `youtube`, `bilibili`, `appleStorefront`) stay cleanly namespaced and optional
 - source data must never be silently replaced with guessed values
 
 ---
@@ -306,7 +327,13 @@ Analytics must remain useful without becoming user tracking.
 
 ### Maintainer Analytics V2
 
-The maintainer Analytics V2 surface consists of the Bearer-authenticated, no-browser-CORS filtered query endpoint (`/api/internal/analytics/v2`) and its one-shot snapshot companion (`/api/internal/analytics/v2/snapshot`). Dashboard V3 must use the snapshot path for normal viewing: one cloud fetch at local-process startup (or explicit manual refresh), followed by local in-memory filtering. Routine date/tab/filter navigation must not consume additional Worker requests.
+The maintainer Analytics V2 surface consists of the Bearer-authenticated, origin-restricted internal endpoints (`/api/internal/analytics/v2`, `/api/internal/analytics/v2/snapshot`, `/api/internal/auth/verify`, `/api/internal/feedback`, `/api/internal/quarantine`).
+
+**Maintainer Dashboard CORS boundary (deliberate revision, v3.1.0).** To support both the loopback Python Dashboard V3 (`scripts/utils/dashboard.py`) and the official maintainer web dashboard (`web/dashboard.html`) without exposing internal endpoints to arbitrary websites:
+
+- Maintainer endpoints enforce **Bearer token authentication** with constant-time comparison and brute-force lockout (`worker/src/auth.ts`).
+- Browser CORS is **strictly origin-restricted** (`worker/src/cors.ts`, `Vary: Origin`, never wildcard `*`): only exact trusted production origins (`PRODUCTION_ALLOWED_ORIGINS`: `https://playlistout.com`, `https://www.playlistout.com`, `https://playlistout.lengxiqwq.com`, `https://lengxiqwq.github.io`) are allowed in production, with `LOCAL_DEV_ALLOWED_ORIGINS` permitted only in local development (`ENVIRONMENT === 'development'` or loopback request host). Any other origin receives `403 Forbidden` on `OPTIONS` preflight and zero `Access-Control-Allow-Origin` header.
+- Dashboard V3 remains snapshot-first for normal viewing: one cloud fetch at startup (or explicit manual refresh), followed by local in-memory filtering so routine date/tab/filter navigation does not consume additional Worker requests.
 
 Analytics V2 stores bounded aggregate cubes. It must not introduce request/session/user identities merely to make dimensions joinable. Geography, environment, and reliability data may intentionally remain separate privacy cubes; the dashboard must explain filter-scope boundaries instead of fabricating correlations.
 
@@ -326,20 +353,19 @@ Current top-level structure:
 
 ```text
 playlistout/
-├── web/                  # React + TypeScript + Vite frontend
-├── worker/               # Cloudflare Worker API + D1 migrations/providers
+├── web/                  # React + TypeScript + Vite frontend (Cloudflare Pages + GitHub Pages)
+├── worker/               # Cloudflare Worker API + D1 migrations + 9 platform providers
 ├── cli/
-│   ├── qqmusic/          # standalone Python exporter
-│   ├── netease/          # standalone Python exporter
-│   ├── kuwo/             # standalone Python exporter
-│   ├── qishui/           # standalone Python exporter
-│   └── kugou/            # standalone Python exporter
+│   ├── core/             # shared detector, models, exporters, version, self-test
+│   ├── platforms/        # 9 registered platform adapters (@register_platform)
+│   └── <vendor>/         # legacy standalone per-vendor Python scripts
 ├── plugins/
 │   └── musicfree/        # MusicFree integration
+├── distribution/         # npm / scoop / winget packaging metadata
 ├── docs/                 # API/data contracts/governance and implementation guides
 ├── insights/             # public-safe repository traffic snapshots only; never raw D1 dumps
-├── scripts/              # build, CI, D1, dashboard, maintenance tools
-├── .github/workflows/    # CI, Pages, Worker, repository insights
+├── scripts/              # build, CI, D1, dashboard, release, maintenance tools
+├── .github/workflows/    # CI, Pages, Worker, CLI release, live acceptance, insights
 ├── README.md
 └── LICENSE
 ```
@@ -350,7 +376,7 @@ The exact internal subfolders may evolve, but the top-level separation between p
 
 ## 11. Python CLI Rules
 
-The standalone QQ Music, NetEase Cloud Music, Kuwo Music, Qishui Music, and Kugou Music Python implementations are useful independent user tools and behavioral references.
+The unified Python CLI (covering all 9 platforms via `cli/platforms/`) and the legacy standalone per-vendor Python scripts are independent user tools and behavioral references.
 
 Rules:
 
@@ -471,3 +497,9 @@ If future requirements conflict with this constitution, do not work around it im
 First revise this document deliberately, record why the architecture/product boundary changed, and then update the affected implementation and explanatory documents.
 
 Until then, this document is the source of truth for PlaylistOut's product and architectural direction.
+
+### Deliberate Revision Log
+
+- **2026-10-16 (§2 Player-integration boundary)**: Scoped the hosted-surface non-goals cleanly and allowed the client-side `plugins/musicfree/` integration to perform strict-matched, allowlisted fallback resolution exclusively for items it imported itself.
+- **2026-12-03 (§13 Partial-retrieval boundary)**: Adopted transparent degraded export (`retrieval.mode = 'partial'`) when valid tracks are retrieved despite upstream omissions or mid-pagination failures, while keeping fail-closed errors for zero-track, stalled, or malformed responses.
+- **2026-12-28 (v3.1.0 Constitutional Synchronization — §2, §3, §4, §5, §6, §9, §10, §11)**: Synchronized production scope to all 9 platforms (`qqmusic`, `netease`, `kugou`, `qishui`, `kuwo`, `migu`, `spotify`, `applemusic`, `ytmusic`), documented Cloudflare Pages alongside GitHub Pages as frontend deployment targets, codified the 5-minute (`300s`) read-only Cloudflare Edge Cache (`caches.default`) boundary exclusively for unauthenticated complete public playlists, codified the origin-restricted Maintainer Dashboard CORS allowlist (`PRODUCTION_ALLOWED_ORIGINS`, never wildcard `*`), and tightened §2 plugin-import isolation (`_playlistoutImported` / `_originPlatform`, never raw `_src`).

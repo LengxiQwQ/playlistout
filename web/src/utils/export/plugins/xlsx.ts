@@ -13,6 +13,7 @@ import {
   getTrackIsrc,
   getTrackStatusCode,
   getTrackTypeCode,
+  isPartialPlaylist,
   sanitizeSpreadsheetCell,
 } from '../helpers';
 
@@ -25,8 +26,7 @@ import {
  */
 export async function generateXLSX(playlist: Playlist): Promise<Uint8Array> {
   const XLSX = await import('xlsx');
-  const isPartial =
-    playlist.tracks.length < playlist.trackCount || playlist.retrieval?.mode === 'partial';
+  const isPartial = isPartialPlaylist(playlist);
   const createdStr = formatTimestamp(playlist.createTime) || '';
   const exportedStr = formatDateTime();
   const updatedStr = formatTimestamp(playlist.updateTime) || '';

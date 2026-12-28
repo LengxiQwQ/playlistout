@@ -121,11 +121,6 @@ export async function parsePlaylistService(
     throw new ProviderError('INVALID_INPUT', 'appleNames 仅支持 original 或 storefront。', 400);
   }
 
-  if (request && ['spotify', 'applemusic', 'ytmusic'].includes(targetPlatform)) {
-    const limit = await checkDurableRateLimit(db, getClientIp(request), 6, 60, 'international_playlist');
-    if (!db || !limit.allowed || limit.limiterFailed) throw new ProviderError('RATE_LIMITED', '解析过于频繁或限流服务不可用，请稍后重试。', 429);
-  }
-
   const startTime = Date.now();
   const inputType = classifyInputType(playlistInput);
 
@@ -165,6 +160,22 @@ export async function parsePlaylistService(
         );
       }
       return { playlist: cachedPlaylist, platform: cachedPlatform };
+    }
+  }
+
+  // Enforce international upstream D1 rate limit only on Edge Cache misses and forward ctx + hashSalt
+  if (request && ['spotify', 'applemusic', 'ytmusic'].includes(targetPlatform)) {
+    const limit = await checkDurableRateLimit(
+      db,
+      getClientIp(request),
+      6,
+      60,
+      'international_playlist',
+      ctx,
+      options.hashSalt,
+    );
+    if (!db || !limit.allowed || limit.limiterFailed) {
+      throw new ProviderError('RATE_LIMITED', '解析过于频繁或限流服务不可用，请稍后重试。', 429);
     }
   }
 

@@ -1,4 +1,4 @@
-import type { Env } from './env';
+import { getAnalyticsHashSalt, type Env } from './env';
 import {
   checkRateLimit,
   getClientIp,
@@ -93,7 +93,8 @@ export async function authenticateMaintainerRequest(
     );
   }
 
-  const lockout = await isMaintainerAuthLockedOut(env.DB, clientIp);
+  const hashSalt = getAnalyticsHashSalt(env);
+  const lockout = await isMaintainerAuthLockedOut(env.DB, clientIp, 10, 900, hashSalt);
   if (lockout.locked) {
     return authErrorResponse(
       429,
@@ -128,7 +129,7 @@ export async function authenticateMaintainerRequest(
 
   const compareFn = options?.compareFn || constantTimeCompare;
   if (!(await verifyMaintainerAuth(providedToken, env, compareFn))) {
-    const failureResult = await recordMaintainerAuthFailure(env.DB, clientIp, options?.ctx);
+    const failureResult = await recordMaintainerAuthFailure(env.DB, clientIp, options?.ctx, 10, 900, hashSalt);
     if (!failureResult.allowed) {
       return authErrorResponse(
         429,

@@ -126,4 +126,25 @@ describe('Header Component', () => {
     expect(darkImg).not.toBeNull();
     expect(darkImg).toHaveAttribute('src', '/brand-wordmark-dark.svg');
   });
+
+  it('prevents default navigation on plain left click when onBrandClick is provided, but allows modified clicks', () => {
+    const handleBrandClick = vi.fn();
+    render(
+      <LanguageProvider defaultLanguage="zh-CN">
+        <Header onBrandClick={handleBrandClick} />
+      </LanguageProvider>
+    );
+
+    const brandLink = screen.getByRole('link', { name: 'Playlist Out' });
+
+    // Plain left click calls e.preventDefault() and onBrandClick
+    const plainClickNotPrevented = fireEvent.click(brandLink, { button: 0 });
+    expect(plainClickNotPrevented).toBe(false);
+    expect(handleBrandClick).toHaveBeenCalledTimes(1);
+
+    // Ctrl+click does not hijack new-tab navigation
+    const ctrlClickNotPrevented = fireEvent.click(brandLink, { button: 0, ctrlKey: true });
+    expect(ctrlClickNotPrevented).toBe(true);
+    expect(handleBrandClick).toHaveBeenCalledTimes(1);
+  });
 });

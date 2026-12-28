@@ -423,6 +423,11 @@ body {
   --hy: 0px;
   --hr: 0deg;
   --hs: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1.35;
+  box-sizing: border-box;
   border: 2px solid var(--line-ink);
   box-shadow: var(--shadow-sticker);
   background-image: url('/paper-washi.webp');
@@ -560,7 +565,7 @@ button.sticker:disabled,
   opacity: 0.55 !important;
   background-color: var(--btn-primary-bg) !important;
   color: var(--text-on-accent) !important;
-  border-color: var(--line-ink) !important;
+  border-color: transparent !important;
   --hx: 0px !important;
   --hy: 0px !important;
   --hr: 0deg !important;
@@ -2014,6 +2019,19 @@ button.sticker:disabled,
 .modal-backdrop,
 .modal-content {
   overscroll-behavior: contain;
+}
+
+.modal-content {
+  scroll-padding-bottom: 1.75rem;
+  padding-bottom: 2rem !important;
+  -webkit-mask-image: linear-gradient(to bottom, var(--text) 0%, var(--text) calc(100% - 22px), transparent 100%);
+  mask-image: linear-gradient(to bottom, var(--text) 0%, var(--text) calc(100% - 22px), transparent 100%);
+}
+
+.modal-content::after {
+  content: '';
+  display: block;
+  height: 0.75rem;
 }
 
 @media (max-width: 768px), (hover: none) and (pointer: coarse) {

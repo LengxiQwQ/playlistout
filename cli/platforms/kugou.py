@@ -215,6 +215,11 @@ def save_auth_credentials(token: str, userid: str, source: str = "manual", nickn
     try:
         with open(target_path, "w", encoding="utf-8") as f:
             json.dump(payload, f, ensure_ascii=False, indent=2)
+        if os.name != "nt":
+            try:
+                os.chmod(target_path, 0o600)
+            except OSError:
+                pass
         return target_path
     except Exception as e:
         print(f"⚠️ 保存凭证文件失败: {e}", file=sys.stderr)
@@ -636,6 +641,8 @@ class KugouAdapter(BasePlatformAdapter):
             is_avail = bool(t.get("is_available", True))
             is_vip = bool(t.get("is_vip", False))
             status_text = t.get("status_text", "正常")
+            mv_id = t.get("mv_id")
+            mv_url = f"https://www.kugou.com/mvweb/html/mv_{mv_id}.html" if mv_id else None
 
             tracks.append(
                 NormalizedTrack(
@@ -654,12 +661,15 @@ class KugouAdapter(BasePlatformAdapter):
                     status_text=status_text,
                     max_quality=t.get("max_quality"),
                     source_url=t.get("source_url"),
+                    mv_id=mv_id,
+                    mv_url=mv_url,
                 )
             )
 
-        track_count = playlist_data.get("track_count")
+        raw_track_count = playlist_data.get("track_count")
         loaded_count = len(tracks)
-        is_partial = bool(playlist_data.get("is_partial")) or bool(track_count and loaded_count < track_count)
+        track_count = max(int(raw_track_count), loaded_count) if raw_track_count else loaded_count
+        is_partial = bool(playlist_data.get("is_partial")) or (loaded_count < track_count)
 
         return NormalizedPlaylist(
             platform=self.platform_id,

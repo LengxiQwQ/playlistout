@@ -45,10 +45,33 @@ export const neteaseProvider: DualNeteaseProvider = {
   },
 
   extractId(input: string): string | null {
-    const directMatch = input.match(/(?:[?&]id=|\/playlist\/|\/playlist\?id=)(\d{4,18})/i);
-    if (directMatch) return directMatch[1];
-    if (/^\d{4,18}$/.test(input.trim())) return input.trim();
-    return null;
+    const trimmed = input.trim();
+    if (/^\d{4,18}$/.test(trimmed)) return trimmed;
+
+    try {
+      const cleanUrl = trimmed.replace(/#\/?/, '/');
+      const urlToParse = /^https?:\/\//i.test(cleanUrl) ? cleanUrl : `https://${cleanUrl}`;
+      const parsed = new URL(urlToParse);
+      if (
+        parsed.pathname.includes('/user') ||
+        parsed.pathname.includes('/m/user') ||
+        parsed.pathname.includes('/home') ||
+        /(?:\/song|\/album|\/artist|\/mv|\/dj|\/program|\/radio)(?:\/|\?|$)/i.test(parsed.pathname)
+      ) {
+        return null;
+      }
+      const pathMatch = parsed.pathname.match(/\/playlist\/(\d{4,18})/);
+      if (pathMatch) return pathMatch[1];
+      if (parsed.pathname.includes('/playlist') || parsed.pathname === '/' || parsed.pathname === '') {
+        const idFromQuery = parsed.searchParams.get('id');
+        if (idFromQuery && /^\d{4,18}$/.test(idFromQuery)) return idFromQuery;
+      }
+      return null;
+    } catch {
+      const directMatch = trimmed.match(/(?:[?&]id=|\/playlist\/|\/playlist\?id=)(\d{4,18})/i);
+      if (directMatch) return directMatch[1];
+      return null;
+    }
   },
 
   extractPlaylistId(input: string): string | null {

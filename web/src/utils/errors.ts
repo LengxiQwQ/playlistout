@@ -17,20 +17,47 @@ function getErrorDetails(error: ApiError): ErrorDetailsLike | null {
 
 /**
  * Returns true when an API error indicates that KuGou QR authorization is required.
+ * Avoids misclassifying non-auth KuGou errors (e.g. not found, upstream error,
+ * missing_playlist_id, private_playlist) purely from `details.platform === 'kugou'`.
  */
 export function isKugouAuthError(error: ApiError): boolean {
   const details = getErrorDetails(error);
-  const msgLower = error.message?.toLowerCase() ?? '';
-  return (
-    Boolean(details?.authRequired) ||
+  if (details?.authRequired === true) {
+    return true;
+  }
+  if (details?.reason === 'auth_required' || details?.reason === 'auth_invalid') {
+    return true;
+  }
+
+  const message = error.message ?? '';
+  const msgLower = message.toLowerCase();
+  const isKugouContext =
     details?.platform === 'kugou' ||
-    (error.code === 'FORBIDDEN' && (msgLower.includes('kugou') || details?.platform === 'kugou')) ||
-    (error.code === 'INVALID_INPUT' &&
-      msgLower.includes('kugou') &&
-      (msgLower.includes('authorization') ||
-        msgLower.includes('token') ||
-        error.message.includes('扫码')))
-  );
+    msgLower.includes('kugou') ||
+    message.includes('酷狗');
+
+  if (!isKugouContext) {
+    return false;
+  }
+
+  const hasAuthKeyword =
+    msgLower.includes('authorization') ||
+    msgLower.includes('token') ||
+    msgLower.includes('qr login') ||
+    msgLower.includes('auth') ||
+    msgLower.includes('session') ||
+    message.includes('扫码') ||
+    message.includes('登录');
+
+  if (error.code === 'FORBIDDEN' && details?.reason !== 'private_playlist' && hasAuthKeyword) {
+    return true;
+  }
+
+  if (error.code === 'INVALID_INPUT' && hasAuthKeyword) {
+    return true;
+  }
+
+  return false;
 }
 
 /**

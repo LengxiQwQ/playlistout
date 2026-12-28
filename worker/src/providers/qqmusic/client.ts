@@ -1,6 +1,12 @@
 import type { Playlist } from '../../models/playlist';
 import { ProviderError } from '../../models/playlist';
 import {
+  discardResponseBody,
+  fetchControlledUpstream,
+  readBoundedResponseJson,
+  readBoundedResponseText,
+} from '../outbound-http';
+import {
   type RawCYQQResponse,
   type RawMusicUResponse,
   type RawQQSong,
@@ -19,45 +25,33 @@ const FETCH_TIMEOUT_MS = 15000;
 export const ALLOWED_UPSTREAM_HOSTS: ReadonlySet<string> = new Set(['c.y.qq.com', 'u.y.qq.com']);
 
 /**
- * Fetch with timeout and strict host allowlist helper.
- * Enforces redirect: 'error' to prevent arbitrary redirects from becoming arbitrary fetches.
+ * Controlled outbound fetch helper with strict host allowlist, HTTPS, manual redirect rejection, and timeout.
  */
 async function fetchWithTimeout(url: string, init: RequestInit, timeoutMs: number = FETCH_TIMEOUT_MS): Promise<Response> {
-  // 1. Strict outbound host verification
-  try {
-    const parsed = new URL(url);
-    if (!ALLOWED_UPSTREAM_HOSTS.has(parsed.hostname)) {
-      throw new ProviderError('FORBIDDEN', `Outbound request to unauthorized host ${parsed.hostname} is strictly prohibited.`, 403);
-    }
-  } catch (err) {
-    if (err instanceof ProviderError) throw err;
-    throw new ProviderError('INVALID_INPUT', 'Malformed upstream request URL.', 400);
-  }
+  return fetchControlledUpstream(url, init, {
+    allowedHosts: ALLOWED_UPSTREAM_HOSTS,
+    timeoutMs,
+    label: 'QQ Music',
+  });
+}
 
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
-
-  try {
-    const response = await fetch(url, {
-      ...init,
-      signal: controller.signal,
-      redirect: 'manual', // Never automatically follow redirects
-    });
-    if (response.status >= 300 && response.status < 400) {
-      throw new ProviderError('FORBIDDEN', 'Upstream redirects are not permitted.', 403);
-    }
-    return response;
-  } catch (err: unknown) {
-    if (err instanceof ProviderError) {
-      throw err;
-    }
-    if (err instanceof Error && err.name === 'AbortError') {
-      throw new ProviderError('UPSTREAM_TIMEOUT', `Request to QQ Music timed out after ${timeoutMs}ms.`, 504);
-    }
-    throw new ProviderError('UPSTREAM_ERROR', `Failed to connect to QQ Music: ${err instanceof Error ? err.message : String(err)}`, 502);
-  } finally {
-    clearTimeout(timeoutId);
+/**
+ * Builds the u.y.qq.com musicu.fcg JSON body while preserving full precision for
+ * >15-digit QQ playlist IDs that exceed IEEE-754 Number.MAX_SAFE_INTEGER.
+ */
+export function buildMusicUPayloadBody(
+  playlistId: string,
+  onlysonglist: 0 | 1,
+  songBegin: number,
+  songNum: number,
+): string {
+  const cleanDigits = String(playlistId || '').trim();
+  if (!/^\d+$/.test(cleanDigits)) {
+    throw new ProviderError('INVALID_INPUT', 'QQ Music playlist ID must be numeric.', 400);
   }
+  const parsed = Number(cleanDigits);
+  const disstidLiteral = Number.isSafeInteger(parsed) ? String(parsed) : cleanDigits;
+  return `{"comm":{"ct":24,"cv":0},"playlist":{"module":"music.srfDissInfo.DissInfo","method":"CgiGetDiss","param":{"disstid":${disstidLiteral},"onlysonglist":${onlysonglist},"song_begin":${songBegin},"song_num":${songNum}}}}`;
 }
 
 
@@ -157,17 +151,19 @@ async function fetchFromCYQQ(playlistId: string): Promise<Playlist> {
   });
 
   if (!response.ok) {
+    await discardResponseBody(response);
     throw new ProviderError('UPSTREAM_ERROR', `QQ Music returned HTTP status ${response.status}.`, 502);
   }
 
   let rawJson: RawCYQQResponse;
   try {
-    const text = await response.text();
+    const text = await readBoundedResponseText(response, 'QQ Music');
     // In case of JSONP padding
     const jsonpMatch = text.match(/^[^(]*\((.*)\)\s*;?\s*$/s);
     const jsonStr = jsonpMatch ? jsonpMatch[1] : text;
     rawJson = JSON.parse(jsonStr);
-  } catch {
+  } catch (err) {
+    if (err instanceof ProviderError && err.code === 'UPSTREAM_ERROR') throw err;
     throw new ProviderError('PARSE_ERROR', 'Failed to parse JSON response from QQ Music.', 502);
   }
 
@@ -229,13 +225,14 @@ async function fetchFromCYQQ(playlistId: string): Promise<Playlist> {
       }
 
       if (!pageResp.ok) {
+        await discardResponseBody(pageResp);
         paginationIncomplete = true;
         break;
       }
 
       let pageJson: RawCYQQResponse;
       try {
-        const pageText = await pageResp.text();
+        const pageText = await readBoundedResponseText(pageResp, 'QQ Music');
         const pageMatch = pageText.match(/^[^(]*\((.*)\)\s*;?\s*$/s);
         pageJson = JSON.parse(pageMatch ? pageMatch[1] : pageText);
       } catch {
@@ -269,7 +266,6 @@ async function fetchFromCYQQ(playlistId: string): Promise<Playlist> {
  */
 async function fetchFromMusicU(playlistId: string): Promise<Playlist> {
   const url = 'https://u.y.qq.com/cgi-bin/musicu.fcg';
-  const numericId = Number(playlistId);
   const headers = {
     'User-Agent': UPSTREAM_USER_AGENT,
     Referer: `https://y.qq.com/n/ryqq/playlist/${playlistId}`,
@@ -277,36 +273,18 @@ async function fetchFromMusicU(playlistId: string): Promise<Playlist> {
     'Content-Type': 'application/json',
   };
 
-  const initialPayload = {
-    comm: { ct: 24, cv: 0 },
-    playlist: {
-      module: 'music.srfDissInfo.DissInfo',
-      method: 'CgiGetDiss',
-      param: {
-        disstid: numericId,
-        onlysonglist: 0,
-        song_begin: 0,
-        song_num: PAGE_SIZE,
-      },
-    },
-  };
-
   const response = await fetchWithTimeout(url, {
     method: 'POST',
     headers,
-    body: JSON.stringify(initialPayload),
+    body: buildMusicUPayloadBody(playlistId, 0, 0, PAGE_SIZE),
   });
 
   if (!response.ok) {
+    await discardResponseBody(response);
     throw new ProviderError('UPSTREAM_ERROR', `QQ Music fallback returned HTTP status ${response.status}.`, 502);
   }
 
-  let rawJson: RawMusicUResponse;
-  try {
-    rawJson = await response.json();
-  } catch {
-    throw new ProviderError('PARSE_ERROR', 'Failed to parse JSON response from QQ Music fallback.', 502);
-  }
+  const rawJson = await readBoundedResponseJson<RawMusicUResponse>(response, 'QQ Music fallback');
 
   const pl = rawJson.playlist;
   if (!pl || pl.code !== 0 || !pl.data) {
@@ -346,26 +324,12 @@ async function fetchFromMusicU(playlistId: string): Promise<Playlist> {
       const songBegin = allSongs.length;
       const songNum = Math.min(PAGE_SIZE, totalExpected - songBegin);
 
-      const pagePayload = {
-        comm: { ct: 24, cv: 0 },
-        playlist: {
-          module: 'music.srfDissInfo.DissInfo',
-          method: 'CgiGetDiss',
-          param: {
-            disstid: numericId,
-            onlysonglist: 1,
-            song_begin: songBegin,
-            song_num: songNum,
-          },
-        },
-      };
-
       let pageResp: Response;
       try {
         pageResp = await fetchWithTimeout(url, {
           method: 'POST',
           headers,
-          body: JSON.stringify(pagePayload),
+          body: buildMusicUPayloadBody(playlistId, 1, songBegin, songNum),
         });
       } catch {
         paginationIncomplete = true;
@@ -373,13 +337,14 @@ async function fetchFromMusicU(playlistId: string): Promise<Playlist> {
       }
 
       if (!pageResp.ok) {
+        await discardResponseBody(pageResp);
         paginationIncomplete = true;
         break;
       }
 
       let pageJson: RawMusicUResponse;
       try {
-        pageJson = await pageResp.json();
+        pageJson = await readBoundedResponseJson<RawMusicUResponse>(pageResp, 'QQ Music fallback');
       } catch {
         paginationIncomplete = true;
         break;

@@ -216,4 +216,37 @@ describe('handleSoundiizMigration', () => {
     const response = await handleSoundiizMigration(req, {}, {});
     expect(response.status).toBe(413);
   });
+
+  it('rejects null, array, and primitive JSON bodies with 400 INVALID_INPUT', async () => {
+    for (const badBody of ['null', '[]', '"hello"', '123']) {
+      const req = new Request('https://playlistout-api.lengxiqwq.com/api/migrate/soundiiz', {
+        method: 'POST',
+        headers,
+        body: badBody,
+      });
+      const res = await handleSoundiizMigration(req, {}, {});
+      expect(res.status).toBe(400);
+      await expect(res.json()).resolves.toMatchObject({
+        success: false,
+        error: { code: 'INVALID_INPUT' },
+      });
+    }
+  });
+
+  it('rejects upstream 3xx redirects from Soundiiz cleanly with 502', async () => {
+    const cancel = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        status: 302,
+        ok: false,
+        headers: new Headers({ location: 'https://evil.example.com/hook' }),
+        body: { cancel },
+      }),
+    );
+
+    const res = await handleSoundiizMigration(makeRequest(validBody), {}, {});
+    expect(res.status).toBe(502);
+    expect(cancel).toHaveBeenCalledOnce();
+  });
 });

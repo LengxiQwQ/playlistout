@@ -1,15 +1,49 @@
 import { ProviderError } from '../../models/playlist';
 
 let activeRequests = 0;
-const pendingRequests: Array<() => void> = [];
-async function connectionSlot(): Promise<() => void> {
-  if (activeRequests >= 2) await new Promise<void>(resolve => pendingRequests.push(resolve));
-  else activeRequests++;
-  return () => {
+interface PendingSlotWaiter {
+  grant: () => void;
+}
+const pendingRequests: PendingSlotWaiter[] = [];
+
+async function connectionSlot(deadline: number): Promise<() => void> {
+  const release = () => {
     const next = pendingRequests.shift();
-    if (next) next();
-    else activeRequests--;
+    if (next) next.grant();
+    else activeRequests = Math.max(0, activeRequests - 1);
   };
+
+  if (activeRequests < 2) {
+    activeRequests++;
+    return release;
+  }
+
+  const remaining = deadline - Date.now();
+  if (remaining <= 0) {
+    throw new ProviderError('UPSTREAM_TIMEOUT', '歌单解析超过请求预算，请稍后重试。', 504);
+  }
+
+  await new Promise<void>((resolve, reject) => {
+    let settled = false;
+    const waiter: PendingSlotWaiter = {
+      grant: () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve();
+      },
+    };
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      const idx = pendingRequests.indexOf(waiter);
+      if (idx >= 0) pendingRequests.splice(idx, 1);
+      reject(new ProviderError('UPSTREAM_TIMEOUT', '等待上游连接槽位超时，请稍后重试。', 504));
+    }, remaining);
+    pendingRequests.push(waiter);
+  });
+
+  return release;
 }
 
 // Per-invocation budget: includes redirects, token refresh and retries.
@@ -41,7 +75,7 @@ export class RequestBudget {
         throw new ProviderError('UPSTREAM_TIMEOUT', '歌单解析超过请求预算，请稍后重试。', 504);
       }
       let response: Response;
-      const release = await connectionSlot();
+      const release = await connectionSlot(this.deadline);
       try {
         if (Date.now() >= this.deadline) throw new Error('deadline');
         response = await fetch(target.toString(), {

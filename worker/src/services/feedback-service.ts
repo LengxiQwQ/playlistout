@@ -62,21 +62,63 @@ export interface SubmitFeedbackResult {
 const MAX_FEEDBACK_URL_LENGTH = 2048;
 
 const SENSITIVE_FEEDBACK_PARAMS_RE =
-  /\b(password|passwd|pwd|token|kugou_token|access_token|refresh_token|secret|cookie|auth|authorization|apikey|api_key|key|sid|session|sessionid|uin|hostuin|hosteuin|encrypt_uin|uid|userid|user_id|sruserid|share_uid|shareuid|from_uid|fromuid)=([^&\s#]+)/gi;
+  /([?&#](?:password|passwd|pwd|token|kugou_token|access_token|refresh_token|secret|cookie|auth|authorization|apikey|api_key|key|sid|session|sessionid|uin|hostuin|hosteuin|encrypt_uin|uid|userid|user_id|sruserid|share_uid|shareuid|from_uid|fromuid|creatorid|sec_sharer_id|sec_uid|sec_user_id|openid|open_id|unionid|u)=)([^&\s#]+)/gi;
+
+const USER_PROFILE_PATH_ID_PARAM_RE = /([?&#]id=)([^&\s#]+)/gi;
 
 /**
- * Sanitizes a feedback URL/input before persisting in D1:
- * 1. If the input is share text wrapping an http(s) URL (e.g. containing user nicknames),
- *    extracts only the URL itself.
- * 2. Redacts sensitive query parameters (tokens, cookies, secrets, user IDs/UINs).
+ * Sanitizes a feedback URL before persisting in D1 (Constitution §7 opt-in boundary):
+ * 1. Strictly requires an http(s):// URL (rejects bare text, numeric QQ numbers,
+ *    encrypted UINs, and unsafe URI schemes by returning an empty string).
+ * 2. Strips embedded userinfo credentials (user:pass@).
+ * 3. Redacts user-identifying path segments (e.g. /user/123, /user/home/123, /profile/xxx).
+ * 4. Redacts sensitive query/hash parameters (tokens, cookies, secrets, user IDs/UINs).
  */
 export function sanitizeFeedbackUrl(raw: string, maxLength: number = MAX_FEEDBACK_URL_LENGTH): string {
   const trimmed = String(raw || '').trim();
+  if (!trimmed) return '';
+
+  // Reject bare numeric QQ/IDs, encrypted QQ UINs, and non-http(s) bare strings
   const urlMatch = trimmed.match(/https?:\/\/[^\s\u4e00-\u9fa5\u3000-\u303f\uff00-\uffef"'<>`()（）{}]+/i);
-  const extracted = urlMatch ? urlMatch[0].replace(/[.,;:!?，。！？@]+$/, '') : trimmed;
-  return extracted
-    .slice(0, maxLength)
-    .replace(SENSITIVE_FEEDBACK_PARAMS_RE, '$1=[REDACTED]');
+  if (!urlMatch) {
+    return '';
+  }
+
+  const candidate = urlMatch[0].replace(/[.,;:!?，。！？@]+$/, '');
+  let parsed: URL;
+  try {
+    parsed = new URL(candidate);
+  } catch {
+    return '';
+  }
+
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    return '';
+  }
+
+  // Strip any embedded credentials in URL authority
+  let cleaned = candidate;
+  if (parsed.username || parsed.password) {
+    parsed.username = '';
+    parsed.password = '';
+    cleaned = parsed.toString();
+  }
+
+  // Redact user/profile path segments (covering both standard paths and hash-routed paths)
+  cleaned = cleaned
+    .replace(/(\/users?\/(?:home\/)?)\d+/gi, '$1[REDACTED]')
+    .replace(/(\/users?\/)(?!home(?:\/|\?|#|$))[^/?#]+/gi, '$1[REDACTED]')
+    .replace(/(\/profile\/)[^/?#]+/gi, '$1[REDACTED]');
+
+  // Redact sensitive query/hash parameters
+  cleaned = cleaned.replace(SENSITIVE_FEEDBACK_PARAMS_RE, '$1[REDACTED]');
+
+  // Redact ?id=... on user/profile pages (e.g. /user/home?id=123456)
+  if (/\/(?:users?|profile)(?:\/|\?|#|$)/i.test(cleaned)) {
+    cleaned = cleaned.replace(USER_PROFILE_PATH_ID_PARAM_RE, '$1[REDACTED]');
+  }
+
+  return cleaned.slice(0, maxLength);
 }
 
 function nowIso(): string {
@@ -114,6 +156,9 @@ export async function submitFeedback(
   }
 
   const cleanUrl = sanitizeFeedbackUrl(url, MAX_FEEDBACK_URL_LENGTH);
+  if (!cleanUrl) {
+    return { alreadyReported: false, reportCount: 0 };
+  }
   const explicitPlatform =
     platform && (SUPPORTED_PLATFORMS as readonly string[]).includes(platform.toLowerCase())
       ? platform.toLowerCase()

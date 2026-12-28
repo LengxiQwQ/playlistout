@@ -398,9 +398,22 @@ def get_user_playlists(uin):
                     continue
                 pid = str(item.get("tid") or "")
                 pname = fix_encoding(item.get("diss_name") or "")
+                raw_cnt = item.get("song_cnt")
+                try:
+                    song_cnt = int(raw_cnt) if raw_cnt is not None else None
+                except (TypeError, ValueError):
+                    song_cnt = None
+                diss_cover = str(item.get("diss_cover") or "").strip()
+                if diss_cover.startswith("http://"):
+                    diss_cover = "https://" + diss_cover[7:]
                 # 过滤掉 dir_show=0 的（如 QZone背景音乐）和 tid=0 的
                 if pid and pid != "0" and item.get("dir_show", 1) != 0:
-                    playlists.append({"id": pid, "name": pname})
+                    entry = {"id": pid, "name": pname}
+                    if song_cnt is not None:
+                        entry["song_cnt"] = song_cnt
+                    if diss_cover:
+                        entry["cover_url"] = diss_cover
+                    playlists.append(entry)
             if playlists:
                 return (nickname, playlists)
     except Exception:
@@ -455,8 +468,12 @@ def try_c_y_qq(disstid):
             songlist = cd.get("songlist") or cd.get("list") or []
             desc_raw = cd.get("desc") or ""
             clean_desc = re.sub(r'<[^>]+>', '', desc_raw).strip() if desc_raw else ""
+            pl_cover = str(cd.get("logo") or cd.get("picurl") or "").strip()
+            if pl_cover.startswith("http://"):
+                pl_cover = "https://" + pl_cover[7:]
             extra_meta = {
                 "track_count": int(cd.get("songnum") or cd.get("total_song_num") or len(songlist)),
+                "cover_url": pl_cover,
                 "create_time": int(cd.get("ctime")) if cd.get("ctime") and str(cd.get("ctime")).isdigit() and int(cd.get("ctime")) > 0 else None,
                 "update_time": int(cd.get("mtime")) if cd.get("mtime") and str(cd.get("mtime")).isdigit() and int(cd.get("mtime")) > 0 else None,
                 "play_count": int(cd.get("visitnum")) if cd.get("visitnum") and str(cd.get("visitnum")).isdigit() else None,
@@ -570,8 +587,18 @@ def try_u_y_qq_playlist_detail(playlist_id):
         results.append((name, singers, album, cover_url, mid, duration_ms, release_date, track_number, disc_number, mv_id, status_text, max_quality))
 
     dirinfo = (pl.get("data") or {}).get("dirinfo") or {}
+    pl_cover = str(
+        dirinfo.get("picurl")
+        or (pl.get("data") or {}).get("picurl")
+        or (pl.get("data") or {}).get("logo")
+        or pl.get("logo")
+        or ""
+    ).strip()
+    if pl_cover.startswith("http://"):
+        pl_cover = "https://" + pl_cover[7:]
     extra_meta = {
         "track_count": int(dirinfo.get("songnum") or (pl.get("data") or {}).get("total_song_num") or pl.get("songnum") or len(results)),
+        "cover_url": pl_cover,
         "create_time": int(dirinfo.get("ctime") or (pl.get("data") or {}).get("ctime") or pl.get("ctime") or 0) or None,
         "tags": [t.get("name") for t in dirinfo.get("tag", []) if isinstance(t, dict) and t.get("name")],
         "description": str(dirinfo.get("desc") or (pl.get("data") or {}).get("desc") or pl.get("desc") or "").strip(),
@@ -626,7 +653,14 @@ def get_playlist_songs(playlist_id):
                 status_text, max_quality = extract_qq_song_status_and_quality(s)
                 results.append((name, singers, album, cover_url, mid, duration_ms, release_date, track_number, disc_number, mv_id, status_text, max_quality))
             author = data.get("data_signer") or data.get("nickname") or data.get("nick") or data.get("username") or ""
-            return (title or "", results, author)
+            pl_cover = str(data.get("logo") or data.get("picurl") or "").strip()
+            if pl_cover.startswith("http://"):
+                pl_cover = "https://" + pl_cover[7:]
+            extra_meta = {
+                "track_count": max(int(data.get("total_song_num") or data.get("songnum") or 0), len(results)),
+                "cover_url": pl_cover,
+            }
+            return QQPlaylistResult(title or "", results, author, extra_meta)
     except Exception:
         pass
 

@@ -214,7 +214,7 @@ export function normalizeYoutubeMusicTrack(item: any, index: number): Track | nu
     isExplicit: isExplicit || undefined,
     channelId: primaryArtistChannelId,
     channelUrl: primaryArtistChannelId ? `https://www.youtube.com/channel/${primaryArtistChannelId}` : undefined,
-    setVideoId: renderer.playlistItemData?.videoId || undefined,
+    setVideoId: renderer.playlistItemData?.playlistSetVideoId || undefined,
   };
 
   return {

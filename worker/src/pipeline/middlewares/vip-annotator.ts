@@ -12,9 +12,6 @@ export const vipAnnotator: PipelineMiddleware = async (ctx, next) => {
       if (track.status === 'vip' && track.isVip === undefined) {
         track.isVip = true;
       }
-      if (track.status === 'paid' && track.isVip === undefined) {
-        track.isVip = true;
-      }
     }
   }
 

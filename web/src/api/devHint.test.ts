@@ -92,4 +92,115 @@ describe('API clients in production mode', () => {
     }
     clearParseCache();
   });
+
+  it('fetchUserPlaylists extracts Retry-After header on 429 RATE_LIMITED responses', async () => {
+    globalThis.fetch = (async (url: unknown) => {
+      if (String(url).includes('/api/session/token')) {
+        return new Response(JSON.stringify({ success: true, data: { token: 'tok' } }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response(
+        JSON.stringify({ success: false, error: { code: 'RATE_LIMITED', message: 'Slow down' } }),
+        {
+          status: 429,
+          headers: { 'Content-Type': 'application/json', 'Retry-After': '17' },
+        },
+      );
+    }) as typeof fetch;
+
+    const { fetchUserPlaylists } = await import('./user');
+    const res = await fetchUserPlaylists('10001', undefined, 'qqmusic');
+    expect(res.success).toBe(false);
+    if (!res.success) {
+      expect(res.error.code).toBe('RATE_LIMITED');
+      expect(res.error.retryAfter).toBe(17);
+    }
+  });
+
+  it('kugouAuth and stats hide raw network error text via devOnlyHint in production mode', async () => {
+    vi.stubEnv('DEV', false);
+    globalThis.fetch = (async () => {
+      throw new TypeError('Failed to fetch: ECONNREFUSED 127.0.0.1:8787');
+    }) as typeof fetch;
+
+    const { fetchKugouQrCode } = await import('./kugouAuth');
+    const { fetchStats, _resetStatsCacheForTesting } = await import('./stats');
+    _resetStatsCacheForTesting();
+
+    const qrRes = await fetchKugouQrCode();
+    expect(qrRes.success).toBe(false);
+    if (!qrRes.success) {
+      expect(qrRes.error.message).toBe(NETWORK_FAILURE_MESSAGE);
+      expect(qrRes.error.message).not.toMatch(DEV_MARKERS);
+    }
+
+    const statsRes = await fetchStats({ force: true });
+    expect(statsRes.success).toBe(false);
+    if (!statsRes.success) {
+      expect(statsRes.error.message).toBe(NETWORK_FAILURE_MESSAGE);
+      expect(statsRes.error.message).not.toMatch(DEV_MARKERS);
+    }
+    _resetStatsCacheForTesting();
+  });
+
+  it('fetchWithTimeout throws TimeoutError on expiry and preserves AbortError on external signal abort', async () => {
+    vi.useFakeTimers();
+    try {
+      globalThis.fetch = ((_input: unknown, init?: RequestInit) =>
+        new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => {
+            const err = new Error('Aborted');
+            err.name = 'AbortError';
+            reject(err);
+          });
+        })) as typeof fetch;
+
+      const { fetchWithTimeout, isTimeoutError } = await import('./fetchWithTimeout');
+
+      // 1. Timeout expiry
+      const timedOutPromise = fetchWithTimeout('https://example.test/slow', {}, 500);
+      const caughtTimeout = timedOutPromise.catch((err) => err);
+      await vi.advanceTimersByTimeAsync(600);
+      const timeoutErr = await caughtTimeout;
+      expect(isTimeoutError(timeoutErr)).toBe(true);
+      expect(timeoutErr.name).toBe('TimeoutError');
+
+      // 2. External abort signal
+      const controller = new AbortController();
+      const abortedPromise = fetchWithTimeout('https://example.test/cancel', { signal: controller.signal }, 5000);
+      const caughtAbort = abortedPromise.catch((err) => err);
+      controller.abort();
+      const abortErr = await caughtAbort;
+      expect(abortErr.name).toBe('AbortError');
+      expect(isTimeoutError(abortErr)).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('getWebSessionToken honors external AbortSignal cancellation', async () => {
+    const { getWebSessionToken, resetSessionToken } = await import('./session');
+    resetSessionToken();
+    let capturedSignal: AbortSignal | undefined;
+    globalThis.fetch = ((_url: unknown, init?: RequestInit) => {
+      capturedSignal = init?.signal ?? undefined;
+      return new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => {
+          const err = new Error('Aborted');
+          err.name = 'AbortError';
+          reject(err);
+        });
+      });
+    }) as typeof fetch;
+
+    const controller = new AbortController();
+    const tokenPromise = getWebSessionToken(controller.signal);
+    controller.abort();
+
+    await expect(tokenPromise).rejects.toMatchObject({ name: 'AbortError' });
+    expect(capturedSignal?.aborted).toBe(true);
+    resetSessionToken();
+  });
 });

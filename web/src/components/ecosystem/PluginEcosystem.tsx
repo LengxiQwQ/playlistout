@@ -493,7 +493,7 @@ export const PluginEcosystem: React.FC = React.memo(() => {
                   className="plugin-upcoming-chip"
                 >
                   {inner}
-                  <span aria-hidden="true">↗</span>
+                  <span className="plugin-upcoming-arrow" aria-hidden="true">↗</span>
                 </a>
               ) : (
                 <div key={integration.id} className="plugin-upcoming-chip is-planned">

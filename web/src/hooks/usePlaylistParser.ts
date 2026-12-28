@@ -1,4 +1,4 @@
-import { useState, useRef, useCallback } from 'react';
+import { useState, useRef, useCallback, useEffect } from 'react';
 import type { ApiResponse, Playlist, UserPlaylistsData, ApiError } from '../api/types';
 import {
   type PlatformId,
@@ -112,6 +112,13 @@ export function usePlaylistParser(options: UsePlaylistParserOptions) {
     inFlightTargetRef.current = null;
   }, []);
 
+  // Abort any pending network request when the parser owner unmounts
+  useEffect(() => {
+    return () => {
+      cancelInFlight();
+    };
+  }, [cancelInFlight]);
+
   const recordClarityParseSuccess = useCallback((platform?: string, trackCount?: number) => {
     if (isSupportedPlatform(platform)) {
       setClarityTag('platform', platform);
@@ -212,8 +219,15 @@ export function usePlaylistParser(options: UsePlaylistParserOptions) {
         setInputUrl(targetUrl);
       }
 
-      // Prevent duplicate concurrent requests for the same target if already loading
-      if (stateRef.current === 'loading' && inFlightTargetRef.current === targetUrl && !forceRefresh) {
+      const inFlightKey = [
+        targetUrl,
+        platformHint || '',
+        modeHint || '',
+        channelHint || '',
+      ].join('|');
+
+      // Prevent duplicate concurrent requests for the same target & platform/mode/channel if already loading
+      if (stateRef.current === 'loading' && inFlightTargetRef.current === inFlightKey && !forceRefresh) {
         return;
       }
 
@@ -225,7 +239,7 @@ export function usePlaylistParser(options: UsePlaylistParserOptions) {
       const controller = new AbortController();
       abortControllerRef.current = controller;
       const currentRequestId = ++requestIdRef.current;
-      inFlightTargetRef.current = targetUrl;
+      inFlightTargetRef.current = inFlightKey;
       // True once this request was superseded (newer request / reset) or aborted.
       const isStale = () => requestIdRef.current !== currentRequestId || controller.signal.aborted;
 
@@ -568,7 +582,16 @@ export function usePlaylistParser(options: UsePlaylistParserOptions) {
 
   const handleReload = useCallback(() => {
     scrollToTop();
-    handleParse(undefined, undefined, undefined, false, undefined, false, true);
+    const currentPlaylist = playlistRef.current;
+    if (currentPlaylist) {
+      const target = currentPlaylist.sourceUrl || currentPlaylist.id;
+      const platform = resolveSinglePlatform(currentPlaylist.platform);
+      const channel =
+        currentPlaylist.platform === 'qishui' ? currentPlaylist.channel : undefined;
+      void handleParse(target, platform, 'playlist', false, channel, false, true);
+      return;
+    }
+    void handleParse(undefined, undefined, undefined, false, undefined, false, true);
   }, [scrollToTop, handleParse]);
 
   const handleReset = useCallback(() => {
@@ -680,14 +703,17 @@ export function usePlaylistParser(options: UsePlaylistParserOptions) {
       const cached = optionsRef.current.getCachedChannel?.(currentPlaylist.id, targetChannel);
 
       if (!isReparse && cached) {
+        cancelInFlight();
+        setError(null);
         setPlaylist(cached);
+        setState('success');
         return;
       }
 
       const targetUrl = currentPlaylist.sourceUrl || currentPlaylist.id;
-      await handleParse(targetUrl, 'qishui', 'playlist', false, targetChannel, true);
+      await handleParse(targetUrl, 'qishui', 'playlist', false, targetChannel, true, isReparse);
     },
-    [handleParse],
+    [cancelInFlight, handleParse],
   );
 
   const handleViewAllUserPlaylists = useCallback(async () => {
@@ -820,6 +846,7 @@ export function usePlaylistParser(options: UsePlaylistParserOptions) {
     handleReload,
     handleReset,
     handleCancelParse,
+    cancelInFlight,
     handleRetry,
     handleQuickSample,
     handleLookupFallbackUser,

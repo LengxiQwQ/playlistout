@@ -345,4 +345,68 @@ describe('TrackTable Component (Mobile view modes)', () => {
     );
     expect(screen.getByTestId('track-table-empty')).toHaveTextContent('该歌单暂无歌曲');
   });
+
+  it('does not steal focus back to exit button when opening fullscreen export menu, and traps Tab focus inside dialog', () => {
+    render(
+      <LanguageProvider defaultLanguage="zh-CN">
+        <TrackTable tracks={mockTracks} playlistName="焦点测试歌单" />
+      </LanguageProvider>,
+    );
+
+    fireEvent.click(screen.getByTestId('track-table-fullscreen-btn'));
+    const dialog = screen.getByTestId('track-table-fullscreen');
+    const exitBtn = within(dialog).getByTestId('track-table-exit-fullscreen');
+    const exportBtn = within(dialog).getByTestId('fullscreen-export-menu-btn');
+
+    expect(document.activeElement).toBe(exitBtn);
+
+    // Focus export menu trigger and open popover: focus must NOT jump back to exitBtn
+    exportBtn.focus();
+    fireEvent.click(exportBtn);
+    expect(within(dialog).getByTestId('fullscreen-export-popover')).toBeInTheDocument();
+    expect(document.activeElement).not.toBe(exitBtn);
+
+    // Pressing Escape closes only the export menu and leaves fullscreen open
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(within(dialog).queryByTestId('fullscreen-export-popover')).not.toBeInTheDocument();
+    expect(screen.getByTestId('track-table-fullscreen')).toBeInTheDocument();
+
+    // Shift+Tab from first focusable element wraps around inside fullscreen dialog
+    exitBtn.focus();
+    fireEvent.keyDown(document, { key: 'Tab', shiftKey: true });
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    expect(document.activeElement).not.toBe(exitBtn);
+  });
+
+  it('does not miscount international status=unknown tracks as playable in fullscreen stats and filters', () => {
+    const mixedTracks: Track[] = [
+      { id: 'u1', index: 1, title: 'Blinding Lights', artist: 'The Weeknd', status: 'unknown' },
+      { id: 'u2', index: 2, title: 'Starboy', artist: 'The Weeknd', status: 'unknown' },
+      { id: 'p1', index: 3, title: '晴天', artist: '周杰伦', status: 'playable' },
+    ];
+
+    render(
+      <LanguageProvider defaultLanguage="zh-CN">
+        <TrackTable tracks={mixedTracks} playlistName="混合国际歌单" />
+      </LanguageProvider>,
+    );
+
+    fireEvent.click(screen.getByTestId('track-table-fullscreen-btn'));
+    const dialog = screen.getByTestId('track-table-fullscreen');
+
+    const playableBtn = within(dialog).getByTestId('fullscreen-filter-playable');
+    const unknownBtn = within(dialog).getByTestId('fullscreen-filter-unknown');
+    expect(playableBtn).toHaveTextContent('1');
+    expect(unknownBtn).toHaveTextContent('2');
+
+    // Clicking "可播" must show ONLY the playable track, NOT the unknown tracks
+    fireEvent.click(playableBtn);
+    expect(within(dialog).getByText('晴天')).toBeInTheDocument();
+    expect(within(dialog).queryByText('Blinding Lights')).not.toBeInTheDocument();
+
+    // Clicking "未知" shows the unknown tracks
+    fireEvent.click(unknownBtn);
+    expect(within(dialog).getByText('Blinding Lights')).toBeInTheDocument();
+    expect(within(dialog).queryByText('晴天')).not.toBeInTheDocument();
+  });
 });

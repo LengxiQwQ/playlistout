@@ -45,9 +45,10 @@ jobs:
         env:
           CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          REPO_NAME: ${{ github.repository }}
         run: |
           if [ -z "$CF_TOKEN" ] || [ -z "$CF_ACCOUNT" ]; then
-            if [ "${{ github.repository }}" = "LengxiQwQ/playlistout" ]; then
+            if [ "$REPO_NAME" = "LengxiQwQ/playlistout" ]; then
               echo "::error::Missing required Cloudflare deployment secrets (CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID) in main repository."
               exit 1
             else

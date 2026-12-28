@@ -75,6 +75,7 @@ export async function resolveShortLink(
 
       if (resp.status >= 300 && resp.status < 400) {
         const location = resp.headers.get('location');
+        await resp.body?.cancel?.().catch(() => {});
         if (!location) break;
 
         const resolvedLocation = new URL(location, currentUrl).toString();
@@ -111,6 +112,7 @@ export async function resolveShortLink(
           return currentUrl;
         }
       } else {
+        await resp.body?.cancel?.().catch(() => {});
         if (!redirectedAtLeastOnce) {
           throw new ProviderError(
             'UPSTREAM_ERROR',

@@ -9,6 +9,15 @@ import {
   KUGOU_LITE_APPID,
   KUGOU_LITE_CLIENTVER,
 } from './crypto';
+import {
+  discardResponseBody,
+  fetchControlledUpstream,
+  readBoundedResponseJson,
+} from '../outbound-http';
+
+const ALLOWED_KUGOU_LOGIN_HOSTS: ReadonlySet<string> = new Set(['login-user.kugou.com']);
+const KUGOU_AUTH_TIMEOUT_MS = 10_000;
+const KUGOU_AUTH_MAX_BYTES = 1024 * 1024;
 
 export interface KugouQrSession {
   qrcode: string;
@@ -58,28 +67,37 @@ export async function createKugouQrCode(): Promise<KugouQrSession> {
   const queryString = new URLSearchParams(params).toString();
   const url = `https://login-user.kugou.com/v2/qrcode?${queryString}`;
 
-  const response = await fetch(url, {
-    method: 'GET',
-    headers: {
-      ...KUGOU_LOGIN_HEADERS,
-      dfid: '-',
-      clienttime,
-      mid,
+  const response = await fetchControlledUpstream(
+    url,
+    {
+      method: 'GET',
+      headers: {
+        ...KUGOU_LOGIN_HEADERS,
+        dfid: '-',
+        clienttime,
+        mid,
+      },
     },
-  });
+    {
+      allowedHosts: ALLOWED_KUGOU_LOGIN_HOSTS,
+      timeoutMs: KUGOU_AUTH_TIMEOUT_MS,
+      label: 'Kugou QR auth',
+    },
+  );
 
   if (!response.ok) {
+    await discardResponseBody(response);
     throw new Error(`Kugou QR code creation HTTP error: ${response.status}`);
   }
 
-  const json = (await response.json()) as {
+  const json = await readBoundedResponseJson<{
     status?: number;
     error_code?: number;
     data?: {
       qrcode?: string;
       qrcode_img?: string;
     };
-  };
+  }>(response, 'Kugou QR auth', KUGOU_AUTH_MAX_BYTES);
 
   if (json.status !== 1 || !json.data?.qrcode) {
     throw new Error(
@@ -123,21 +141,30 @@ export async function checkKugouQrCode(qrcodeKey: string): Promise<KugouQrStatus
   const queryString = new URLSearchParams(params).toString();
   const url = `https://login-user.kugou.com/v2/get_userinfo_qrcode?${queryString}`;
 
-  const response = await fetch(url, {
-    method: 'GET',
-    headers: {
-      ...KUGOU_LOGIN_HEADERS,
-      dfid: '-',
-      clienttime,
-      mid,
+  const response = await fetchControlledUpstream(
+    url,
+    {
+      method: 'GET',
+      headers: {
+        ...KUGOU_LOGIN_HEADERS,
+        dfid: '-',
+        clienttime,
+        mid,
+      },
     },
-  });
+    {
+      allowedHosts: ALLOWED_KUGOU_LOGIN_HOSTS,
+      timeoutMs: KUGOU_AUTH_TIMEOUT_MS,
+      label: 'Kugou QR auth',
+    },
+  );
 
   if (!response.ok) {
+    await discardResponseBody(response);
     throw new Error(`Kugou QR status check HTTP error: ${response.status}`);
   }
 
-  const json = (await response.json()) as {
+  const json = await readBoundedResponseJson<{
     status?: number;
     error_code?: number;
     error?: string;
@@ -146,7 +173,7 @@ export async function checkKugouQrCode(qrcodeKey: string): Promise<KugouQrStatus
       token?: string;
       userid?: string | number;
     };
-  };
+  }>(response, 'Kugou QR auth', KUGOU_AUTH_MAX_BYTES);
 
   const rawStatus = json.data?.status;
 

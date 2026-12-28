@@ -8,7 +8,7 @@ Integrates QQ Music (y.qq.com) into the unified CLI.
 import os
 from typing import Optional
 
-from .base import BasePlatformAdapter
+from .base import BasePlatformAdapter, resolve_track_status
 from .registry import register_platform
 from ..core.models import (
     NormalizedPlaylist,
@@ -65,8 +65,7 @@ class QQMusicAdapter(BasePlatformAdapter):
             status_text = s[10] if len(s) > 10 else "正常"
             max_quality = s[11] if len(s) > 11 else None
 
-            is_vip = (status_text == "VIP专享")
-            is_avail = (status_text != "下架/无版权")
+            status, is_avail, is_vip, norm_status_text = resolve_track_status(status_text)
             source_url = f"https://y.qq.com/n/ryqq/songDetail/{mid}" if mid else None
             mv_url = f"https://y.qq.com/n/ryqq/mv/{mv_id}" if mv_id else None
 
@@ -84,8 +83,8 @@ class QQMusicAdapter(BasePlatformAdapter):
                     disc_number=disc_num,
                     is_available=is_avail,
                     is_vip=is_vip,
-                    status="unplayable" if not is_avail else ("vip" if is_vip else "playable"),
-                    status_text=status_text or "正常",
+                    status=status,
+                    status_text=norm_status_text,
                     max_quality=max_quality,
                     source_url=source_url,
                     mv_id=mv_id,
@@ -94,8 +93,9 @@ class QQMusicAdapter(BasePlatformAdapter):
             )
 
         extra = getattr(playlist_info, "extra_meta", {}) if hasattr(playlist_info, "extra_meta") else (playlist_info[3] if len(playlist_info) > 3 and isinstance(playlist_info[3], dict) else {})
-        track_count = extra.get("track_count")
+        raw_track_count = extra.get("track_count")
         loaded_count = len(tracks)
+        track_count = max(int(raw_track_count), loaded_count) if raw_track_count else None
         is_partial = bool(track_count and loaded_count < track_count)
 
         return NormalizedPlaylist(
@@ -103,6 +103,7 @@ class QQMusicAdapter(BasePlatformAdapter):
             id=pid,
             name=title.strip() if title else f"QQ音乐歌单_{pid}",
             creator=author or "QQ音乐用户",
+            cover_url=extra.get("cover_url") or "",
             description=extra.get("description") or "",
             source_url=f"https://y.qq.com/n/ryqq/playlist/{pid}",
             track_count=track_count,
@@ -134,7 +135,7 @@ class QQMusicAdapter(BasePlatformAdapter):
             UserPlaylistSummary(
                 id=str(pl.get("id") or ""),
                 name=pl.get("name") or f"QQ音乐歌单_{pl.get('id')}",
-                track_count=pl.get("track_count") or pl.get("song_cnt"),
+                track_count=pl.get("track_count") if pl.get("track_count") is not None else pl.get("song_cnt"),
                 source_url=f"https://y.qq.com/n/ryqq/playlist/{pl.get('id')}",
                 is_created=True,
             )

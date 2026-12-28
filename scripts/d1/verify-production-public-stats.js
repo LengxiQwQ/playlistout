@@ -14,7 +14,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { executeD1Query } from './verify-migration-history.js';
 
-const PUBLIC_PLATFORMS = ['qqmusic', 'netease', 'kugou', 'kuwo', 'qishui', 'migu', 'spotify', 'applemusic'];
+const PUBLIC_PLATFORMS = ['qqmusic', 'netease', 'kugou', 'kuwo', 'qishui', 'migu', 'spotify', 'applemusic', 'ytmusic'];
 const EXPORT_FORMATS = ['txt', 'csv', 'xlsx', 'json', 'm3u8', 'markdown'];
 const DEFAULT_API_BASE = 'https://playlistout-api.lengxiqwq.com';
 
@@ -136,7 +136,7 @@ export async function collectExpectedPublicStats(options = {}) {
       SUM(CASE WHEN date = date('now') THEN count ELSE 0 END) AS today
     FROM analytics_v2_daily_core
     WHERE metric='playlist_success'
-      AND platform IN ('qqmusic','netease','kugou','kuwo','qishui','migu','spotify','applemusic')
+      AND platform IN ('qqmusic','netease','kugou','kuwo','qishui','migu','spotify','applemusic','ytmusic')
     GROUP BY platform;
   `, options);
   const platformMap = new Map(platformRows.map((row) => [row.platform, row]));
@@ -205,7 +205,7 @@ export async function collectExpectedPublicStats(options = {}) {
   };
 }
 
-function numericPaths(data) {
+function numericPaths(data, platforms = PUBLIC_PLATFORMS) {
   const entries = [
     ['totalPageViews', data.totalPageViews],
     ['pageViewsToday', data.pageViewsToday],
@@ -219,7 +219,7 @@ function numericPaths(data) {
     ['totalExports', data.totalExports],
     ['exportsToday', data.exportsToday],
   ];
-  for (const platform of PUBLIC_PLATFORMS) {
+  for (const platform of platforms) {
     entries.push(
       [`byPlatform.${platform}.totalSuccess`, data.byPlatform?.[platform]?.totalSuccess],
       [`byPlatform.${platform}.todaySuccess`, data.byPlatform?.[platform]?.todaySuccess],
@@ -234,9 +234,14 @@ function numericPaths(data) {
 }
 
 export function verifyExpectedIsBracketed(first, expected, second) {
-  const a = numericPaths(first);
-  const e = numericPaths(expected);
-  const b = numericPaths(second);
+  const hasPlatform = (obj, p) =>
+    Boolean(obj?.byPlatform && Object.prototype.hasOwnProperty.call(obj.byPlatform, p));
+  const platformsToCheck = PUBLIC_PLATFORMS.filter(
+    (p) => p !== 'ytmusic' || hasPlatform(first, p) || hasPlatform(expected, p) || hasPlatform(second, p),
+  );
+  const a = numericPaths(first, platformsToCheck);
+  const e = numericPaths(expected, platformsToCheck);
+  const b = numericPaths(second, platformsToCheck);
   const checks = [];
 
   for (const [path, expectedValue] of e) {

@@ -258,11 +258,12 @@ export function determineQishuiTrackStatus(track: Partial<RawQishuiTrack>): {
 
 /**
  * Normalizes a single raw media item into a PlaylistOut Track.
+ * Returns null for unrecognized/empty media entities so callers account for them in skippedCount.
  */
 export function normalizeQishuiTrack(
   mediaResource: RawQishuiMediaResource,
   index: number,
-): Track {
+): Track | null {
   if (!mediaResource || typeof mediaResource !== 'object') {
     throw new ProviderError('PARSE_ERROR', `Malformed Qishui track at index ${index}.`, 502);
   }
@@ -428,18 +429,8 @@ export function normalizeQishuiTrack(
     };
   }
 
-  // Graceful fallback for unexpected/deleted non-empty items
-  const fallbackId = mediaResource.id ? String(mediaResource.id).trim() : undefined;
-  return {
-    index,
-    title: '未知或已下架音频',
-    artist: '未知艺人',
-    id: fallbackId,
-    isAvailable: false,
-    isVip: false,
-    status: 'unplayable',
-    statusText: '下架或不支持的内容',
-  };
+  // Unknown / unsupported entity: return null so collectTracksSafely accounts for skippedCount
+  return null;
 }
 
 /**

@@ -79,7 +79,7 @@ describe('Analytics V2 maintainer timeseries', () => {
     expect(result.hourlyTimeseries).toEqual([]);
   });
 
-  it('exports every aggregate cube through one snapshot read', async () => {
+  it('exports every aggregate cube through one bounded snapshot read with date window and row limit', async () => {
     const seenSql: string[] = [];
     const snapshot = await getAnalyticsV2Snapshot(createDb(seenSql));
 
@@ -97,7 +97,10 @@ describe('Analytics V2 maintainer timeseries', () => {
       'analytics_v2_geo',
       'analytics_v2_client_env',
     ]) {
-      expect(seenSql.filter((sql) => sql.includes(`FROM ${table}`))).toHaveLength(1);
+      const queries = seenSql.filter((sql) => sql.includes(`FROM ${table}`));
+      expect(queries).toHaveLength(1);
+      expect(queries[0]).toContain('WHERE date >= ?1');
+      expect(queries[0]).toContain('LIMIT ?2');
     }
   });
 

@@ -486,7 +486,7 @@ describe('PlaylistOut Insights R7 — Resolve Failure Telemetry (Deterministic T
     expect(mockDb._allBinds.some((bind) => bind.sql.includes('daily_performance_stats'))).toBe(false);
   });
 
-  it('redacts secret key values properly and skips automated or javascript: payloads in auto-feedback', async () => {
+  it('never auto-inserts failed resolve inputs into parse_feedback (Constitution §7 explicit opt-in boundary)', async () => {
     const captured: Array<{ sql: string; params: unknown[] }> = [];
     const db = {
       prepare(sql: string) {
@@ -515,7 +515,7 @@ describe('PlaylistOut Insights R7 — Resolve Failure Telemetry (Deterministic T
       },
     } as unknown as D1Database;
 
-    // 1. Secret query param must preserve key and redact secret value
+    // 1. Unknown URL with sensitive query param must NEVER auto-write to parse_feedback
     const ctx1 = createMockCtx();
     await worker.fetch(
       new Request('https://playlistout-api.lengxiqwq.com/api/v1/resolve?q=' + encodeURIComponent('https://unknown.example.com/list?token=SUPER_SECRET_VALUE&foo=1')),
@@ -523,12 +523,9 @@ describe('PlaylistOut Insights R7 — Resolve Failure Telemetry (Deterministic T
       ctx1,
     );
     await Promise.all(ctx1._promises);
-    const insertCall = captured.find((c) => c.sql.includes('INSERT INTO parse_feedback'));
-    expect(insertCall).toBeDefined();
-    expect(String(insertCall!.params[0])).toContain('token=[REDACTED]');
-    expect(String(insertCall!.params[0])).not.toContain('SUPER_SECRET_VALUE');
+    expect(captured.some((c) => c.sql.includes('parse_feedback'))).toBe(false);
 
-    // 2. Automated UA must not trigger auto-feedback insertion
+    // 2. Automated UA must not trigger parse_feedback insertion
     captured.length = 0;
     const ctx2 = createMockCtx();
     await worker.fetch(
@@ -565,25 +562,18 @@ describe('PlaylistOut Insights R7 — Resolve Failure Telemetry (Deterministic T
     expect(captured.some((c) => c.sql.includes('parse_feedback'))).toBe(false);
     expect(captured.some((c) => c.sql.includes('analytics_v2_daily_core'))).toBe(false);
 
-    // 5. Self-origin URL and MusicFree type=playlist user-profile conflicts must not enter parse_feedback
+    // 5. Even explicit PARSE_ERROR on a supported music platform must NOT auto-write to parse_feedback
     captured.length = 0;
     const ctx5 = createMockCtx();
+    vi.spyOn(qqMusicProvider, 'parse').mockRejectedValueOnce(
+      new ProviderError('PARSE_ERROR', 'Unexpected layout change', 502),
+    );
     await worker.fetch(
-      new Request('https://playlistout-api.lengxiqwq.com/api/v1/resolve?q=' + encodeURIComponent('https://playlistout.lengxiqwq.com/plugins/musicfree/test.js')),
+      new Request('https://playlistout-api.lengxiqwq.com/api/v1/resolve?q=https://y.qq.com/n/ryqq/playlist/9044196528'),
       { DB: db },
       ctx5,
     );
     await Promise.all(ctx5._promises);
-    expect(captured.some((c) => c.sql.includes('parse_feedback'))).toBe(false);
-
-    captured.length = 0;
-    const ctx6 = createMockCtx();
-    await worker.fetch(
-      new Request('https://playlistout-api.lengxiqwq.com/api/v1/resolve?q=' + encodeURIComponent('https://music.163.com/user/home?id=3578143534') + '&type=playlist'),
-      { DB: db },
-      ctx6,
-    );
-    await Promise.all(ctx6._promises);
     expect(captured.some((c) => c.sql.includes('parse_feedback'))).toBe(false);
   });
 

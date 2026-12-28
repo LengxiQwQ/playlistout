@@ -407,6 +407,66 @@ describe('UserPlaylistsPaper batch export cancellation & selection', () => {
     fireEvent.click(screen.getByRole('button', { name: '取消全选' }));
     expect(checkedCount()).toBe(0);
   });
+
+  it('prevents double-click duplicate batch export via isExportingRef and shows packaging progress copy', async () => {
+    let resolveFetch: (value: Awaited<ReturnType<typeof batchExportUtils.fetchMultiplePlaylists>>) => void = () => {};
+    let resolveExcel: (value: { filename: string }) => void = () => {};
+    const fetchSpy = vi
+      .spyOn(batchExportUtils, 'fetchMultiplePlaylists')
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveFetch = resolve;
+          }),
+      );
+    vi.spyOn(batchExportUtils, 'exportToMultiSheetExcel').mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveExcel = resolve;
+        }),
+    );
+
+    renderPaper(twoPlaylists);
+    const btn = screen.getByText(/一键打包导出选中歌单/);
+    // Rapid double click before state re-render
+    fireEvent.click(btn);
+    fireEvent.click(btn);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      resolveFetch({ successfulPlaylists: fetchedPlaylists, failedCount: 0, failures: [] });
+    });
+
+    expect(await screen.findByText(/正在打包生成文件/)).toBeInTheDocument();
+
+    await act(async () => {
+      resolveExcel({ filename: 'done.xlsx' });
+    });
+  });
+
+  it('forwards onOpenKugouAuth to inline ParseErrorAlert for KuGou auth errors', () => {
+    const onOpenKugouAuth = vi.fn();
+    render(
+      <LanguageProvider defaultLanguage="zh-CN">
+        <UserPlaylistsPaper
+          userData={twoPlaylists}
+          onReset={vi.fn()}
+          onSelectSinglePlaylist={vi.fn()}
+          inlineError={{
+            code: 'FORBIDDEN',
+            message: 'Kugou auth required',
+            details: { authRequired: true, platform: 'kugou' },
+          }}
+          onRetry={vi.fn()}
+          onOpenKugouAuth={onOpenKugouAuth}
+        />
+      </LanguageProvider>,
+    );
+
+    const authBtn = screen.getByRole('button', { name: '📱 立即扫码连接' });
+    fireEvent.click(authBtn);
+    expect(onOpenKugouAuth).toHaveBeenCalledTimes(1);
+  });
 });
 
 

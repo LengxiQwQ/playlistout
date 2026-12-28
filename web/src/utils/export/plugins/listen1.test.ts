@@ -38,11 +38,13 @@ describe('listen1 export plugin', () => {
     ],
   };
 
-  it('maps platform sources and prefixes correctly', () => {
+  it('maps domestic platform sources/prefixes and rejects unsupported platforms', () => {
     expect(mapPlatformToListen1Source('qqmusic')).toBe('qq');
+    expect(mapPlatformToListen1Source('qq')).toBe('qq');
     expect(getListen1TrackPrefix('qqmusic')).toBe('qqtrack');
 
     expect(mapPlatformToListen1Source('netease')).toBe('netease');
+    expect(mapPlatformToListen1Source('163')).toBe('netease');
     expect(getListen1TrackPrefix('netease')).toBe('netrack');
 
     expect(mapPlatformToListen1Source('kugou')).toBe('kugou');
@@ -53,12 +55,21 @@ describe('listen1 export plugin', () => {
 
     expect(mapPlatformToListen1Source('migu')).toBe('migu');
     expect(getListen1TrackPrefix('migu')).toBe('mgtrack');
+
+    for (const unsupported of ['qishui', 'spotify', 'applemusic', 'ytmusic', 'unknown', '']) {
+      expect(() => mapPlatformToListen1Source(unsupported)).toThrow();
+      expect(() => getListen1TrackPrefix(unsupported)).toThrow();
+      expect(() =>
+        generateListen1JSON({ ...mockPlaylist, platform: unsupported }),
+      ).toThrow();
+    }
   });
 
-  it('generates valid Listen 1 backup JSON', () => {
+  it('generates valid Listen 1 backup JSON with top-level playerlists index', () => {
     const raw = generateListen1JSON(mockPlaylist);
     const parsed = JSON.parse(raw);
 
+    expect(parsed.playerlists).toEqual(['myplaylist_888999']);
     expect(parsed['myplaylist_888999']).toBeDefined();
     const entry = parsed['myplaylist_888999'];
 
@@ -85,7 +96,7 @@ describe('listen1 export plugin', () => {
     expect(track2.img_url).toBe('https://example.com/playlist.jpg'); // Fallback to playlist cover
   });
 
-  it('exports with appropriate filename', () => {
+  it('exports with appropriate filename, preserves .json extension on long names, and warns about index overwrite', () => {
     const result = listen1ExportPlugin.export({
       playlist: mockPlaylist,
       tracks: mockPlaylist.tracks,
@@ -94,5 +105,13 @@ describe('listen1 export plugin', () => {
 
     expect(result.filename).toBe('【Listen 1】精选合集 - MusicLover.json');
     expect(result.mimeType).toBe('application/json;charset=utf-8');
+    expect(listen1ExportPlugin.description).toContain('覆盖');
+
+    const longResult = listen1ExportPlugin.export({
+      playlist: { ...mockPlaylist, name: '超长歌单名称'.repeat(40) },
+      tracks: mockPlaylist.tracks,
+    });
+    if (longResult instanceof Promise) throw new Error('Expected sync result');
+    expect(longResult.filename.endsWith('.json')).toBe(true);
   });
 });

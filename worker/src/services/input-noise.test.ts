@@ -118,4 +118,30 @@ describe('input-noise telemetry & auto-feedback guards', () => {
     expect(insertBinds[5]).toBe('Guangdong');
     expect(insertBinds[6]).toBe('UNKNOWN');
   });
+
+  it('rejects bare text, numeric QQ numbers, and encrypted UINs in sanitizeFeedbackUrl and redacts user/profile path segments', async () => {
+    expect(sanitizeFeedbackUrl('123456789')).toBe('');
+    expect(sanitizeFeedbackUrl('owEk7ins7K-soc')).toBe('');
+    expect(sanitizeFeedbackUrl('hello world plain text')).toBe('');
+    expect(sanitizeFeedbackUrl('javascript:alert(1)')).toBe('');
+
+    expect(sanitizeFeedbackUrl('https://music.163.com/user/home/1825474783')).toBe(
+      'https://music.163.com/user/home/[REDACTED]',
+    );
+    expect(sanitizeFeedbackUrl('https://music.163.com/#/user/home?id=1825474783')).toBe(
+      'https://music.163.com/#/user/home?id=[REDACTED]',
+    );
+    expect(sanitizeFeedbackUrl('https://y.qq.com/n/ryqq/profile/owEk7ins7K-soc?uin=123456')).toBe(
+      'https://y.qq.com/n/ryqq/profile/[REDACTED]?uin=[REDACTED]',
+    );
+    expect(sanitizeFeedbackUrl('https://alice:secret@music.163.com/playlist?id=2756674066')).toBe(
+      'https://music.163.com/playlist?id=2756674066',
+    );
+
+    const mockPrepare = vi.fn();
+    const mockDb = { prepare: mockPrepare } as unknown as D1Database;
+    const res = await submitFeedback(mockDb, '123456789', 'INVALID_INPUT', 'qqmusic');
+    expect(res).toEqual({ alreadyReported: false, reportCount: 0 });
+    expect(mockPrepare).not.toHaveBeenCalled();
+  });
 });

@@ -8,7 +8,7 @@
 
 | 部分 | 生产配置 |
 |---|---|
-| Web | GitHub Pages |
+| Web | Cloudflare Pages（主生产目标，`playlistout`） + GitHub Pages（同步镜像） |
 | 主域名 | `https://playlistout.lengxiqwq.com` |
 | 旧域名 301 重定向 | `https://playlistout.com` / `https://www.playlistout.com` |
 | API | Cloudflare Worker `playlistout-api` |
@@ -17,6 +17,8 @@
 | Web 自动部署 | `.github/workflows/deploy-pages.yml` |
 | Worker 自动部署 | `.github/workflows/deploy-worker.yml` |
 | CI | `.github/workflows/ci.yml` |
+| 每日上游实源验收 | `.github/workflows/live-acceptance.yml` |
+| CLI 全平台发行 | `.github/workflows/release-cli.yml` |
 
 生产部署已经完成。正常开发不需要重新执行首次初始化步骤。
 
@@ -121,12 +123,14 @@ npx wrangler d1 migrations apply playlistout-stats --remote
 
 ## 6. GitHub Actions Secrets 与运行凭据
 
-Worker 自动部署使用以下 GitHub Repository Secrets：
+Web（Cloudflare Pages）与 Worker 自动部署使用以下 GitHub Repository Secrets：
 
 - `CLOUDFLARE_API_TOKEN`
 - `CLOUDFLARE_ACCOUNT_ID`
+- `INSIGHTS_ADMIN_TOKEN`（用于 Worker 部署后对账 `GET /api/stats?verify`）
+- `TRAFFIC_TOKEN`（用于 `insights.yml` 每日归档 GitHub Traffic）
 
-维护者后台口令（`INSIGHTS_ADMIN_TOKEN` / `DASHBOARD_PASSWORD`）直接在 Cloudflare Workers 控制台的「设置 -> 变量和机密」中配置，CI 部署不会对其进行覆盖。
+Worker 运行时机密（`INSIGHTS_ADMIN_TOKEN`、`DASHBOARD_PASSWORD`、`SESSION_SIGNING_SECRET`、`BATCH_TICKET_SECRET`、`ANALYTICS_HASH_SALT` 等）直接在 Cloudflare Workers 控制台的「设置 -> 变量和机密」中配置，CI 部署不会对其进行覆盖。
 
 不要把它们写进仓库、日志、README、测试 fixture 或任何客户端代码。
 
@@ -151,17 +155,17 @@ Worker 自动部署使用以下 GitHub Repository Secrets：
 
 ## 8. 生产验证清单
 
-当前生产基线（v2.2.0）：
+当前生产基线（v3.1.0）：
 
-- [x] `https://playlistout.lengxiqwq.com` 可由 GitHub Pages 部署
+- [x] `https://playlistout.lengxiqwq.com` 通过 Cloudflare Pages（主站）与 GitHub Pages（镜像）部署
 - [x] `https://playlistout.com` / `https://www.playlistout.com` 301 重定向至主域名
 - [x] `robots.txt` / `sitemap.xml` 已部署
 - [x] `https://playlistout-api.lengxiqwq.com/health` 为生产 API 健康检查入口
 - [x] GitHub Actions 可检测 Cloudflare credentials
 - [x] D1 `playlistout-stats` 已创建并绑定
-- [x] D1 migration 已在生产环境执行
+- [x] D1 migration（`0001`–`0019`）已在生产环境执行并通过 SHA-256 不可变基线校验
 - [x] Worker 自动部署 step 已真实执行成功
-- [x] QQ 音乐、网易云音乐、酷狗音乐、汽水音乐、酷我音乐、咪咕音乐六个平台均已进入当前生产版本
+- [x] QQ 音乐、网易云音乐、酷狗音乐（含概念版）、汽水音乐、酷我音乐、咪咕音乐、Spotify、Apple Music、YouTube Music 九个平台均已进入当前生产版本
 
 如果未来生产环境变化，以最新 workflow 日志、Cloudflare Dashboard 和实际 HTTP 行为为准，而不是长期依赖此处的历史勾选状态。
 
@@ -175,7 +179,7 @@ Worker 自动部署使用以下 GitHub Repository Secrets：
 2. Pages 与 Worker 是否部署的是预期 commit。
 3. Cloudflare Worker 自定义域名是否仍绑定。
 4. D1 binding / migration 是否正常。
-5. 对应音乐平台（QQ 音乐 / 网易云音乐 / 酷狗音乐 / 汽水音乐 / 酷我音乐 / 咪咕音乐）上游接口是否发生兼容性变化。
+5. 对应音乐平台（QQ 音乐 / 网易云音乐 / 酷狗音乐 / 汽水音乐 / 酷我音乐 / 咪咕音乐 / Spotify / Apple Music / YouTube Music）上游接口是否发生兼容性变化。
 6. 最后再检查前端展示或浏览器兼容问题。
 
 不要通过放宽 SSRF/CORS/完整性校验来临时“修好”上游兼容问题。

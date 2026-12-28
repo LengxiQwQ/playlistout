@@ -365,3 +365,108 @@ def test_ipv4_fallback_context_reentrant():
         assert urllib3_cn.allowed_gai_family() == socket.AF_INET
 
     assert urllib3_cn.allowed_gai_family() == expected
+
+
+def test_unified_status_mapping_preserves_paid_geo_blocked_unknown():
+    """P1: QQ / 网易云 / 汽水适配器保留 paid / geo_blocked / unknown，不再强制压回 playable"""
+    qq_adapter = PlatformRegistry.get("qqmusic")
+    qq_res = QQPlaylistResult(
+        "状态测试QQ",
+        [
+            ("付费歌", "歌手1", "专1", "", "m1", 180000, None, None, None, None, "付费专辑", "FLAC"),
+            ("海外受限", "歌手2", "专2", "", "m2", 180000, None, None, None, None, "仅海外受限", None),
+            ("未知歌", "歌手3", "专3", "", "m3", 180000, None, None, None, None, "未知", None),
+        ],
+        "作者",
+        {"track_count": 3, "cover_url": "https://y.gtimg.cn/pl_cover.jpg"},
+    )
+    with patch("cli.platforms.qqmusic.extract_playlist_id", return_value="123456"), \
+         patch("cli.platforms.qqmusic.get_playlist_songs", return_value=qq_res):
+        pl_qq = qq_adapter.fetch_playlist("123456")
+        assert pl_qq.cover_url == "https://y.gtimg.cn/pl_cover.jpg"
+        assert pl_qq.tracks[0].status == "paid"
+        assert pl_qq.tracks[1].status == "geo_blocked" and pl_qq.tracks[1].is_available is False
+        assert pl_qq.tracks[2].status == "unknown" and pl_qq.tracks[2].is_available is None
+
+    ne_adapter = PlatformRegistry.get("netease")
+    ne_res = NetEasePlaylistResult(
+        "状态测试网易云",
+        [
+            ("付费歌", "歌手1", "专1", "03:00", "付费专辑", "", "1", 180000, None, None, None, None, None),
+            ("海外歌", "歌手2", "专2", "03:00", "仅海外受限", "", "2", 180000, None, None, None, None, None),
+        ],
+        "作者",
+        "",
+        {"track_count": 2},
+    )
+    with patch("cli.platforms.netease.extract_playlist_id", return_value="2756674066"), \
+         patch("cli.platforms.netease.get_playlist_data", return_value=ne_res):
+        pl_ne = ne_adapter.fetch_playlist("2756674066")
+        assert pl_ne.tracks[0].status == "paid"
+        assert pl_ne.tracks[1].status == "geo_blocked"
+
+    qs_adapter = PlatformRegistry.get("qishui")
+    qs_res = QishuiPlaylistResult(
+        "状态测试汽水",
+        [
+            ("付费歌", "歌手1", "专1", "03:00", "付费专辑", "", "1", 180000, None),
+        ],
+        "作者",
+        "",
+        "7087507348697186339",
+        {"track_count": 1},
+    )
+    with patch("cli.platforms.qishui.extract_playlist_id", return_value="7087507348697186339"), \
+         patch("cli.platforms.qishui.get_playlist_info", return_value=qs_res):
+        pl_qs = qs_adapter.fetch_playlist("7087507348697186339")
+        assert pl_qs.tracks[0].status == "paid"
+
+
+def test_qq_user_playlists_preserves_song_cnt_and_kuwo_alignment():
+    """P1: QQ get_user_playlists 返回 song_cnt；酷我解析 listencnt、透传 max_quality、track_count 向上对齐"""
+    from cli.qqmusic.qq_music_playlist_export import get_user_playlists as qq_get_user_playlists
+    from cli.kuwo.kuwo_playlist_export import get_playlist_info as kuwo_get_playlist_info
+
+    qq_resp = MagicMock()
+    qq_resp.json.return_value = {
+        "code": 0,
+        "data": {
+            "hostname": "测试用户",
+            "disslist": [
+                {"tid": "9001", "diss_name": "我的最爱", "song_cnt": 42, "diss_cover": "http://y.gtimg.cn/c.jpg", "dir_show": 1},
+            ],
+        },
+    }
+    with patch("requests.get", return_value=qq_resp):
+        nick, pls = qq_get_user_playlists("1160951354")
+        assert nick == "测试用户"
+        assert pls[0]["song_cnt"] == 42
+        assert pls[0]["cover_url"] == "https://y.gtimg.cn/c.jpg"
+
+    kuwo_page = {
+        "code": 200,
+        "data": {
+            "name": "酷我测试",
+            "uname": "酷我作者",
+            "total": 1,  # 故意低于实际 2 首，验证向上对齐
+            "listencnt": 98765,
+            "musicList": [
+                {"rid": "10", "name": "歌1", "artist": "歌手1", "duration": 200, "online": 1, "hasLossless": True},
+                {"rid": "11", "name": "歌2", "artist": "歌手2", "duration": 180, "online": 1, "hasLossless": False},
+            ],
+        },
+    }
+    with patch("cli.kuwo.kuwo_playlist_export.fetch_kuwo_page", return_value=kuwo_page):
+        info = kuwo_get_playlist_info("123456")
+        assert info.extra_meta["play_count"] == 98765
+        assert info.extra_meta["track_count"] == 2
+
+    kw_adapter = PlatformRegistry.get("kuwo")
+    with patch("cli.platforms.kuwo.extract_playlist_id", return_value="123456"), \
+         patch("cli.platforms.kuwo.get_playlist_info", return_value=info):
+        pl_kw = kw_adapter.fetch_playlist("123456")
+        assert pl_kw.play_count == 98765
+        assert pl_kw.track_count == 2
+        assert pl_kw.is_partial is False
+        assert pl_kw.tracks[0].max_quality == "FLAC"
+        assert pl_kw.tracks[1].max_quality is None

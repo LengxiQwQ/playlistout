@@ -428,24 +428,28 @@ export const Footer: React.FC<FooterProps> = React.memo(({ onOpenPrivacy }) => {
               gap: '0.25rem',
             }}
           >
-            <span>{t.footer.copyrightPrefix}</span>
-            <a
-              href="https://github.com/LengxiQwQ"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="footer-license-link"
-            >
-              LengxiQwQ
-            </a>
-            <span>{t.footer.licensePrefix}</span>
-            <a
-              href={t.footer.licenseUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="footer-license-link"
-            >
-              {t.footer.licenseText}
-            </a>
+            <span style={{ whiteSpace: 'nowrap' }}>
+              <span>{t.footer.copyrightPrefix}</span>
+              <a
+                href="https://github.com/LengxiQwQ"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="footer-license-link"
+              >
+                LengxiQwQ
+              </a>
+            </span>
+            <span style={{ whiteSpace: 'nowrap' }}>
+              <span>{t.footer.licensePrefix}</span>
+              <a
+                href={t.footer.licenseUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="footer-license-link"
+              >
+                {t.footer.licenseText}
+              </a>
+            </span>
           </div>
           <div
             className="footer-disclaimer-line"

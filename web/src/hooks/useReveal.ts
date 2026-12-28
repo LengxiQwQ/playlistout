@@ -7,6 +7,9 @@ let observer: IntersectionObserver | null = null;
 
 function getObserver(): IntersectionObserver {
   if (observer) return observer;
+  const isCompactViewport =
+    typeof window !== 'undefined' &&
+    Boolean(window.matchMedia?.('(max-width: 768px)')?.matches);
   observer = new IntersectionObserver(
     (entries) => {
       for (const entry of entries) {
@@ -17,7 +20,7 @@ function getObserver(): IntersectionObserver {
         }
       }
     },
-    { threshold: 0, rootMargin: '0px 0px -8% 0px' },
+    { threshold: 0, rootMargin: isCompactViewport ? '0px 0px 120px 0px' : '0px 0px -8% 0px' },
   );
   return observer;
 }

@@ -5,8 +5,11 @@ import {
   buildPlaylistStem,
   cleanSingleLine,
   formatArtists,
+  isDomesticPlayerExportPlatform,
   sanitizeFilename,
 } from '../helpers';
+
+const UNSUPPORTED_PLATFORM_ERROR = '此播放器格式不支持该来源，请使用通用 JSON、CSV 或 XLSX。';
 
 /**
  * Maps PlaylistOut platform identifier to Listen 1 source name:
@@ -31,7 +34,7 @@ export function mapPlatformToListen1Source(platform?: string): string {
     case 'migu':
       return 'migu';
     default:
-      return 'qq';
+      throw new Error(UNSUPPORTED_PLATFORM_ERROR);
   }
 }
 
@@ -54,7 +57,7 @@ export function getListen1TrackPrefix(platform?: string): string {
     case 'migu':
       return 'mgtrack';
     default:
-      return 'track';
+      throw new Error(UNSUPPORTED_PLATFORM_ERROR);
   }
 }
 
@@ -82,14 +85,19 @@ export interface Listen1PlaylistEntry {
   tracks: Listen1Track[];
 }
 
-export type Listen1ExportPayload = Record<string, Listen1PlaylistEntry>;
+export interface Listen1ExportPayload {
+  playerlists: string[];
+  [playlistKey: string]: Listen1PlaylistEntry | string[];
+}
 
 /**
  * Generates Listen 1 native backup JSON format.
  * Can be restored via Listen 1: "设置" -> "备份与恢复" -> "从本地文件恢复".
  */
 export function generateListen1JSON(playlist: Playlist): string {
-  if (['spotify', 'applemusic', 'ytmusic'].includes(playlist.platform)) throw new Error('此播放器格式不支持该来源，请使用通用 JSON、CSV 或 XLSX。');
+  if (!isDomesticPlayerExportPlatform(playlist.platform)) {
+    throw new Error(UNSUPPORTED_PLATFORM_ERROR);
+  }
   const source = mapPlatformToListen1Source(playlist.platform);
   const prefix = getListen1TrackPrefix(playlist.platform);
   const rawId = cleanSingleLine(playlist.id) || String(Date.now());
@@ -121,6 +129,7 @@ export function generateListen1JSON(playlist: Playlist): string {
   });
 
   const payload: Listen1ExportPayload = {
+    playerlists: [playlistKey],
     [playlistKey]: {
       is_mine: 1,
       info: {
@@ -141,10 +150,11 @@ export const listen1ExportPlugin: ExportPlugin = {
   name: 'Listen 1',
   fileExtension: 'json',
   mimeType: 'application/json;charset=utf-8',
-  description: 'Listen 1 备份恢复格式，在「设置」➜「备份与恢复」点击「从本地文件恢复」一键导入',
+  description: 'Listen 1 备份恢复格式，在「设置」➜「备份与恢复」点击「从本地文件恢复」导入（注意：恢复会覆盖原自建歌单索引，建议先在 Listen 1 内备份）',
   export(ctx: ExportContext): ExportResult {
     const stem = buildPlaylistStem(ctx.playlist.name, ctx.playlist.creator);
-    const filename = sanitizeFilename(`【Listen 1】${stem}.json`);
+    const baseName = sanitizeFilename(`【Listen 1】${stem}`);
+    const filename = `${baseName}.json`;
     const content = generateListen1JSON(ctx.playlist);
     return {
       filename,

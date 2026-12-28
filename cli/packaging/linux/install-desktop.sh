@@ -19,7 +19,7 @@ cat > "$APPLICATIONS_DIR/playlistout.desktop" <<EOF
 Type=Application
 Name=Playlist Out CLI
 Comment=Run Playlist Out in a terminal
-Exec="$DESKTOP_EXEC_PATH" --help
+Exec="$DESKTOP_EXEC_PATH"
 Icon=playlistout
 Terminal=true
 Categories=AudioVideo;Audio;Utility;

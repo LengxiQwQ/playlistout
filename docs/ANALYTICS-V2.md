@@ -16,6 +16,7 @@ Analytics V2 replaces the original TOTAL/all rollup model with canonical bounded
 | channel | client_id | Meaning |
 | --- | --- | --- |
 | `web` | `official_web` | Official PlaylistOut web frontend |
+| `cli` | `official_cli` | Official PlaylistOut Python CLI (unless `--no-telemetry` / `DO_NOT_TRACK=1`) |
 | `plugin` | registered plugin or ecosystem client id (e.g. `musicfree`, `bbplayer`) | A player plugin in `plugins/*` or registered standalone ecosystem client (`REGISTERED_ECOSYSTEM_CLIENT_IDS`) |
 | `plugin` | `unknown_plugin` | Self-declared plugin/integration traffic whose id is not registered |
 | `api` | `anonymous_api` | Public API caller without a registered integration ID |
@@ -36,6 +37,7 @@ Client identification is analytics attribution only. It is **not authentication*
 - `user_success`
 - `resolve_failure`
 - `tracks_processed`
+- `upstream_requests`
 - `export`
 - `clipboard`
 - `page_view`
@@ -161,15 +163,15 @@ Allowed filters:
 
 - `from=YYYY-MM-DD`
 - `to=YYYY-MM-DD`
-- `channel=web|plugin|api|internal|legacy_mixed`
+- `channel=web|cli|plugin|api|internal|legacy_mixed`
 - `client=<fixed id>|<registered plugin or ecosystem id>`, where fixed ids are
-  `official_web|anonymous_api|internal|legacy_unknown|unknown_plugin` and
+  `official_web|official_cli|anonymous_api|internal|legacy_unknown|unknown_plugin` and
   registered client ids include `musicfree`, `bbplayer`, etc.
-- `platform=qqmusic|netease|kugou|qishui|kuwo|migu|unknown|none`
+- `platform=qqmusic|netease|kugou|qishui|kuwo|migu|spotify|applemusic|ytmusic|unknown|none`
 - `country=XX`
 - `region=<bounded string>`
 
-Date range is bounded to 366 days. The endpoint is maintainer-only and does not enable browser CORS.
+Date range is bounded to 366 days. The endpoint is maintainer-only (Bearer token with brute-force lockout) and strictly origin-restricted (`PRODUCTION_ALLOWED_ORIGINS` in production, `LOCAL_DEV_ALLOWED_ORIGINS` in local dev, never wildcard `*`).
 
 ## Data-quality checks
 
@@ -258,7 +260,7 @@ Dashboard V3 is intentionally **snapshot-first and offline after startup**:
 4. an explicit “刷新云端数据” action performs one new snapshot request;
 5. Feedback status changes remain explicit authenticated PUT operations because they mutate production state.
 
-Neither maintainer endpoint enables browser CORS, and the admin token never enters browser HTML/JavaScript.
+Maintainer endpoints strictly restrict CORS to trusted official PlaylistOut origins (`PRODUCTION_ALLOWED_ORIGINS`, plus local dev ports in development; never `*`, unauthorized origins receive `403` on preflight), and the loopback Dashboard V3 never embeds the admin token in browser HTML/JavaScript.
 
 ## Completion status
 

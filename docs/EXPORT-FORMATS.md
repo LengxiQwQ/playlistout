@@ -29,7 +29,7 @@ Web 导出遵循以下原则：
 
 例如：`【QQ 音乐】夜曲精选 - 周杰伦.xlsx`、`【网易云音乐】华语精选 - 音乐研究所.csv`。
 
-- 平台使用中文名称（`QQ 音乐`、`网易云音乐`、`酷狗音乐`、`酷我音乐`、`汽水音乐`、`咪咕音乐`；未知平台回退为 `音乐平台`）。
+- 平台使用规范名称（`QQ 音乐`、`网易云音乐`、`酷狗音乐`、`酷我音乐`、`汽水音乐`、`咪咕音乐`、`Spotify`、`Apple Music`、`YouTube Music`；未知平台回退为 `音乐平台`）。
 - 没有作者信息时省略 ` - 作者`，例如 `【汽水音乐】热歌榜.txt`。
 - 平台前缀放在最前面：文件管理器按名称排序时自动按平台分组，且文件名因超长截断时来源信息不会丢失。
 - 重名保护：CLI 在目标目录已存在同名文件时自动追加 ` (2)`、` (3)` ……，绝不静默覆盖；网页端单文件下载由浏览器自身的重名机制兜底。
@@ -57,8 +57,8 @@ title,artist,album,isrc,duration,url,index,type,vip,status
 | `url` | 来源平台歌曲详情 URL |
 | `index` | 原歌单中的序号 |
 | `type` | `track` / `original_sound` / `video` |
-| `vip` | `true` / `false` |
-| `status` | `playable` / `vip` / `paid` / `unplayable` / `geo_blocked` 等 |
+| `vip` | `true` / `false`；来源平台未知 VIP 信息（如 `status = unknown`）时为空 |
+| `status` | `playable` / `vip` / `paid` / `unplayable` / `geo_blocked` / `unknown` |
 
 前六列属于优先面向通用导入器的核心字段；后四列是 Playlist Out 的扩展信息。第三方工具可以忽略自己不认识的列。
 

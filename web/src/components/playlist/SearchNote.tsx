@@ -10,7 +10,7 @@ import type { ApiError } from '../../api/types';
 import type { PlatformId } from '../../constants/platforms';
 import { LazyKugouAuthModal } from '../auth/LazyKugouAuthModal';
 import { ModalShellFallback } from '../ui/ModalShellFallback';
-import { hasKugouAuth } from '../../utils/kugouAuth';
+import { useKugouLoggedIn } from '../../hooks/useKugouAuth';
 import { extractCleanUrlOrInput } from '../../utils/validation';
 import { getPlatformConfig } from '../../utils/platform';
 import { SamplePresetsGrid } from './SamplePresetsGrid';
@@ -38,6 +38,9 @@ export interface SearchNoteProps {
 const platformStickerStyle: React.CSSProperties = {
   padding: '0.28rem 0.85rem',
   fontSize: '1.02rem',
+  lineHeight: 1.35,
+  display: 'inline-flex',
+  alignItems: 'center',
   fontFamily: 'var(--font-handwriting, cursive)',
   fontWeight: 600,
   color: 'var(--text)',
@@ -93,19 +96,12 @@ export const SearchNote: React.FC<SearchNoteProps> = ({
   const [hasOpenedKugouModal, setHasOpenedKugouModal] = useState<boolean>(() =>
     shouldOpenKugouLoginFromUrl(),
   );
-  const [hasKugou, setHasKugou] = useState(false);
+  const hasKugou = useKugouLoggedIn();
   const [retryCount, setRetryCount] = useState<number>(0);
 
   useEffect(() => {
     setRetryCount(0);
   }, [inputUrl]);
-
-  useEffect(() => {
-    setHasKugou(hasKugouAuth());
-    const handleAuthChange = () => setHasKugou(hasKugouAuth());
-    window.addEventListener('playlistout:kugou-auth-changed', handleAuthChange);
-    return () => window.removeEventListener('playlistout:kugou-auth-changed', handleAuthChange);
-  }, []);
 
   const showCancelAction = isLoading && Boolean(onCancel);
 
@@ -181,6 +177,7 @@ export const SearchNote: React.FC<SearchNoteProps> = ({
             >
               <div className="search-input-wrapper" style={{ flex: '1 1 300px', width: '100%' }}>
                 <PaperInput
+                  multiline
                   value={inputUrl}
                   onChange={(e) => onInputChange(e.target.value)}
                   onPaste={(e) => {

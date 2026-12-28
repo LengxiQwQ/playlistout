@@ -1,7 +1,7 @@
 import { ProviderError } from '../../models/playlist';
 import { resolveShortLink } from '../shortlink';
 
-const MIGU_HOST_REGEX = /(?:(?:[a-zA-Z0-9-]+\.)*migu\.cn)/i;
+const MIGU_BARE_HOST_REGEX = /(?:^|[^\w.-])(?:[a-zA-Z0-9-]+\.)*migu\.cn(?:[/:?#]|$)/i;
 const ALLOWED_REDIRECT_HOSTS = new Set([
   'c.migu.cn',
   'h5.nf.migu.cn',
@@ -10,23 +10,45 @@ const ALLOWED_REDIRECT_HOSTS = new Set([
   'migu.cn',
 ]);
 
+function isMiguHost(hostname: string): boolean {
+  const host = hostname.toLowerCase();
+  return host === 'migu.cn' || host.endsWith('.migu.cn');
+}
+
 function isMiguShortlinkHost(hostname: string): boolean {
   const host = hostname.toLowerCase();
   return host === 'c.migu.cn' || host.endsWith('.migu.cn');
 }
 
 /**
- * Checks if the given input is a Migu Music input (URL, share text, or short link).
+ * Checks if the given input is a Migu Music input (explicit migu.cn domain or valid 咪咕音乐 share link/ID).
  */
 export function matchesMiguInput(input: string): boolean {
   if (!input || typeof input !== 'string') return false;
   const trimmed = input.trim();
-  if (MIGU_HOST_REGEX.test(trimmed)) {
+  if (!trimmed) return false;
+
+  // If input contains an explicit http(s) URL, validate its hostname strictly so other platforms are never hijacked
+  const urlMatch = trimmed.match(/https?:\/\/[^\s\u4e00-\u9fa5\u3000-\u303f\uff00-\uffef"'<>`()（）\[\]{}]+/i);
+  if (urlMatch) {
+    try {
+      const parsed = new URL(urlMatch[0].replace(/[.,;:!?，。！？@]+$/, ''));
+      return (parsed.protocol === 'http:' || parsed.protocol === 'https:') && isMiguHost(parsed.hostname);
+    } catch {
+      return false;
+    }
+  }
+
+  // Protocol-less migu.cn domain
+  if (MIGU_BARE_HOST_REGEX.test(trimmed)) {
     return true;
   }
-  if (trimmed.includes('咪咕音乐') || trimmed.toLowerCase().includes('migu')) {
+
+  // Share text labeled with 咪咕音乐 must also carry a numeric playlist ID
+  if (trimmed.includes('咪咕音乐') && /\b\d{4,20}\b/.test(trimmed)) {
     return true;
   }
+
   return false;
 }
 
@@ -104,7 +126,7 @@ export async function extractMiguPlaylistId(input: string): Promise<string> {
   }
 
   // Fallback regex match for any 5-20 digit sequence in a migu.cn URL
-  if (MIGU_HOST_REGEX.test(resolvedUrl)) {
+  if (MIGU_BARE_HOST_REGEX.test(resolvedUrl)) {
     const fallbackMatch = resolvedUrl.match(/\b\d{5,20}\b/);
     if (fallbackMatch) {
       return fallbackMatch[0];

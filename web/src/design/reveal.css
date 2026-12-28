@@ -385,9 +385,18 @@ body {
 /* ---- Mobile: smaller distances, no sideways toss (prevents horizontal overflow) ---- */
 @media (max-width: 768px) {
   :root {
-    --reveal-distance: 16px;
-    --reveal-stagger: 70ms;
-    --reveal-duration: 520ms;
+    --reveal-distance: 12px;
+    --reveal-stagger: 40ms;
+    --reveal-duration: 320ms;
+    --reveal-duration-fast: 240ms;
+  }
+
+  .has-reveal .reveal[data-revealed='true'] {
+    animation-delay: min(var(--reveal-delay, 0ms), 100ms) !important;
+  }
+
+  .has-reveal [data-reveal-stagger='true'][data-revealed='true'] > [data-reveal-item] {
+    animation-delay: calc(min(var(--reveal-delay, 0ms), 80ms) + var(--i, 0) * var(--reveal-stagger));
   }
 
   .has-reveal .reveal[data-revealed='true'][data-reveal='toss-left'],
@@ -397,17 +406,17 @@ body {
     animation-name: revealStick;
   }
 
-  /* Cap stagger delay at index 5 on mobile */
-  .has-reveal [data-reveal-stagger='true'][data-revealed='true'] > [data-reveal-item]:nth-child(n+7) {
-    animation-delay: calc(var(--reveal-delay, 0ms) + 5 * var(--reveal-stagger));
+  /* Cap stagger delay at index 4 on mobile */
+  .has-reveal [data-reveal-stagger='true'][data-revealed='true'] > [data-reveal-item]:nth-child(n+6) {
+    animation-delay: calc(min(var(--reveal-delay, 0ms), 80ms) + 4 * var(--reveal-stagger));
   }
 
-  .has-reveal .plugin-app-grid[data-revealed='true'] > [data-reveal-item]:nth-child(n+7) {
-    animation-delay: calc(var(--reveal-delay, 0ms) + 5 * 120ms);
+  .has-reveal .plugin-app-grid[data-revealed='true'] > [data-reveal-item]:nth-child(n+6) {
+    animation-delay: calc(80ms + 4 * 55ms);
   }
 
-  .has-reveal .stats-trend-bars[data-revealed='true'] > [data-reveal-item]:nth-child(n+7) .stats-trend-bar-fill {
-    animation-delay: calc(200ms + 5 * 40ms);
+  .has-reveal .stats-trend-bars[data-revealed='true'] > [data-reveal-item]:nth-child(n+6) .stats-trend-bar-fill {
+    animation-delay: calc(100ms + 4 * 25ms);
   }
 
   /* Half decorations on mobile */

@@ -47,12 +47,23 @@ export const KugouAuthModal: React.FC<KugouAuthModalProps> = ({
   const [profile, setProfile] = useState<KugouUserProfile | null>(() => getStoredKugouProfile());
   const [profileLoading, setProfileLoading] = useState<boolean>(false);
 
-  const pollTimerRef = useRef<any>(null);
   const consecutiveErrorsRef = useRef<number>(0);
   const pendingSuccessRef = useRef<boolean>(false);
+  const opSeqRef = useRef<number>(0);
+  const isOpenRef = useRef<boolean>(isOpen);
+  isOpenRef.current = isOpen;
+  const mountedRef = useRef<boolean>(true);
   const modalRef = useRef<HTMLDivElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const { shouldRender, isClosing } = useModalPresence(isOpen);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      opSeqRef.current++;
+    };
+  }, []);
 
   const handleModalClose = () => {
     if (isClosing) return;
@@ -72,12 +83,16 @@ export const KugouAuthModal: React.FC<KugouAuthModalProps> = ({
   });
 
   const loadQrCode = async () => {
+    const seq = ++opSeqRef.current;
     setLoading(true);
     setErrorMessage(null);
     setStatus('waiting');
     consecutiveErrorsRef.current = 0;
     try {
       const res = await fetchKugouQrCode();
+      if (!mountedRef.current || !isOpenRef.current || opSeqRef.current !== seq) {
+        return;
+      }
       if (res.success) {
         setQrSession(res.data);
       } else {
@@ -85,19 +100,28 @@ export const KugouAuthModal: React.FC<KugouAuthModalProps> = ({
         setStatus('failed');
       }
     } catch (err: unknown) {
+      if (!mountedRef.current || !isOpenRef.current || opSeqRef.current !== seq) {
+        return;
+      }
       setErrorMessage(err instanceof Error ? err.message : t.kugouAuth.qrFetchFailed);
       setStatus('failed');
     } finally {
-      setLoading(false);
+      if (mountedRef.current && opSeqRef.current === seq) {
+        setLoading(false);
+      }
     }
   };
 
   const runValidation = async () => {
+    const seq = ++opSeqRef.current;
     setAuthState('checking');
     const resState = await checkKugouSession();
+    if (!mountedRef.current || !isOpenRef.current || opSeqRef.current !== seq) {
+      return;
+    }
     setAuthState(resState);
     if (resState === 'invalid' || resState === 'none') {
-      loadQrCode();
+      void loadQrCode();
     }
   };
 
@@ -107,17 +131,16 @@ export const KugouAuthModal: React.FC<KugouAuthModalProps> = ({
       pendingSuccessRef.current = false;
       const existing = getKugouAuth();
       if (existing) {
-        runValidation();
+        void runValidation();
       } else {
         setAuthState('none');
-        loadQrCode();
+        void loadQrCode();
       }
 
       return () => {
-        if (pollTimerRef.current) {
-          clearInterval(pollTimerRef.current);
-          pollTimerRef.current = null;
-        }
+        // Invalidate any in-flight loadQrCode/runValidation when modal closes or reopens
+        opSeqRef.current++;
+        setLoading(false);
       };
     }
   }, [isOpen]);
@@ -193,7 +216,6 @@ export const KugouAuthModal: React.FC<KugouAuthModalProps> = ({
     let closeStream: (() => void) | null = null;
     let pollTimer: ReturnType<typeof setInterval> | null = null;
     let sseErrorCount = 0;
-    let sseReceived = false;
 
     const stopPolling = () => {
       if (pollTimer) {
@@ -266,11 +288,14 @@ export const KugouAuthModal: React.FC<KugouAuthModalProps> = ({
 
     closeStream = streamKugouQrStatus(qrSession.qrcode, {
       onStatus: (data) => {
-        sseReceived = true;
+        if (cancelled) return;
         sseErrorCount = 0;
         consecutiveErrorsRef.current = 0;
         if (isLocallyExpired()) {
-          if (closeStream) closeStream();
+          if (closeStream) {
+            closeStream();
+            closeStream = null;
+          }
           setStatus('expired');
           return;
         }
@@ -279,9 +304,11 @@ export const KugouAuthModal: React.FC<KugouAuthModalProps> = ({
         }
       },
       onSuccess: (data) => {
+        if (cancelled) return;
         applySuccess(data.token, data.userid);
       },
       onTerminal: (data, kind) => {
+        if (cancelled) return;
         if (kind === 'expired') {
           setErrorMessage(data.message || null);
           setStatus('expired');
@@ -291,11 +318,15 @@ export const KugouAuthModal: React.FC<KugouAuthModalProps> = ({
         }
       },
       onConnectionError: () => {
-        // EventSource also errors briefly during the scheduled 95s reconnect, so
-        // only fall back when we never received any event and errors persist.
+        if (cancelled || transport === 'polling') return;
+        // Fall back smoothly to polling after consecutive SSE disconnect errors
+        // regardless of whether earlier status events were received.
         sseErrorCount++;
-        if (!sseReceived && sseErrorCount >= 2) {
-          if (closeStream) closeStream();
+        if (sseErrorCount >= 3) {
+          if (closeStream) {
+            closeStream();
+            closeStream = null;
+          }
           startPollingFallback();
         }
       },

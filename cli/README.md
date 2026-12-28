@@ -156,7 +156,7 @@ PlaylistOut "https://qishui.douyin.com/s/xxx" --channel douyin
 
 ---
 
-### 4. 支持平台与导出格式
+### 5. 支持平台与导出格式
 
 #### 平台能力矩阵
 
@@ -170,7 +170,7 @@ PlaylistOut "https://qishui.douyin.com/s/xxx" --channel douyin
 | **汽水音乐** | ✅ | — | 免登 (双通道支持) | `--channel {qishui,douyin}` |
 | **咪咕音乐** | ✅ | — | 免登 (并发分页获取) | — |
 | **Spotify** | ✅ | — | 免登 (最多 3000 首) | — |
-| **Apple Music** | ✅ | — | 免登 (按链接地区，最多 3000 首) | — |
+| **Apple Music** | ✅ | — | 免登 (按链接地区，最多 3000 首) | `--apple-names {original,storefront}` |
 | **YouTube Music** | ✅ | — | 免登 (最多 3000 首) | — |
 
 > 💡 **酷狗音乐凭据获取技巧（免终端扫码）**：  
@@ -181,11 +181,16 @@ PlaylistOut "https://qishui.douyin.com/s/xxx" --channel douyin
 
 #### 导出格式与命名规范
 
-单歌单导出文件统一保存在 `output/` 目录下，文件命名遵循：
+默认导出目录按以下优先级解析（`cli/core/config.py`）：
+1. 显式传入的 `-o` / `--output-dir` 参数；
+2. 本地配置文件 `~/.playlistout/config.json` 中持久化的自定义目录；
+3. 系统默认目录 `~/Downloads/PlaylistOut`（Windows 为 `下载\PlaylistOut`；若 `~/Downloads` 不存在则回退为 `~/PlaylistOut`）。
+
+单歌单导出文件命名遵循：
 ```text
 【平台】歌单名 - 作者.ext
 ```
-同名文件自动追加 ` (2)`、` (3)` 递增编号，绝不静默覆盖已有文件。批量导出的歌单按用户归类在 `output/<用户标识>/` 子目录中。
+同名文件自动追加 ` (2)`、` (3)` 递增编号，绝不静默覆盖已有文件。批量导出的歌单按用户归类在导出目录下的 `<用户标识>/` 子目录中。
 
 | 格式 | 文件扩展名 | 适用场景 |
 |---|---|---|

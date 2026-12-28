@@ -187,7 +187,7 @@ def load_auth_credentials():
 
 
 def save_auth_credentials(token, userid, source="manual"):
-    """永久保存酷狗登录凭证到本地"""
+    """永久保存酷狗登录凭证到本地，成功返回保存路径，失败返回 None"""
     target_path = DEFAULT_AUTH_FILE
     os.makedirs(os.path.dirname(target_path), exist_ok=True)
     payload = {
@@ -204,11 +204,10 @@ def save_auth_credentials(token, userid, source="manual"):
                 os.chmod(target_path, 0o600)
             except OSError:
                 pass
-        print(f"→ 登录凭证已永久保存至: {target_path}")
-        return True
+        return target_path
     except Exception as e:
         print(f"! 保存凭证失败: {e}")
-        return False
+        return None
 
 
 def clear_auth_credentials():
@@ -418,7 +417,9 @@ def run_qr_login_flow(no_open=False):
 
         if status == "success":
             print(f"\n✅ 酷狗账号登录成功！UserID: {userid}")
-            save_auth_credentials(token, userid, source="qr")
+            auth_path = save_auth_credentials(token, userid, source="qr")
+            if auth_path:
+                print(f"📁 登录凭证已永久保存至: {auth_path}")
             print_divider()
             return token, userid
         elif status == "expired":
@@ -525,6 +526,7 @@ def resolve_shortlink(text):
         url = m.group(0)
 
     if url:
+        from urllib.parse import urljoin, urlparse
         current_url = url
         for _ in range(3):
             try:
@@ -535,10 +537,16 @@ def resolve_shortlink(text):
                     timeout=8,
                 )
                 if resp.status_code in (301, 302, 303, 307, 308) and "Location" in resp.headers:
-                    next_url = resp.headers["Location"]
-                    if not next_url.startswith("http"):
-                        from urllib.parse import urljoin
-                        next_url = urljoin(current_url, next_url)
+                    next_url = urljoin(current_url, resp.headers["Location"].strip())
+                    parsed_next = urlparse(next_url)
+                    next_host = (parsed_next.hostname or "").lower().rstrip(".")
+                    if (
+                        (parsed_next.scheme or "").lower() not in ("http", "https")
+                        or parsed_next.username is not None
+                        or parsed_next.password is not None
+                        or not (next_host == "kugou.com" or next_host.endswith(".kugou.com"))
+                    ):
+                        break
                     current_url = next_url
                 else:
                     break
@@ -791,6 +799,7 @@ def fetch_special_playlist(special_id, original_url=None):
     max_pages = 50
     raw_songs = []
     seen_fingerprints = set()
+    pagination_incomplete = False
 
     while page <= max_pages:
         song_url = (
@@ -800,6 +809,7 @@ def fetch_special_playlist(special_id, original_url=None):
         r = requests.get(song_url, headers={"User-Agent": MOBILE_UA}, timeout=15)
         if r.status_code != 200:
             if raw_songs:
+                pagination_incomplete = True
                 break
             raise RuntimeError(f"请求专题歌曲列表失败 (HTTP {r.status_code})")
 
@@ -811,6 +821,7 @@ def fetch_special_playlist(special_id, original_url=None):
         fingerprint = ";".join(f"{s.get('hash', '')}:{s.get('filename', '')}" for s in batch)
         if fingerprint in seen_fingerprints:
             print("! 检测到重复页面，分页结束。")
+            pagination_incomplete = True
             break
         seen_fingerprints.add(fingerprint)
 
@@ -825,15 +836,21 @@ def fetch_special_playlist(special_id, original_url=None):
         if len(batch) < page_size:
             break
         page += 1
+    else:
+        if expected_total > len(raw_songs):
+            pagination_incomplete = True
 
     tracks = [normalize_kugou_track(s, i + 1) for i, s in enumerate(raw_songs)]
+    track_count = max(expected_total, len(tracks))
+    is_partial = pagination_incomplete or (expected_total > 0 and len(tracks) < expected_total)
     return {
         "id": str(special_id),
         "name": playlist_name,
         "creator": creator,
         "cover_url": cover_url,
         "description": description,
-        "track_count": len(tracks),
+        "track_count": track_count,
+        "is_partial": is_partial,
         "play_count": int(list_info.get("playcount") or 0),
         "source_url": original_url or f"https://www.kugou.com/yy/special/single/{special_id}.html",
         "tracks": tracks,
@@ -852,6 +869,7 @@ def fetch_collection_playlist(collection_id, specialid=0, original_url=None):
     creator = None
     cover_url = None
     description = ""
+    info_song_count = 0
     try:
         now_ms = str(int(time.time() * 1000))
         params = {
@@ -882,6 +900,8 @@ def fetch_collection_playlist(collection_id, specialid=0, original_url=None):
                 cover_url = normalize_cover_url(d.get("user_avatar") or d.get("imgurl"))
             if d.get("intro"):
                 description = d["intro"].strip()
+            if d.get("songcount"):
+                info_song_count = int(d.get("songcount") or 0)
     except Exception:
         pass
 
@@ -900,6 +920,7 @@ def fetch_collection_playlist(collection_id, specialid=0, original_url=None):
     all_songs = []
     total_count = float("inf")
     max_pages = 50
+    pagination_incomplete = False
 
     while len(all_songs) < total_count and page <= max_pages:
         now_ms = str(int(time.time() * 1000))
@@ -928,12 +949,14 @@ def fetch_collection_playlist(collection_id, specialid=0, original_url=None):
         )
         if res.status_code != 200:
             if all_songs:
+                pagination_incomplete = True
                 break
             raise RuntimeError(f"获取概念版歌曲失败 (HTTP {res.status_code})")
 
         json_data = res.json()
         if json_data.get("status") != 1 or not json_data.get("data", {}).get("info"):
             if all_songs:
+                pagination_incomplete = True
                 break
             raise RuntimeError(f"集合歌单解析失败或暂无歌曲: {json_data.get('errmsg', '')}")
 
@@ -948,28 +971,219 @@ def fetch_collection_playlist(collection_id, specialid=0, original_url=None):
         all_songs.extend(batch)
         print(f"→ 已抓取第 {page} 页，当前累计 {len(all_songs)}/{total_count} 首...")
 
-        if len(all_songs) >= total_count or len(batch) < page_size:
+        if (total_count > 0 and len(all_songs) >= total_count) or len(batch) < page_size:
             break
         page += 1
+    else:
+        if total_count != float("inf") and total_count > len(all_songs):
+            pagination_incomplete = True
 
     tracks = [normalize_kugou_track(s, i + 1) for i, s in enumerate(all_songs)]
+    expected_total = total_count if (total_count != float("inf") and total_count > 0) else info_song_count
+    track_count = max(expected_total, len(tracks))
+    is_partial = pagination_incomplete or (expected_total > 0 and len(tracks) < expected_total)
     return {
         "id": collection_id,
         "name": list_name,
         "creator": creator,
         "cover_url": cover_url,
         "description": description,
-        "track_count": len(tracks),
+        "track_count": track_count,
+        "is_partial": is_partial,
         "play_count": 0,
         "source_url": original_url or f"https://m.kugou.com/songlist/?global_specialid={collection_id}",
         "tracks": tracks,
     }
 
 
-def fetch_songlist_h5(gcid, original_url=None):
+def _fetch_user_created_cloudlists(token, userid):
+    """获取当前登录酷狗用户的自建歌单摘要列表（用于 songlist owner 核验与 cloudlist 全量解锁）。"""
+    page_size = 100
+    page = 1
+    raw_lists = []
+    total_reported = None
+
+    while page <= 10:
+        clienttime = str(int(time.time()))
+        mid = hashlib.md5(f"userlist_{clienttime}_{userid}_{page}".encode("utf-8")).hexdigest()
+        post_data = {
+            "userid": str(userid),
+            "token": token,
+            "total_ver": 979,
+            "type": 2,
+            "page": page,
+            "pagesize": page_size,
+        }
+        data_str = json.dumps(post_data, separators=(",", ":"))
+        query_params = {
+            "dfid": "-",
+            "mid": mid,
+            "uuid": "-",
+            "appid": KUGOU_LITE_APPID,
+            "clientver": KUGOU_LITE_CLIENTVER,
+            "clienttime": clienttime,
+            "token": token,
+            "userid": str(userid),
+            "plat": "1",
+        }
+        query_params["signature"] = sign_kugou_gateway(query_params, data_str, salt=KUGOU_LITE_SALT)
+        headers = {
+            "User-Agent": "Android15-1070-11083-46-0-DiscoveryDRADProtocol-wifi",
+            "Content-Type": "application/json",
+            "x-router": "cloudlist.service.kugou.com",
+            "dfid": "-",
+            "clienttime": clienttime,
+            "mid": mid,
+            "kg-rc": "1",
+            "kg-thash": "5d816a0",
+            "kg-rec": "1",
+            "kg-rf": "B9EDA08A64250DEFFBCADDEE00F8F25F",
+        }
+        resp = requests.post(
+            "https://gateway.kugou.com/v7/get_all_list",
+            params=query_params,
+            headers=headers,
+            data=data_str,
+            timeout=15,
+        )
+        if resp.status_code != 200:
+            break
+        j = resp.json()
+        if j.get("status") != 1:
+            break
+        data = j.get("data") or {}
+        info = data.get("info") or []
+        if total_reported is None and data.get("total") is not None:
+            total_reported = int(data["total"])
+        if not info:
+            break
+        raw_lists.extend(info)
+        if total_reported and len(raw_lists) >= total_reported:
+            break
+        if len(info) < page_size:
+            break
+        page += 1
+
+    created = []
+    for item in raw_lists:
+        if item.get("type") == 1:
+            continue
+        cid = item.get("list_create_userid")
+        if cid is not None and str(cid) not in ("", "0") and str(cid) != str(userid):
+            continue
+        lid = str(item.get("listid") if item.get("listid") is not None else "").strip()
+        if not lid:
+            continue
+        created.append({
+            "id": lid,
+            "name": str(item.get("name") or "").strip(),
+            "track_count": int(item.get("count") or item.get("total") or 0),
+            "cover_url": normalize_cover_url(item.get("pic")),
+        })
+    return created
+
+
+def _match_owner_cloudlist(gcid, list_info, user_playlists, is_owner_confirmed):
     """
-    抓取移动端 H5 分享页歌单 (gcid_...)
-    无需登录，解析 SSR HTML 中注入的 window.$output 数据
+    参照 Worker 端 5 级高置信度匹配逻辑，将 H5 songlist 匹配到登录用户自己的 cloudlist。
+    仅在 owner 核验通过（is_owner_confirmed=True）时启用标题/默认歌单/曲目数匹配。
+    """
+    if not user_playlists:
+        return None
+
+    target_name = str(list_info.get("name") or "").strip()
+    expected_track_count = int(list_info.get("count") or list_info.get("songcount") or 0)
+
+    # Priority 1: 直接匹配 listid
+    for p in user_playlists:
+        if str(p.get("id")) == str(gcid):
+            return p
+
+    if not is_owner_confirmed:
+        return None
+
+    # Priority 2: 精确名称匹配
+    if target_name:
+        name_matches = [p for p in user_playlists if str(p.get("name") or "").strip() == target_name]
+        if len(name_matches) == 1:
+            return name_matches[0]
+        if len(name_matches) > 1 and expected_track_count > 0:
+            count_matches = [p for p in name_matches if p.get("track_count") == expected_track_count]
+            if count_matches:
+                return count_matches[0]
+
+    # Priority 3: 默认/我喜欢歌单匹配
+    is_def = int(list_info.get("is_def") or 0)
+    is_target_favorite = (
+        is_def > 0
+        or "喜欢的音乐" in target_name
+        or "我喜欢" in target_name
+        or target_name.endswith("喜欢的音乐")
+        or target_name.endswith("的收藏")
+    )
+    if is_target_favorite:
+        if is_def == 2 or "喜欢" in target_name:
+            for p in user_playlists:
+                if str(p.get("id")) == "2":
+                    return p
+            for p in user_playlists:
+                if "喜欢" in str(p.get("name") or ""):
+                    return p
+        elif is_def == 1 or "默认" in target_name or "收藏" in target_name:
+            for p in user_playlists:
+                if str(p.get("id")) == "1":
+                    return p
+            for p in user_playlists:
+                pname = str(p.get("name") or "")
+                if "默认" in pname or "收藏" in pname:
+                    return p
+        else:
+            for p in user_playlists:
+                if expected_track_count > 0 and p.get("track_count") == expected_track_count:
+                    return p
+            for p in user_playlists:
+                if str(p.get("id")) in ("2", "1") or "喜欢" in str(p.get("name") or ""):
+                    return p
+
+    # Priority 4: 归一化标题匹配（剥离创建者前缀与常见前后缀）
+    if target_name:
+        creator_name = str(list_info.get("list_create_username") or "").strip()
+
+        def _normalize_title(title):
+            s = str(title or "").strip()
+            if creator_name and s.startswith(creator_name):
+                s = s[len(creator_name):]
+            s = re.sub(r'^创建的歌单[:：]', '', s)
+            s = re.sub(r'^我', '', s)
+            s = re.sub(r'^的', '', s)
+            s = re.sub(r'歌单$', '', s)
+            return s.strip()
+
+        target_norm = _normalize_title(target_name)
+        if target_norm:
+            norm_matches = [p for p in user_playlists if _normalize_title(p.get("name")) == target_norm]
+            if len(norm_matches) == 1:
+                return norm_matches[0]
+            if len(norm_matches) > 1 and expected_track_count > 0:
+                for p in norm_matches:
+                    if p.get("track_count") == expected_track_count:
+                        return p
+                return norm_matches[0]
+
+    # Priority 5: 确认 owner 且歌曲数唯一命中 (>= 5)
+    if expected_track_count >= 5:
+        count_matches = [p for p in user_playlists if p.get("track_count") == expected_track_count]
+        if len(count_matches) == 1:
+            return count_matches[0]
+
+    return None
+
+
+def fetch_songlist_h5(gcid, original_url=None, token=None, userid=None):
+    """
+    抓取移动端 H5 分享页歌单 (gcid_...)。
+    未登录时解析 SSR HTML 中注入的 window.$output 预览数据并保留真实 track_count / is_partial；
+    若已提供登录凭证且通过 owner 核验，自动通过 cloudlist 解锁全量曲目。
     """
     print(f"→ 正在抓取酷狗移动端分享页 (GCID: {gcid})...")
     url = f"https://m.kugou.com/songlist/{gcid}/"
@@ -997,10 +1211,11 @@ def fetch_songlist_h5(gcid, original_url=None):
     info = output_data.get("info") or {}
     list_info = info.get("listinfo") or {}
     songs = info.get("songs") or []
+    expected_total = int(list_info.get("count") or list_info.get("songcount") or 0)
 
     # 如果有集合ID且提供了更多歌曲，可以尝试调用 collection 接口获取完整曲目
     encode_gic = output_data.get("encode_gic")
-    if encode_gic and encode_gic.startswith("collection_") and len(songs) < int(list_info.get("count") or 0):
+    if encode_gic and encode_gic.startswith("collection_") and len(songs) < expected_total:
         print(f"→ 发现集合标识 {encode_gic}，尝试获取完整曲目...")
         try:
             return fetch_collection_playlist(encode_gic, original_url=original_url)
@@ -1011,24 +1226,72 @@ def fetch_songlist_h5(gcid, original_url=None):
     creator = (list_info.get("nickname") or list_info.get("list_create_username") or "酷狗用户").strip()
     cover_url = normalize_cover_url(list_info.get("pic"))
     description = (list_info.get("intro") or "").strip()
+    play_count = int(list_info.get("play_count") or list_info.get("playcount") or 0)
 
-    print(f"→ 歌单名称: {playlist_name} (共 {len(songs)} 首歌曲)")
+    # 已登录用户 owner 核验与 cloudlist 全量解锁（严禁从 URL 参数读取 creator_uid）
+    if token and userid:
+        creator_uid = str(
+            list_info.get("list_create_userid")
+            or list_info.get("uid")
+            or list_info.get("userid")
+            or ""
+        ).strip()
+        is_owner_confirmed = bool(creator_uid and creator_uid == str(userid).strip())
+        if is_owner_confirmed or not creator_uid:
+            try:
+                user_lists = _fetch_user_created_cloudlists(token, userid)
+                matched = _match_owner_cloudlist(gcid, list_info, user_lists, is_owner_confirmed)
+                if matched and matched.get("id"):
+                    trusted_expected = max(int(matched.get("track_count") or 0), expected_total)
+                    print(f"→ 已通过账号归属核验，正在从云端歌单 (listid: {matched['id']}) 解锁全量曲目...")
+                    unlocked = fetch_cloudlist_playlist(
+                        matched["id"],
+                        token,
+                        userid,
+                        original_url=original_url or url,
+                        expected_count=trusted_expected,
+                        playlist_name=matched.get("name") or playlist_name,
+                        cover_url=matched.get("cover_url") or cover_url,
+                        creator=creator,
+                        description=description,
+                    )
+                    if unlocked and unlocked.get("tracks"):
+                        unlocked["id"] = str(encode_gic or gcid)
+                        unlocked["play_count"] = play_count
+                        return unlocked
+            except Exception as e:
+                print(f"! 云端歌单全量解锁未命中，回退预览模式: {e}")
+
     tracks = [normalize_kugou_track(s, i + 1) for i, s in enumerate(songs)]
+    track_count = max(expected_total, len(tracks))
+    is_partial = bool((expected_total > 0 and len(tracks) < expected_total) or (expected_total <= 0 and len(tracks) >= 10))
+    print(f"→ 歌单名称: {playlist_name} (已加载 {len(tracks)}/{track_count} 首歌曲)")
 
     return {
-        "id": gcid,
+        "id": str(encode_gic or gcid),
         "name": playlist_name,
         "creator": creator,
         "cover_url": cover_url,
         "description": description,
-        "track_count": len(tracks),
-        "play_count": int(list_info.get("play_count") or list_info.get("playcount") or 0),
+        "track_count": track_count,
+        "is_partial": is_partial,
+        "play_count": play_count,
         "source_url": original_url or url,
         "tracks": tracks,
     }
 
 
-def fetch_cloudlist_playlist(listid, token, userid, original_url=None):
+def fetch_cloudlist_playlist(
+    listid,
+    token,
+    userid,
+    original_url=None,
+    expected_count=None,
+    playlist_name=None,
+    cover_url=None,
+    creator=None,
+    description=None,
+):
     """
     抓取个人自建歌单 / 云端歌单 (需登录凭证 token 和 userid)
     调用 gateway.kugou.com/v4/get_list_all_file 接口
@@ -1039,7 +1302,8 @@ def fetch_cloudlist_playlist(listid, token, userid, original_url=None):
     max_pages = 50
     all_songs = []
     seen_fingerprints = set()
-    expected_total = -1
+    expected_total = int(expected_count) if (expected_count and int(expected_count) > 0) else -1
+    pagination_incomplete = False
 
     while page <= max_pages:
         clienttime = str(int(time.time()))
@@ -1095,6 +1359,7 @@ def fetch_cloudlist_playlist(listid, token, userid, original_url=None):
         if resp.status_code != 200:
             if page == 1:
                 raise RuntimeError(f"酷狗网关异常 (HTTP {resp.status_code})")
+            pagination_incomplete = True
             break
 
         json_data = resp.json()
@@ -1105,6 +1370,7 @@ def fetch_cloudlist_playlist(listid, token, userid, original_url=None):
                 raise PermissionError(f"酷狗登录凭证已过期或无效 (错误码: {err_code}, 信息: {msg})")
             if page == 1:
                 raise RuntimeError(f"获取歌单失败: {msg} (错误码: {err_code})")
+            pagination_incomplete = True
             break
 
         data = json_data.get("data") or {}
@@ -1118,6 +1384,7 @@ def fetch_cloudlist_playlist(listid, token, userid, original_url=None):
         fingerprint = ";".join(f"{s.get('hash', '')}:{s.get('name', '')}" for s in batch)
         if fingerprint in seen_fingerprints:
             print("! 检测到重复页面，分页结束。")
+            pagination_incomplete = True
             break
         seen_fingerprints.add(fingerprint)
 
@@ -1129,6 +1396,9 @@ def fetch_cloudlist_playlist(listid, token, userid, original_url=None):
         if len(batch) < page_size:
             break
         page += 1
+    else:
+        if expected_total > len(all_songs):
+            pagination_incomplete = True
 
     # 按照客户端定义的 sort 字段排序，保证与手机端显示一致
     def sort_key(s):
@@ -1139,18 +1409,20 @@ def fetch_cloudlist_playlist(listid, token, userid, original_url=None):
 
     all_songs.sort(key=sort_key)
 
-    playlist_name = f"酷狗歌单_{listid}"
-    if str(listid) == "4":
-        playlist_name = "我喜欢"
+    resolved_name = playlist_name or ("我喜欢" if str(listid) == "4" else f"酷狗歌单_{listid}")
 
     tracks = [normalize_kugou_track(s, i + 1) for i, s in enumerate(all_songs)]
+    real_expected = expected_total if expected_total > 0 else 0
+    track_count = max(real_expected, len(tracks))
+    is_partial = pagination_incomplete or (real_expected > 0 and len(tracks) < real_expected)
     return {
         "id": str(listid),
-        "name": playlist_name,
-        "creator": f"用户_{userid}",
-        "cover_url": tracks[0]["cover_url"] if tracks else "",
-        "description": "酷狗个人自建歌单",
-        "track_count": len(tracks),
+        "name": resolved_name,
+        "creator": creator or f"用户_{userid}",
+        "cover_url": cover_url or (tracks[0]["cover_url"] if tracks else ""),
+        "description": description if description is not None else "酷狗个人自建歌单",
+        "track_count": track_count,
+        "is_partial": is_partial,
         "play_count": 0,
         "source_url": original_url or f"https://m.kugou.com/songlist/?listid={listid}",
         "tracks": tracks,
@@ -1490,9 +1762,15 @@ def _fetch_kugou_playlist_by_target(target, cli_token=None, cli_userid=None, all
     elif target_type == "collection":
         playlist = fetch_collection_playlist(target_id, target.get("specialid", 0), target["original_url"])
 
-    # 3. H5 分享页歌单
+    # 3. H5 分享页歌单（若已提供或本地保存凭证，自动尝试 owner 核验与 cloudlist 全量解锁）
     elif target_type == "songlist":
-        playlist = fetch_songlist_h5(target_id, target["original_url"])
+        token = cli_token
+        userid = cli_userid
+        if not token or not userid:
+            saved_token, saved_userid, _ = load_auth_credentials()
+            token = token or saved_token
+            userid = userid or saved_userid
+        playlist = fetch_songlist_h5(target_id, target["original_url"], token=token, userid=userid)
 
     # 4. 个人云端歌单 (Cloudlist)
     elif target_type == "cloudlist":

@@ -1,7 +1,12 @@
 import type { Playlist } from '../../models/playlist';
 import { ProviderError } from '../../models/playlist';
+import {
+  discardResponseBody,
+  fetchControlledUpstream,
+  readBoundedResponseJson,
+} from '../outbound-http';
 import { collectTracksSafely, resolvePartialRetrieval } from '../partial';
-import type { RawMiguPlaylistResponse, RawMiguSongListResponse } from './types';
+import type { RawMiguPlaylistResponse, RawMiguSongItem, RawMiguSongListResponse } from './types';
 import { normalizeMiguPlaylist, normalizeMiguTrack } from './normalize';
 
 const UPSTREAM_USER_AGENT =
@@ -20,56 +25,22 @@ export const ALLOWED_MIGU_HOSTS: ReadonlySet<string> = new Set([
   'd.musicapp.migu.cn',
 ]);
 
-/**
- * Fetch helper with host allowlist and timeout protection against SSRF.
- */
+function buildMiguPageFingerprint(songs: readonly RawMiguSongItem[]): string {
+  return songs
+    .map((s) => `${s.songId || s.contentId || ''}:${s.songName || ''}`)
+    .join(';');
+}
+
 async function fetchWithTimeout(
   url: string,
   init: RequestInit,
   timeoutMs: number = FETCH_TIMEOUT_MS,
 ): Promise<Response> {
-  try {
-    const parsed = new URL(url);
-    if (!ALLOWED_MIGU_HOSTS.has(parsed.hostname)) {
-      throw new ProviderError(
-        'FORBIDDEN',
-        `Outbound request to unauthorized host ${parsed.hostname} is strictly prohibited.`,
-        403,
-      );
-    }
-  } catch (err) {
-    if (err instanceof ProviderError) throw err;
-    throw new ProviderError('INVALID_INPUT', 'Malformed upstream request URL.', 400);
-  }
-
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
-
-  try {
-    const response = await fetch(url, {
-      ...init,
-      signal: controller.signal,
-    });
-    return response;
-  } catch (err: unknown) {
-    if (err instanceof ProviderError) {
-      throw err;
-    }
-    if (err instanceof Error && err.name === 'AbortError') {
-      throw new ProviderError(
-        'UPSTREAM_TIMEOUT',
-        `Request to Migu Music timed out after ${timeoutMs}ms.`,
-        504,
-      );
-    }
-    throw new ProviderError(
-      'UPSTREAM_ERROR',
-      `Failed to connect to Migu Music: ${err instanceof Error ? err.message : String(err)}`,
-      502,
-    );
-  } finally {
-    clearTimeout(timeoutId);
-  }
+  return fetchControlledUpstream(url, init, {
+    allowedHosts: ALLOWED_MIGU_HOSTS,
+    timeoutMs,
+    label: 'Migu Music',
+  });
 }
 
 /**
@@ -86,6 +57,7 @@ async function fetchPlaylistMeta(playlistId: string): Promise<RawMiguPlaylistRes
   });
 
   if (!resp.ok) {
+    await discardResponseBody(resp);
     if (resp.status === 404) {
       throw new ProviderError('PLAYLIST_NOT_FOUND', `Migu playlist ${playlistId} not found.`, 404);
     }
@@ -98,8 +70,9 @@ async function fetchPlaylistMeta(playlistId: string): Promise<RawMiguPlaylistRes
 
   let body: RawMiguPlaylistResponse;
   try {
-    body = (await resp.json()) as RawMiguPlaylistResponse;
-  } catch {
+    body = await readBoundedResponseJson<RawMiguPlaylistResponse>(resp, 'Migu playlist metadata');
+  } catch (err) {
+    if (err instanceof ProviderError && err.code === 'UPSTREAM_ERROR') throw err;
     throw new ProviderError(
       'UPSTREAM_ERROR',
       'Failed to parse Migu playlist metadata JSON response.',
@@ -135,6 +108,7 @@ async function fetchSongPage(
   });
 
   if (!resp.ok) {
+    await discardResponseBody(resp);
     throw new ProviderError(
       'UPSTREAM_ERROR',
       `Migu Music returned HTTP ${resp.status} while fetching songs page ${pageNo}.`,
@@ -144,8 +118,9 @@ async function fetchSongPage(
 
   let body: RawMiguSongListResponse;
   try {
-    body = (await resp.json()) as RawMiguSongListResponse;
-  } catch {
+    body = await readBoundedResponseJson<RawMiguSongListResponse>(resp, `Migu song list page ${pageNo}`);
+  } catch (err) {
+    if (err instanceof ProviderError && err.code === 'UPSTREAM_ERROR') throw err;
     throw new ProviderError(
       'UPSTREAM_ERROR',
       `Failed to parse Migu song list page ${pageNo} response.`,
@@ -154,7 +129,12 @@ async function fetchSongPage(
   }
 
   if (body.code !== '000000') {
-    return { songList: [], totalCount: 0 };
+    throw new ProviderError(
+      'UPSTREAM_ERROR',
+      `Migu Music returned error code ${body.code} while fetching songs page ${pageNo}: ${body.info || 'Unknown error'}.`,
+      502,
+      { apiCode: body.code },
+    );
   }
 
   return body.data;
@@ -162,7 +142,7 @@ async function fetchSongPage(
 
 /**
  * Fetches a complete Migu Music playlist by ID.
- * Automatically paginates through all songs up to MAX_PAGES.
+ * Automatically paginates through all songs up to MAX_PAGES with duplicate-page replay detection.
  */
 export async function fetchMiguPlaylist(playlistId: string): Promise<Playlist> {
   const cleanId = String(playlistId).trim();
@@ -177,6 +157,10 @@ export async function fetchMiguPlaylist(playlistId: string): Promise<Playlist> {
   ]);
 
   const rawSongList = [...(page1Data?.songList || [])];
+  const seenPageFingerprints = new Set<string>();
+  if (rawSongList.length > 0) {
+    seenPageFingerprints.add(buildMiguPageFingerprint(rawSongList));
+  }
   const totalCount = page1Data?.totalCount ?? meta?.musicNum ?? rawSongList.length;
   let paginationIncomplete = false;
 
@@ -199,12 +183,24 @@ export async function fetchMiguPlaylist(playlistId: string): Promise<Playlist> {
         ),
       );
 
-      for (const pageData of batchResults) {
+      for (let idx = 0; idx < batchResults.length; idx++) {
+        const pageData = batchResults[idx];
+        const pageNo = batch[idx];
         if (!pageData) {
           paginationIncomplete = true;
           continue;
         }
         if (pageData.songList && pageData.songList.length > 0) {
+          const fp = buildMiguPageFingerprint(pageData.songList);
+          if (seenPageFingerprints.has(fp)) {
+            throw new ProviderError(
+              'INCOMPLETE_PLAYLIST',
+              `Pagination made no trustworthy progress: Migu playlist returned duplicate page sequence at page ${pageNo}.`,
+              502,
+              { page: pageNo, expectedCount: totalCount, actualCount: rawSongList.length },
+            );
+          }
+          seenPageFingerprints.add(fp);
           rawSongList.push(...pageData.songList);
         }
       }

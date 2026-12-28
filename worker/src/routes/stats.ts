@@ -7,7 +7,7 @@ import type { PublicStatsResponse } from '../analytics/types';
 import { getStandardResponseHeaders, methodNotAllowed } from '../utils/response';
 import { getClientIp } from '../security/client-auth';
 import { verifyMaintainerAuth } from '../auth';
-import type { Env } from '../env';
+import { getAnalyticsHashSalt, type Env } from '../env';
 
 interface MemoryStatsCache {
   responsePayload: string;
@@ -40,7 +40,7 @@ const handleStats = async (c: any) => {
   const rateCheck = checkRateLimit(clientIp, 60, 60, 'stats');
   if (!rateCheck.allowed) {
     if (ctx && typeof ctx.waitUntil === 'function') {
-      ctx.waitUntil(recordRateLimitEventV2(env.DB, request, 'stats'));
+      ctx.waitUntil(recordRateLimitEventV2(env.DB, request, 'stats', undefined, getAnalyticsHashSalt(env)));
     }
 
     return new Response(
@@ -104,7 +104,28 @@ const handleStats = async (c: any) => {
     }
   }
 
-  const stats: PublicStatsResponse = await getPublicStats(env.DB);
+  let stats: PublicStatsResponse;
+  try {
+    stats = await getPublicStats(env.DB);
+  } catch {
+    return new Response(
+      JSON.stringify({
+        success: false,
+        error: {
+          code: 'INTERNAL_ERROR',
+          message: 'Failed to load public statistics.',
+        },
+      }),
+      {
+        status: 500,
+        headers: {
+          'Content-Type': 'application/json',
+          'Cache-Control': 'no-store',
+          ...responseHeaders,
+        },
+      },
+    );
+  }
   const responsePayload = JSON.stringify({
     success: true,
     data: stats,

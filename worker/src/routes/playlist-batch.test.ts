@@ -21,18 +21,17 @@ describe('Batch Export Rate Limit Integration & Isolation', () => {
     vi.restoreAllMocks();
     vi.spyOn(playlistService, 'parsePlaylistService').mockResolvedValue({
       playlist: {
-        id: '1001',
-        platform: 'qqmusic',
+        id: '100001',
+        platform: 'netease',
         name: 'Mock Playlist',
         trackCount: 1,
         tracks: [],
       } as any,
-      platform: 'qqmusic',
+      platform: 'netease',
     });
   });
 
   it('proves standard web requests are rate-limited after 30 requests within a minute', async () => {
-    // Generate valid session token so it is classified as 'web' (30 req/min limit)
     const sessionRes = await app.request('/api/session/token', {
       method: 'GET',
       headers: {
@@ -43,9 +42,8 @@ describe('Batch Export Rate Limit Integration & Isolation', () => {
     const sessionData: any = await sessionRes.json();
     const sessionToken = sessionData.data.token;
 
-    // Send 30 requests (all should succeed or return mock 200/400)
     for (let i = 1; i <= 30; i++) {
-      const res = await app.request('/api/playlist?url=1001', {
+      const res = await app.request('/api/playlist?url=100001&platform=netease', {
         method: 'GET',
         headers: {
           'cf-connecting-ip': clientIp,
@@ -56,8 +54,7 @@ describe('Batch Export Rate Limit Integration & Isolation', () => {
       expect(res.status).not.toBe(429);
     }
 
-    // The 31st request MUST be rejected with HTTP 429
-    const blockedRes = await app.request('/api/playlist?url=1001', {
+    const blockedRes = await app.request('/api/playlist?url=100001&platform=netease', {
       method: 'GET',
       headers: {
         'cf-connecting-ip': clientIp,
@@ -72,9 +69,8 @@ describe('Batch Export Rate Limit Integration & Isolation', () => {
     expect(blockedRes.headers.get('retry-after')).toBeTruthy();
   });
 
-  it('allows 50 batch requests without 429 when carrying a valid Scoped Batch Ticket', async () => {
-    // 50 playlist IDs
-    const playlistIds = Array.from({ length: 50 }, (_, i) => `batch_pl_${i + 1}`);
+  it('allows 50 batch requests without 429 when carrying a valid Scoped Batch Ticket matching exact platform & canonical ID', async () => {
+    const playlistIds = Array.from({ length: 50 }, (_, i) => String(200001 + i));
 
     const batchTicket = await generateBatchTicket({
       clientIp,
@@ -83,10 +79,9 @@ describe('Batch Export Rate Limit Integration & Isolation', () => {
       secret: batchSecret,
     });
 
-    // Make 50 requests with X-PlaylistOut-Batch
     for (let i = 0; i < 50; i++) {
-      const id = playlistIds[i];
-      const res = await app.request(`/api/playlist?url=${id}`, {
+      const targetUrl = encodeURIComponent(`https://music.163.com/#/playlist?id=${playlistIds[i]}`);
+      const res = await app.request(`/api/playlist?url=${targetUrl}`, {
         method: 'GET',
         headers: {
           'cf-connecting-ip': clientIp,
@@ -95,13 +90,11 @@ describe('Batch Export Rate Limit Integration & Isolation', () => {
         },
       }, mockEnv);
 
-      // Must NOT be rate-limited
       expect(res.status).not.toBe(429);
     }
   });
 
   it('preserves the user universal interactive 30 req/min quota when batch requests execute', async () => {
-    // Generate session token
     const sessionRes = await app.request('/api/session/token', {
       method: 'GET',
       headers: {
@@ -112,8 +105,7 @@ describe('Batch Export Rate Limit Integration & Isolation', () => {
     const sessionData: any = await sessionRes.json();
     const sessionToken = sessionData.data.token;
 
-    // Run 35 batch requests using batch ticket
-    const playlistIds = Array.from({ length: 40 }, (_, i) => `batch_id_${i}`);
+    const playlistIds = Array.from({ length: 40 }, (_, i) => String(300001 + i));
     const batchTicket = await generateBatchTicket({
       clientIp,
       platform: 'netease',
@@ -122,7 +114,7 @@ describe('Batch Export Rate Limit Integration & Isolation', () => {
     });
 
     for (let i = 0; i < 35; i++) {
-      const res = await app.request(`/api/playlist?url=${playlistIds[i]}`, {
+      const res = await app.request(`/api/playlist?url=${playlistIds[i]}&platform=netease`, {
         method: 'GET',
         headers: {
           'cf-connecting-ip': clientIp,
@@ -132,8 +124,7 @@ describe('Batch Export Rate Limit Integration & Isolation', () => {
       expect(res.status).not.toBe(429);
     }
 
-    // Now test regular interactive request: universal quota should STILL be intact and NOT hit 429!
-    const interactiveRes = await app.request('/api/playlist?url=regular_interactive_playlist', {
+    const interactiveRes = await app.request('/api/playlist?url=https://music.163.com/playlist?id=999999', {
       method: 'GET',
       headers: {
         'cf-connecting-ip': clientIp,
@@ -146,7 +137,7 @@ describe('Batch Export Rate Limit Integration & Isolation', () => {
   });
 
   it('rejects unlisted playlist IDs from the batch bucket and falls back to standard limiter', async () => {
-    const playlistIds = ['allowed_1', 'allowed_2'];
+    const playlistIds = ['100001', '100002'];
     const batchTicket = await generateBatchTicket({
       clientIp,
       platform: 'netease',
@@ -154,20 +145,18 @@ describe('Batch Export Rate Limit Integration & Isolation', () => {
       secret: batchSecret,
     });
 
-    // Make 6 requests with an unlisted ID (direct API bot threshold is 6 req/min)
     for (let i = 0; i < 6; i++) {
-      const res = await app.request('/api/playlist?url=unlisted_target_id', {
+      const res = await app.request('/api/playlist?url=https://music.163.com/playlist?id=999999', {
         method: 'GET',
         headers: {
           'cf-connecting-ip': clientIp,
-          'x-playlistout-batch': batchTicket, // Invalid resource for this ticket
+          'x-playlistout-batch': batchTicket,
         },
       }, mockEnv);
       expect(res.status).not.toBe(429);
     }
 
-    // The 7th request on direct API must be 429
-    const blockedRes = await app.request('/api/playlist?url=unlisted_target_id', {
+    const blockedRes = await app.request('/api/playlist?url=https://music.163.com/playlist?id=999999', {
       method: 'GET',
       headers: {
         'cf-connecting-ip': clientIp,
@@ -178,6 +167,64 @@ describe('Batch Export Rate Limit Integration & Isolation', () => {
     expect(blockedRes.status).toBe(429);
   });
 
+  it('blocks cross-platform and attached query parameter (&x=<id>) batch ticket rate-limit bypasses', async () => {
+    const neteaseTicket = await generateBatchTicket({
+      clientIp: '198.51.100.77',
+      platform: 'netease',
+      playlistIds: ['2439182390'],
+      secret: batchSecret,
+    });
+
+    // 1. Attached query param bypass: targets unauthorized NetEase ID 99999999 while appending &x=2439182390
+    const forgedQueryUrl = encodeURIComponent('https://music.163.com/playlist?id=99999999&x=2439182390');
+    for (let i = 0; i < 6; i++) {
+      const res = await app.request(`/api/playlist?url=${forgedQueryUrl}`, {
+        method: 'GET',
+        headers: {
+          'cf-connecting-ip': '198.51.100.77',
+          'x-playlistout-batch': neteaseTicket,
+        },
+      }, mockEnv);
+      expect(res.status).not.toBe(429);
+    }
+    const blockedQueryBypass = await app.request(`/api/playlist?url=${forgedQueryUrl}`, {
+      method: 'GET',
+      headers: {
+        'cf-connecting-ip': '198.51.100.77',
+        'x-playlistout-batch': neteaseTicket,
+      },
+    }, mockEnv);
+    expect(blockedQueryBypass.status).toBe(429);
+
+    // 2. Cross-platform bypass: targets QQ Music playlist 2439182390 with a NetEase ticket
+    const crossPlatformIp = '198.51.100.78';
+    const crossTicket = await generateBatchTicket({
+      clientIp: crossPlatformIp,
+      platform: 'netease',
+      playlistIds: ['2439182390'],
+      secret: batchSecret,
+    });
+    const qqUrl = encodeURIComponent('https://y.qq.com/n/ryqq/playlist/2439182390');
+    for (let i = 0; i < 6; i++) {
+      const res = await app.request(`/api/playlist?url=${qqUrl}`, {
+        method: 'GET',
+        headers: {
+          'cf-connecting-ip': crossPlatformIp,
+          'x-playlistout-batch': crossTicket,
+        },
+      }, mockEnv);
+      expect(res.status).not.toBe(429);
+    }
+    const blockedCrossPlatform = await app.request(`/api/playlist?url=${qqUrl}`, {
+      method: 'GET',
+      headers: {
+        'cf-connecting-ip': crossPlatformIp,
+        'x-playlistout-batch': crossTicket,
+      },
+    }, mockEnv);
+    expect(blockedCrossPlatform.status).toBe(429);
+  });
+
   it('enforces a maximum of 2 batch ticket issuances per 60s on user playlists and enters cooldown', async () => {
     vi.spyOn(userService, 'fetchUserPlaylistsService').mockResolvedValue({
       userData: {
@@ -186,8 +233,8 @@ describe('Batch Export Rate Limit Integration & Isolation', () => {
         nickname: 'Test User',
         total: 2,
         playlists: [
-          { id: 'p1', name: 'PL 1', trackCount: 5, sourceUrl: 'https://test/p1' },
-          { id: 'p2', name: 'PL 2', trackCount: 5, sourceUrl: 'https://test/p2' },
+          { id: '100001', name: 'PL 1', trackCount: 5, sourceUrl: 'https://music.163.com/#/playlist?id=100001' },
+          { id: '100002', name: 'PL 2', trackCount: 5, sourceUrl: 'https://music.163.com/#/playlist?id=100002' },
         ],
       },
       platform: 'netease',
@@ -195,7 +242,6 @@ describe('Batch Export Rate Limit Integration & Isolation', () => {
 
     const testIp = '198.51.100.99';
 
-    // Request 1: should issue batch ticket
     const res1 = await app.request('/api/user/playlists?uin=test_user&platform=netease', {
       method: 'GET',
       headers: { 'cf-connecting-ip': testIp },
@@ -204,7 +250,6 @@ describe('Batch Export Rate Limit Integration & Isolation', () => {
     expect(data1.data.batchTicket).toBeTruthy();
     expect(data1.data.batchCooldownSeconds).toBeUndefined();
 
-    // Request 2: should issue batch ticket
     const res2 = await app.request('/api/user/playlists?uin=test_user&platform=netease', {
       method: 'GET',
       headers: { 'cf-connecting-ip': testIp },
@@ -212,13 +257,12 @@ describe('Batch Export Rate Limit Integration & Isolation', () => {
     const data2: any = await res2.json();
     expect(data2.data.batchTicket).toBeTruthy();
 
-    // Request 3: within same minute, should NOT issue batch ticket and should set cooldown
     const res3 = await app.request('/api/user/playlists?uin=test_user&platform=netease', {
       method: 'GET',
       headers: { 'cf-connecting-ip': testIp },
     }, mockEnv);
     const data3: any = await res3.json();
-    expect(res3.status).toBe(200); // User playlists still returned for viewing!
+    expect(res3.status).toBe(200);
     expect(data3.data.batchTicket).toBeUndefined();
     expect(data3.data.batchCooldownSeconds).toBeGreaterThan(0);
     expect(res3.headers.get('x-playlistout-batch-cooldown')).toBeTruthy();

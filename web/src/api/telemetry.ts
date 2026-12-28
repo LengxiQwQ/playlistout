@@ -1,4 +1,4 @@
-import { API_BASE_URL, REMOTE_API_BASE_URL } from './base';
+import { API_BASE_URL } from './base';
 import { notifyStatsIncrement } from './stats';
 
 export const REFERRER_SOURCES = [
@@ -220,7 +220,7 @@ export async function recordVisit(): Promise<void> {
     type: 'visit',
     referrerSource,
   });
-  const url = `${API_BASE_URL || REMOTE_API_BASE_URL}/api/event`;
+  const url = `${API_BASE_URL}/api/event`;
 
   try {
     const res = await fetch(url, {
@@ -260,7 +260,7 @@ export async function recordExportEvent(
     platform,
     trackCount,
   });
-  const url = `${API_BASE_URL || REMOTE_API_BASE_URL}/api/event`;
+  const url = `${API_BASE_URL}/api/event`;
 
   try {
     const res = await fetch(url, {
@@ -315,7 +315,7 @@ export async function recordExportFormats(
     type: 'batch',
     events,
   });
-  const url = `${API_BASE_URL || REMOTE_API_BASE_URL}/api/event`;
+  const url = `${API_BASE_URL}/api/event`;
 
   try {
     const res = await fetch(url, {
@@ -380,7 +380,7 @@ export async function recordBatchExportPlaylists(
         ? events[0]
         : { type: 'batch', events },
     );
-    const url = `${API_BASE_URL || REMOTE_API_BASE_URL}/api/event`;
+    const url = `${API_BASE_URL}/api/event`;
 
     try {
       const res = await fetch(url, {
@@ -424,7 +424,7 @@ export async function recordClipboardEvent(
     platform,
     trackCount,
   });
-  const url = `${API_BASE_URL || REMOTE_API_BASE_URL}/api/event`;
+  const url = `${API_BASE_URL}/api/event`;
 
   try {
     await fetch(url, {
@@ -470,7 +470,7 @@ export async function recordResolveEvent(options: {
     ...(options.failureCode ? { failureCode: options.failureCode.toLowerCase() } : {}),
     ...(options.failureReason ? { failureReason: options.failureReason.toLowerCase() } : {}),
   });
-  const url = `${API_BASE_URL || REMOTE_API_BASE_URL}/api/event`;
+  const url = `${API_BASE_URL}/api/event`;
 
   try {
     await fetch(url, {
@@ -500,7 +500,7 @@ export async function submitFeedback(
   platform?: string,
 ): Promise<{ success: boolean; alreadyReported?: boolean }> {
   const payload = JSON.stringify({ url, errorCode, platform });
-  const endpoint = `${API_BASE_URL || REMOTE_API_BASE_URL}/api/feedback`;
+  const endpoint = `${API_BASE_URL}/api/feedback`;
 
   try {
     const res = await fetch(endpoint, {

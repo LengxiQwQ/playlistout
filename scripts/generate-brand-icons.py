@@ -7,8 +7,10 @@ import base64
 import hashlib
 import io
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-from PIL import Image
+if TYPE_CHECKING:
+    from PIL import Image
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -25,6 +27,8 @@ MANIFEST = SOURCE_DIR / ".generated-logo-master.sha256"
 
 def render_square(source: Image.Image, size: int) -> Image.Image:
     """Fit the source inside a transparent square without cropping its artwork."""
+    from PIL import Image
+
     scale = min(size / source.width, size / source.height)
     fitted_size = (
         max(1, round(source.width * scale)),
@@ -76,6 +80,14 @@ def main() -> None:
         if all(path.is_file() for path in generated_paths):
             print("Project icon variants already match logo-master.png")
             return
+
+    try:
+        from PIL import Image
+    except ImportError as exc:
+        raise RuntimeError(
+            "Pillow is required to regenerate brand icons after logo-master.png or generator changes. "
+            "Install it via: pip install -r cli/requirements-icons.txt"
+        ) from exc
 
     with Image.open(SOURCE) as opened:
         tilted = opened.convert("RGBA").rotate(

@@ -7,6 +7,7 @@ import {
   resolveShortLinkUserFallbackPlatform,
   type UsePlaylistParserOptions,
 } from './usePlaylistParser';
+import { useChannelCache } from './useChannelCache';
 import { PLATFORM_IDS, isSupportedPlatform, isUserPlaylistPlatform } from '../constants/platforms';
 import * as client from '../api/client';
 import type { Playlist, UserPlaylistsData } from '../api/types';
@@ -268,5 +269,212 @@ describe('platform constants & usePlaylistParser helpers (A5.1 / A5.2)', () => {
       await result.current.handleFeedback();
     });
     expect(feedbackSpy).not.toHaveBeenCalled();
+  });
+
+  it('handleReload reloads playlistRef.current with forceRefresh=true instead of stale inputUrl draft', async () => {
+    const initialPlaylist: Playlist = {
+      platform: 'qishui',
+      id: '7087507348697186339',
+      name: '汽水原歌单',
+      sourceUrl: 'https://qishui.douyin.com/s/iXHhKHhY/',
+      channel: 'douyin',
+      trackCount: 1,
+      tracks: [{ index: 1, title: 'Song 1', artist: 'Artist 1' }],
+    };
+    const parseSpy = vi
+      .spyOn(client, 'parsePlaylist')
+      .mockResolvedValueOnce({ success: true, data: initialPlaylist })
+      .mockResolvedValueOnce({
+        success: true,
+        data: { ...initialPlaylist, name: '汽水刷新后' },
+      });
+
+    const options = createMockOptions();
+    const { result } = renderHook(() => usePlaylistParser(options));
+
+    await act(async () => {
+      await result.current.handleParse('https://qishui.douyin.com/s/iXHhKHhY/');
+    });
+
+    // User types unrelated draft into the search input
+    act(() => {
+      result.current.setInputUrl('unrelated draft text');
+    });
+
+    await act(async () => {
+      result.current.handleReload();
+    });
+
+    expect(parseSpy).toHaveBeenLastCalledWith(
+      'https://qishui.douyin.com/s/iXHhKHhY/',
+      expect.any(AbortSignal),
+      'qishui',
+      undefined,
+      false,
+      'douyin',
+      undefined,
+      true,
+    );
+    expect(result.current.playlist?.name).toBe('汽水刷新后');
+  });
+
+  it('does not swallow channel switch while another channel request for the same URL is in flight', async () => {
+    let firstSignal: AbortSignal | undefined;
+    const parseSpy = vi.spyOn(client, 'parsePlaylist').mockImplementation(
+      (_url, signal, _platform, _auth, _sample, channel) => {
+        if (channel === 'qishui') {
+          firstSignal = signal;
+          return new Promise(() => {});
+        }
+        return Promise.resolve({
+          success: true,
+          data: {
+            platform: 'qishui',
+            id: 'qs_1',
+            name: '抖音通道结果',
+            sourceUrl: 'https://qishui.douyin.com/s/iXHhKHhY/',
+            channel: 'douyin',
+            trackCount: 1,
+            tracks: [{ index: 1, title: '原声', artist: '作者' }],
+          },
+        });
+      },
+    );
+
+    const options = createMockOptions();
+    const { result } = renderHook(() => usePlaylistParser(options));
+
+    act(() => {
+      void result.current.handleParse(
+        'https://qishui.douyin.com/s/iXHhKHhY/',
+        'qishui',
+        'playlist',
+        false,
+        'qishui',
+      );
+    });
+
+    await act(async () => {
+      await result.current.handleParse(
+        'https://qishui.douyin.com/s/iXHhKHhY/',
+        'qishui',
+        'playlist',
+        false,
+        'douyin',
+      );
+    });
+
+    expect(parseSpy).toHaveBeenCalledTimes(2);
+    expect(firstSignal?.aborted).toBe(true);
+    expect(result.current.playlist?.name).toBe('抖音通道结果');
+  });
+
+  it('handleSwitchChannel cancels in-flight request before returning cached channel and forces refresh on re-parse', async () => {
+    const qishuiPl: Playlist = {
+      platform: 'qishui',
+      id: 'qs_1',
+      name: '汽水官方',
+      sourceUrl: 'https://qishui.douyin.com/s/iXHhKHhY/',
+      channel: 'qishui',
+      availableChannels: ['qishui', 'douyin'],
+      trackCount: 1,
+      tracks: [{ index: 1, title: 'Song', artist: 'A' }],
+    };
+    const douyinPl: Playlist = {
+      ...qishuiPl,
+      name: '抖音原声',
+      channel: 'douyin',
+    };
+
+    let pendingSignal: AbortSignal | undefined;
+    const parseSpy = vi
+      .spyOn(client, 'parsePlaylist')
+      .mockResolvedValueOnce({ success: true, data: qishuiPl })
+      .mockImplementationOnce((_url, signal) => {
+        pendingSignal = signal;
+        return new Promise(() => {});
+      })
+      .mockResolvedValueOnce({ success: true, data: douyinPl });
+
+    const options = createMockOptions();
+    const cachedMap = new Map<string, Playlist>([['qs_1:douyin', douyinPl]]);
+    options.getCachedChannel = vi.fn((id, ch) => cachedMap.get(`${id}:${ch}`));
+
+    const { result } = renderHook(() => usePlaylistParser(options));
+
+    await act(async () => {
+      await result.current.handleParse('https://qishui.douyin.com/s/iXHhKHhY/', 'qishui', 'playlist');
+    });
+
+    // Re-parse active channel 'qishui' -> passes forceRefresh = true (in-flight pending)
+    act(() => {
+      void result.current.handleSwitchChannel('qishui');
+    });
+    expect(parseSpy).toHaveBeenNthCalledWith(
+      2,
+      'https://qishui.douyin.com/s/iXHhKHhY/',
+      expect.any(AbortSignal),
+      'qishui',
+      undefined,
+      false,
+      'qishui',
+      undefined,
+      true,
+    );
+    expect(pendingSignal?.aborted).toBe(false);
+
+    // Switch to cached 'douyin' channel while 'qishui' re-parse is still pending -> aborts pending request!
+    await act(async () => {
+      await result.current.handleSwitchChannel('douyin');
+    });
+    expect(pendingSignal?.aborted).toBe(true);
+    expect(result.current.playlist?.name).toBe('抖音原声');
+    expect(result.current.state).toBe('success');
+  });
+
+  it('aborts in-flight requests on unmount', () => {
+    let capturedSignal: AbortSignal | undefined;
+    vi.spyOn(client, 'parsePlaylist').mockImplementationOnce((_url, signal) => {
+      capturedSignal = signal;
+      return new Promise(() => {});
+    });
+
+    const options = createMockOptions();
+    const { result, unmount } = renderHook(() => usePlaylistParser(options));
+
+    act(() => {
+      void result.current.handleParse('https://y.qq.com/n/ryqq/playlist/9044196528');
+    });
+    expect(capturedSignal?.aborted).toBe(false);
+
+    unmount();
+    expect(capturedSignal?.aborted).toBe(true);
+  });
+
+  it('useChannelCache only caches qishui playlists and enforces LRU capacity limit', () => {
+    const { result } = renderHook(() => useChannelCache(2));
+
+    const qqPl: Playlist = {
+      platform: 'qqmusic',
+      id: 'qq1',
+      name: 'QQ',
+      trackCount: 0,
+      tracks: [],
+    };
+    const qs1: Playlist = { platform: 'qishui', id: '1', channel: 'qishui', name: 'Q1', trackCount: 0, tracks: [] };
+    const qs2: Playlist = { platform: 'qishui', id: '2', channel: 'douyin', name: 'Q2', trackCount: 0, tracks: [] };
+    const qs3: Playlist = { platform: 'qishui', id: '3', channel: 'qishui', name: 'Q3', trackCount: 0, tracks: [] };
+
+    act(() => {
+      result.current.setCachedChannel(qqPl);
+      result.current.setCachedChannel(qs1);
+      result.current.setCachedChannel(qs2);
+      result.current.setCachedChannel(qs3);
+    });
+
+    expect(result.current.getCachedChannel('qq1', 'qishui')).toBeUndefined();
+    expect(result.current.getCachedChannel('1', 'qishui')).toBeUndefined(); // evicted by capacity 2
+    expect(result.current.getCachedChannel('2', 'douyin')?.name).toBe('Q2');
+    expect(result.current.getCachedChannel('3', 'qishui')?.name).toBe('Q3');
   });
 });

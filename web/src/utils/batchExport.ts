@@ -42,16 +42,39 @@ export interface BatchFetchResult {
 }
 
 /**
- * Sanitizes and trims an Excel sheet name (max 31 chars, no forbidden chars: \ / ? * [ ] :)
+ * Resolves after `ms` milliseconds, or immediately if `signal` aborts.
+ */
+export function abortableDelay(ms: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted || ms <= 0) {
+    return Promise.resolve();
+  }
+  return new Promise<void>((resolve) => {
+    const onAbort = () => {
+      clearTimeout(timerId);
+      resolve();
+    };
+    const timerId = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+/**
+ * Sanitizes and trims an Excel sheet name (max 31 chars, no forbidden chars: \ / ? * [ ] :,
+ * and no leading or trailing single quotes).
  */
 export function sanitizeSheetName(name: string, fallback: string = '歌单'): string {
   let clean = (name || fallback)
     .replace(/[\\/?*[\]:]/g, '_')
     .replace(/[\x00-\x1f]/g, '')
+    .trim()
+    .replace(/^'+|'+$/g, '')
     .trim();
 
   if (clean.length > 28) {
-    clean = clean.substring(0, 28).trim();
+    clean = clean.substring(0, 28).trim().replace(/^'+|'+$/g, '').trim();
   }
 
   return clean || fallback;
@@ -108,7 +131,7 @@ export async function fetchMultiplePlaylists(
       // Self-healing retry if rate-limited
       if (!res.success && res.error?.code === 'RATE_LIMITED' && !signal?.aborted) {
         const retryAfterSec = Math.min(10, Math.max(1, res.error.retryAfter || 5));
-        await new Promise((resolve) => setTimeout(resolve, retryAfterSec * 1000));
+        await abortableDelay(retryAfterSec * 1000, signal);
         if (!signal?.aborted) {
           res = await parsePlaylist(targetUrl, signal, platform, undefined, false, undefined, batchTicket);
         }
@@ -147,9 +170,9 @@ export async function fetchMultiplePlaylists(
     }
 
     // Courteous smooth pause between items to prevent upstream congestion (450ms + 0~50ms jitter)
-    if (i < total - 1) {
+    if (i < total - 1 && !signal?.aborted) {
       const jitter = Math.floor(Math.random() * 50);
-      await new Promise((resolve) => setTimeout(resolve, 450 + jitter));
+      await abortableDelay(450 + jitter, signal);
     }
   }
 
@@ -201,18 +224,26 @@ export async function exportToMultiSheetExcel(
 
   XLSX.utils.book_append_sheet(wb, indexWs, '【目录】歌单索引');
 
-  // 2. Individual Playlist Sheets
-  const usedSheetNames = new Set<string>(['【目录】歌单索引']);
+  // 2. Individual Playlist Sheets (Excel sheet names are case-insensitive)
+  const usedSheetNames = new Set<string>(['【目录】歌单索引'.toLowerCase()]);
 
   playlists.forEach((pl, pIdx) => {
-    let baseSheet = sanitizeSheetName(pl.name, `歌单_${pIdx + 1}`);
+    const baseSheet = sanitizeSheetName(pl.name, `歌单_${pIdx + 1}`);
     let finalSheet = baseSheet;
     let counter = 2;
-    while (usedSheetNames.has(finalSheet)) {
-      finalSheet = `${baseSheet.substring(0, 25)}_${counter}`;
+    while (usedSheetNames.has(finalSheet.toLowerCase())) {
+      const suffix = `_${counter}`;
+      const maxBaseLen = Math.max(1, 31 - suffix.length);
+      const trimmedBase =
+        baseSheet
+          .substring(0, maxBaseLen)
+          .trim()
+          .replace(/^'+|'+$/g, '')
+          .trim() || `歌单_${pIdx + 1}`;
+      finalSheet = `${trimmedBase}${suffix}`;
       counter++;
     }
-    usedSheetNames.add(finalSheet);
+    usedSheetNames.add(finalSheet.toLowerCase());
 
     const durationStr = formatTotalDuration(pl.tracks);
     const metaRows: (string | number)[][] = [
@@ -252,7 +283,8 @@ export async function exportToMultiSheetExcel(
   const rawBytes = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
   const targetPlatform = platform || playlists[0]?.platform;
   const platformName = getPlatformName(targetPlatform);
-  const filename = sanitizeFilename(`【${platformName}歌单合集】${nickname} - 共${playlists.length}个歌单_${dateStr}.xlsx`);
+  const baseFilename = sanitizeFilename(`【${platformName}歌单合集】${nickname} - 共${playlists.length}个歌单_${dateStr}`);
+  const filename = `${baseFilename}.xlsx`;
   triggerDownload(rawBytes, filename, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
 
   return { filename };
@@ -271,12 +303,31 @@ export async function exportToZip(
   platform?: string,
   signal?: AbortSignal,
 ): Promise<{ filename: string; aborted?: boolean }> {
-  const JSZip = (await import('jszip')).default;
-  const zip = new JSZip();
   const dateStr = new Date().toISOString().split('T')[0];
+  const targetPlatform = platform || playlists[0]?.platform;
+  const platformName = getPlatformName(targetPlatform);
+  const zipBaseName = sanitizeFilename(
+    `【${platformName}歌单合集】${nickname} - 共${playlists.length}个歌单 (${format.toUpperCase()})_${dateStr}`,
+  );
+  const zipFilename = `${zipBaseName}.zip`;
+
+  if (signal?.aborted) {
+    return { filename: zipFilename, aborted: true };
+  }
+
+  const JSZip = (await import('jszip')).default;
+  if (signal?.aborted) {
+    return { filename: zipFilename, aborted: true };
+  }
+
+  const zip = new JSZip();
   const usedEntryNames = new Set<string>();
 
   for (const pl of playlists) {
+    if (signal?.aborted) {
+      return { filename: zipFilename, aborted: true };
+    }
+
     // Inside the archive every playlist is an equal peer: `歌单名 - 作者.ext`,
     // no index prefix and no platform prefix (the archive name already carries it).
     const baseName = buildPlaylistStem(pl.name, pl.creator);
@@ -286,6 +337,9 @@ export async function exportToZip(
     switch (format) {
       case 'xlsx': {
         const xlsxBytes = await generateXLSX(pl);
+        if (signal?.aborted) {
+          return { filename: zipFilename, aborted: true };
+        }
         zip.file(entryName('xlsx'), xlsxBytes);
         break;
       }
@@ -312,15 +366,16 @@ export async function exportToZip(
     }
   }
 
+  if (signal?.aborted) {
+    return { filename: zipFilename, aborted: true };
+  }
+
   const blob = await zip.generateAsync({
     type: 'blob',
     compression: 'DEFLATE',
     compressionOptions: { level: 6 },
   });
 
-  const targetPlatform = platform || playlists[0]?.platform;
-  const platformName = getPlatformName(targetPlatform);
-  const zipFilename = sanitizeFilename(`【${platformName}歌单合集】${nickname} - 共${playlists.length}个歌单 (${format.toUpperCase()})_${dateStr}.zip`);
   // The user may cancel while the archive is being compressed: never download after abort.
   if (signal?.aborted) {
     return { filename: zipFilename, aborted: true };

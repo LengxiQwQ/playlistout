@@ -23,6 +23,7 @@ export interface ResultPaperProps {
   onViewAllUserPlaylists?: () => void;
   inlineError?: ApiError | null;
   onRetry?: () => void;
+  onOpenKugouAuth?: () => void;
   onLookupUser?: (userId: string, platform: PlatformId) => void;
   onFeedback?: () => void;
   feedbackSubmitted?: boolean;
@@ -38,6 +39,7 @@ export const ResultPaper: React.FC<ResultPaperProps> = React.memo(({
   onViewAllUserPlaylists,
   inlineError,
   onRetry,
+  onOpenKugouAuth,
   onLookupUser,
   onFeedback,
   feedbackSubmitted = false,
@@ -259,12 +261,12 @@ export const ResultPaper: React.FC<ResultPaperProps> = React.memo(({
                 }}
               >
                 <div
-                  className="animate-spin"
+                  className="animate-ink-spin"
                   style={{
                     width: '1.5rem',
                     height: '1.5rem',
-                    border: '2.5px solid var(--accent-strawberry)',
-                    borderTopColor: 'var(--accent-strawberry)',
+                    border: '2.5px solid var(--line-strong)',
+                    borderTopColor: 'var(--btn-primary-bg)',
                     borderRadius: '50%',
                   }}
                 />
@@ -288,6 +290,7 @@ export const ResultPaper: React.FC<ResultPaperProps> = React.memo(({
                 onRetry={onRetry}
                 retryCount={retryCount}
                 onRetryCountIncrement={() => setRetryCount((prev) => prev + 1)}
+                onOpenKugouAuth={onOpenKugouAuth}
                 onLookupUser={onLookupUser}
                 onReturnToBatch={onReturnToBatch}
                 onFeedback={onFeedback}

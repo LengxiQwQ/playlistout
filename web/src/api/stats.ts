@@ -1,5 +1,7 @@
 import type { ApiResponse } from './types';
 import { API_BASE_URL, REMOTE_API_BASE_URL } from './base';
+import { DEFAULT_API_TIMEOUT_MS, fetchWithTimeout } from './fetchWithTimeout';
+import { devOnlyHint, NETWORK_FAILURE_MESSAGE, serviceUnavailableMessage } from './devHint';
 
 export interface PlatformBreakdown {
   totalSuccess: number;
@@ -94,10 +96,14 @@ async function performFetchStats(force: boolean): Promise<ApiResponse<StatsRespo
     ? `${API_BASE_URL}/api/stats?_t=${Date.now()}`
     : `${API_BASE_URL}/api/stats`;
   try {
-    const res = await fetch(url, {
-      headers: { Accept: 'application/json' },
-      ...(force ? { cache: 'no-store' } : {}),
-    });
+    const res = await fetchWithTimeout(
+      url,
+      {
+        headers: { Accept: 'application/json' },
+        ...(force ? { cache: 'no-store' } : {}),
+      },
+      DEFAULT_API_TIMEOUT_MS,
+    );
     const contentType = res.headers.get('content-type') || '';
     if (contentType.includes('application/json')) {
       return await res.json();
@@ -106,10 +112,14 @@ async function performFetchStats(force: boolean): Promise<ApiResponse<StatsRespo
       const fallbackUrl = force
         ? `${REMOTE_API_BASE_URL}/api/stats?_t=${Date.now()}`
         : `${REMOTE_API_BASE_URL}/api/stats`;
-      const fallbackRes = await fetch(fallbackUrl, {
-        headers: { Accept: 'application/json' },
-        ...(force ? { cache: 'no-store' } : {}),
-      });
+      const fallbackRes = await fetchWithTimeout(
+        fallbackUrl,
+        {
+          headers: { Accept: 'application/json' },
+          ...(force ? { cache: 'no-store' } : {}),
+        },
+        DEFAULT_API_TIMEOUT_MS,
+      );
       if (fallbackRes.headers.get('content-type')?.includes('application/json')) {
         return await fallbackRes.json();
       }
@@ -118,7 +128,10 @@ async function performFetchStats(force: boolean): Promise<ApiResponse<StatsRespo
       success: false,
       error: {
         code: 'NETWORK_ERROR',
-        message: '获取统计数据失败',
+        message: devOnlyHint(
+          serviceUnavailableMessage(res.status),
+          `获取统计数据失败 (${res.status} ${res.statusText})`,
+        ),
       },
     };
   } catch (err: unknown) {
@@ -127,10 +140,14 @@ async function performFetchStats(force: boolean): Promise<ApiResponse<StatsRespo
         const fallbackUrl = force
           ? `${REMOTE_API_BASE_URL}/api/stats?_t=${Date.now()}`
           : `${REMOTE_API_BASE_URL}/api/stats`;
-        const fallbackRes = await fetch(fallbackUrl, {
-          headers: { Accept: 'application/json' },
-          ...(force ? { cache: 'no-store' } : {}),
-        });
+        const fallbackRes = await fetchWithTimeout(
+          fallbackUrl,
+          {
+            headers: { Accept: 'application/json' },
+            ...(force ? { cache: 'no-store' } : {}),
+          },
+          DEFAULT_API_TIMEOUT_MS,
+        );
         if (fallbackRes.headers.get('content-type')?.includes('application/json')) {
           return await fallbackRes.json();
         }
@@ -142,7 +159,10 @@ async function performFetchStats(force: boolean): Promise<ApiResponse<StatsRespo
       success: false,
       error: {
         code: 'NETWORK_ERROR',
-        message: err instanceof Error ? err.message : '获取统计数据失败',
+        message: devOnlyHint(
+          NETWORK_FAILURE_MESSAGE,
+          err instanceof Error ? err.message : '获取统计数据失败',
+        ),
       },
     };
   }

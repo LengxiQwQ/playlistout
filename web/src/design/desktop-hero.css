@@ -232,24 +232,52 @@
   font-size: 0.78rem; padding: 0.16rem 0.6rem; border-radius: 999px;
   background: var(--bg-surface); color: var(--text-muted); box-shadow: 0 0 0 1.5px var(--tint-mint-line);
 }
-.hv-v1-vinyl { position: absolute; left: -24px; bottom: -24px; }
+.hv-v1-vinyl { position: absolute; left: auto; right: -14px; bottom: -22px; }
 .hv-v1-tag-a { left: 8%; top: 2.6rem; rotate: -6deg; }
 .hv-v1-tag-b { right: 4%; top: 4rem; rotate: 5deg; }
 .hv-v1-spark-1 { left: 22%; top: 0.5rem; }
 .hv-v1-spark-2 { right: 22%; top: 2rem; animation-delay: 1.2s; }
 
-@media (max-width: 1260px) and (min-width: 1101px) {
+@media (max-width: 1380px) and (min-width: 1101px) {
   .hv-v1 {
-    grid-template-columns: minmax(195px, 1fr) minmax(0, 640px) minmax(195px, 1fr);
+    grid-template-columns: minmax(196px, 1fr) minmax(0, 650px) minmax(196px, 1fr);
+    gap: clamp(0.9rem, 1.5vw, 1.35rem);
   }
+  .hv-v1-side {
+    padding-top: 4.8rem;
+  }
+  .hv-v1-side.is-right {
+    padding-top: 5.8rem;
+  }
+  .hv-v1-tag-a { top: 1.8rem; }
+  .hv-v1-tag-b { top: 2.8rem; }
   .hv-v1-cassette {
-    right: -4px;
-    bottom: -18px;
+    right: 6px;
+    bottom: -24px;
+    transform: scale(0.84);
+    transform-origin: bottom right;
   }
   .hv-v1-vinyl {
-    left: -4px;
-    bottom: -18px;
+    left: auto;
+    right: -10px;
+    bottom: -22px;
+    transform: scale(0.88);
+    transform-origin: bottom right;
   }
+}
+
+@media (max-height: 780px) and (min-width: 1101px) {
+  .hv-root {
+    padding-top: 0.1rem;
+  }
+  .hv-v1-side {
+    padding-top: 3.9rem;
+  }
+  .hv-v1-side.is-right {
+    padding-top: 4.8rem;
+  }
+  .hv-v1-tag-a { top: 1.25rem; }
+  .hv-v1-tag-b { top: 2.1rem; }
 }
 
 @media (max-width: 1100px) {

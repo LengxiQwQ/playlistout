@@ -1,5 +1,10 @@
 import type { Playlist, PlaylistRetrievalInfo, Track } from '../../models/playlist';
 import { ProviderError } from '../../models/playlist';
+import {
+  discardResponseBody,
+  fetchControlledUpstream,
+  readBoundedResponseJson,
+} from '../outbound-http';
 import { collectTracksSafely, resolvePartialRetrieval } from '../partial';
 import {
   type RawNeteasePlaylistDetailResponse,
@@ -22,11 +27,17 @@ const UPSTREAM_USER_AGENT =
 
 const FETCH_TIMEOUT_MS = 15000;
 const BATCH_SIZE = 500;
+const MAX_SONG_DETAIL_SUBREQUESTS = 24;
 const V1_PUBLISH_TIME_BATCH_SIZE = 200;
 const V1_PUBLISH_TIME_MAX_BATCHES = 5;
 const V1_PUBLISH_TIME_TIMEOUT_MS = 5000;
 const PRIVATE_PLAYLIST_REGEX = /隐私|私密|仅自己可见/i;
 const ANTI_BOT_CODES = new Set([-460, -462, 401, 403, 429]);
+
+interface SubrequestBudget {
+  used: number;
+  max: number;
+}
 
 function isRiskControlError(err: unknown): boolean {
   return (
@@ -56,60 +67,54 @@ export const ALLOWED_NETEASE_HOSTS: ReadonlySet<string> = new Set([
 ]);
 
 async function fetchWithTimeout(url: string, init: RequestInit, timeoutMs: number = FETCH_TIMEOUT_MS): Promise<Response> {
-  try {
-    const parsed = new URL(url);
-    if (!ALLOWED_NETEASE_HOSTS.has(parsed.hostname)) {
-      throw new ProviderError('FORBIDDEN', `Outbound request to unauthorized host ${parsed.hostname} is strictly prohibited.`, 403);
-    }
-  } catch (err) {
-    if (err instanceof ProviderError) throw err;
-    throw new ProviderError('INVALID_INPUT', 'Malformed upstream request URL.', 400);
-  }
-
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
-
-  try {
-    const response = await fetch(url, {
-      ...init,
-      signal: controller.signal,
-    });
-    return response;
-  } catch (err: unknown) {
-    if (err instanceof ProviderError) {
-      throw err;
-    }
-    if (err instanceof Error && err.name === 'AbortError') {
-      throw new ProviderError('UPSTREAM_TIMEOUT', `Request to NetEase Music timed out after ${timeoutMs}ms.`, 504);
-    }
-    throw new ProviderError('UPSTREAM_ERROR', `Failed to connect to NetEase Music: ${err instanceof Error ? err.message : String(err)}`, 502);
-  } finally {
-    clearTimeout(timeoutId);
-  }
+  return fetchControlledUpstream(url, init, {
+    allowedHosts: ALLOWED_NETEASE_HOSTS,
+    timeoutMs,
+    label: 'NetEase Music',
+  });
 }
 
-async function mapConcurrent<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
-  const results: R[] = new Array(items.length);
+async function mapConcurrentSettled<T, R>(
+  items: T[],
+  limit: number,
+  fn: (item: T) => Promise<R>,
+): Promise<Array<PromiseSettledResult<R>>> {
+  const results: Array<PromiseSettledResult<R>> = new Array(items.length);
   let index = 0;
   const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
     while (index < items.length) {
       const cur = index++;
-      results[cur] = await fn(items[cur]);
+      try {
+        const value = await fn(items[cur]);
+        results[cur] = { status: 'fulfilled', value };
+      } catch (reason) {
+        results[cur] = { status: 'rejected', reason };
+      }
     }
   });
   await Promise.all(workers);
   return results;
 }
 
+export interface FetchSongDetailsResult {
+  songs: RawNeteaseSong[];
+  privileges: RawNeteasePrivilege[];
+  hadChunkFailure: boolean;
+  lastError?: unknown;
+}
+
 /**
- * Batches song details from NetEase api/v3/song/detail with concurrency
+ * Batches song details from NetEase api/v3/song/detail with bounded concurrency,
+ * settled-chunk isolation (preserving successful batches on partial failures),
+ * and an explicit subrequest ceiling.
  */
 export async function fetchSongDetails(
   songIds: Array<number | string>,
   batchSize: number = BATCH_SIZE,
-): Promise<{ songs: RawNeteaseSong[]; privileges: RawNeteasePrivilege[] }> {
+  budget: SubrequestBudget = { used: 0, max: MAX_SONG_DETAIL_SUBREQUESTS },
+): Promise<FetchSongDetailsResult> {
   if (songIds.length === 0) {
-    return { songs: [], privileges: [] };
+    return { songs: [], privileges: [], hadChunkFailure: false };
   }
 
   const chunks: Array<Array<number | string>> = [];
@@ -117,7 +122,7 @@ export async function fetchSongDetails(
     chunks.push(songIds.slice(i, i + batchSize));
   }
 
-  const chunkResults = await mapConcurrent(chunks, 4, async (chunk) => {
+  const settledResults = await mapConcurrentSettled(chunks, 4, async (chunk) => {
     const cParam = JSON.stringify(chunk.map((id) => ({ id: Number(id) })));
     const postBody = new URLSearchParams({ c: cParam }).toString();
 
@@ -132,6 +137,16 @@ export async function fetchSongDetails(
 
     for (const endpoint of detailEndpoints) {
       const attemptOnce = async (forceRefresh: boolean): Promise<{ songs: RawNeteaseSong[]; privileges: RawNeteasePrivilege[] } | null> => {
+        if (budget.used >= budget.max) {
+          lastChunkErr = new ProviderError(
+            'UPSTREAM_TIMEOUT',
+            'NetEase song detail subrequest budget exceeded.',
+            504,
+          );
+          return null;
+        }
+        budget.used++;
+
         const session =
           endpoint.mode === 'weapi'
             ? await getNeteaseAnonymousSession({ userAgent: UPSTREAM_USER_AGENT, forceRefresh })
@@ -163,6 +178,7 @@ export async function fetchSongDetails(
         });
 
         if (!response.ok) {
+          await discardResponseBody(response);
           const isRiskStatus = response.status === 401 || response.status === 403 || response.status === 429;
           lastChunkErr = new ProviderError(
             response.status === 429 ? 'RATE_LIMITED' : 'UPSTREAM_ERROR',
@@ -178,7 +194,7 @@ export async function fetchSongDetails(
 
         let data: RawNeteaseSongDetailResponse & { code?: number; msg?: string; message?: string };
         try {
-          data = await response.json();
+          data = await readBoundedResponseJson(response, 'NetEase song detail');
         } catch {
           lastChunkErr = new ProviderError(
             'PARSE_ERROR',
@@ -207,12 +223,14 @@ export async function fetchSongDetails(
       };
 
       try {
+        if (budget.used >= budget.max) break;
         let chunkData = await attemptOnce(false);
         if (
           !chunkData &&
           endpoint.mode === 'weapi' &&
           !sessionRefreshedForChunk &&
-          isRiskControlError(lastChunkErr)
+          isRiskControlError(lastChunkErr) &&
+          budget.used < budget.max
         ) {
           sessionRefreshedForChunk = true;
           chunkData = await attemptOnce(true);
@@ -232,12 +250,20 @@ export async function fetchSongDetails(
 
   const allSongs: RawNeteaseSong[] = [];
   const allPrivileges: RawNeteasePrivilege[] = [];
-  for (const res of chunkResults) {
-    allSongs.push(...res.songs);
-    allPrivileges.push(...res.privileges);
+  let hadChunkFailure = false;
+  let lastError: unknown;
+
+  for (const settled of settledResults) {
+    if (settled.status === 'fulfilled') {
+      allSongs.push(...settled.value.songs);
+      allPrivileges.push(...settled.value.privileges);
+    } else {
+      hadChunkFailure = true;
+      lastError = settled.reason;
+    }
   }
 
-  return { songs: allSongs, privileges: allPrivileges };
+  return { songs: allSongs, privileges: allPrivileges, hadChunkFailure, lastError };
 }
 
 function hasValidPublishTime(song: RawNeteaseSong): boolean {
@@ -294,7 +320,7 @@ export async function backfillMissingPublishTimes(songs: Iterable<RawNeteaseSong
     Cookie: 'os=pc',
   };
 
-  await mapConcurrent(chunks, 3, async (chunk) => {
+  await mapConcurrentSettled(chunks, 3, async (chunk) => {
     const idsJson = `[${chunk.join(',')}]`;
     const body = new URLSearchParams({ ids: idsJson }).toString();
 
@@ -304,8 +330,14 @@ export async function backfillMissingPublishTimes(songs: Iterable<RawNeteaseSong
         { method: 'POST', headers: postHeaders, body },
         V1_PUBLISH_TIME_TIMEOUT_MS,
       );
-      if (!response || !response.ok) return;
-      const data = (await response.json()) as { code?: number; songs?: RawNeteaseSong[] };
+      if (!response || !response.ok) {
+        await discardResponseBody(response);
+        return;
+      }
+      const data = await readBoundedResponseJson<{ code?: number; songs?: RawNeteaseSong[] }>(
+        response,
+        'NetEase v1 song detail',
+      );
       if (!data || (typeof data.code === 'number' && data.code !== 200) || !Array.isArray(data.songs)) {
         return;
       }
@@ -372,6 +404,7 @@ export async function fetchNeteasePlaylist(playlistId: string): Promise<Playlist
     isLegacy = false,
   ): Promise<RawNeteasePlaylistDetailResponse | null> => {
     if (!response.ok) {
+      await discardResponseBody(response);
       if (response.status === 404) {
         return { code: 404 };
       }
@@ -410,7 +443,7 @@ export async function fetchNeteasePlaylist(playlistId: string): Promise<Playlist
 
     let payload: Record<string, any>;
     try {
-      payload = (await response.json()) as Record<string, any>;
+      payload = await readBoundedResponseJson<Record<string, any>>(response, 'NetEase playlist detail');
     } catch {
       lastUpstreamError = pickPreferredError(
         lastUpstreamError,
@@ -631,66 +664,43 @@ export async function fetchNeteasePlaylist(playlistId: string): Promise<Playlist
     }
 
     // 2. Only batch fetch song details for IDs not present in inline tracks (e.g. when tracks > 1000 or truncated to 10)
+    const detailBudget: SubrequestBudget = { used: 0, max: MAX_SONG_DETAIL_SUBREQUESTS };
     let hadSongDetailChunkFailure = false;
-    let lastChunkError: unknown = null;
     const unpopulatedIds = trackIdList.filter((id) => !songMap.has(String(id)));
     if (unpopulatedIds.length > 0) {
-      try {
-        const { songs, privileges } = await fetchSongDetails(unpopulatedIds);
-        for (const s of songs) {
-          if (s.id !== undefined && s.id !== null) {
-            songMap.set(String(s.id), s);
-          }
+      const detailRes = await fetchSongDetails(unpopulatedIds, BATCH_SIZE, detailBudget);
+      for (const s of detailRes.songs) {
+        if (s.id !== undefined && s.id !== null) {
+          songMap.set(String(s.id), s);
         }
-        for (const p of privileges) {
-          if (p.id !== undefined && p.id !== null) {
-            privMap.set(String(p.id), p);
-          }
+      }
+      for (const p of detailRes.privileges) {
+        if (p.id !== undefined && p.id !== null) {
+          privMap.set(String(p.id), p);
         }
-      } catch (err) {
+      }
+      if (detailRes.hadChunkFailure) {
         hadSongDetailChunkFailure = true;
-        lastChunkError = err;
-        // Degrade to per-100 chunk recovery so isolated chunk failures do not drop available tracks
-        const smallChunkSize = 100;
-        for (let i = 0; i < unpopulatedIds.length; i += smallChunkSize) {
-          const smallChunk = unpopulatedIds.slice(i, i + smallChunkSize);
-          try {
-            const partialRes = await fetchSongDetails(smallChunk, smallChunkSize);
-            for (const s of partialRes.songs) {
-              if (s.id !== undefined && s.id !== null) {
-                songMap.set(String(s.id), s);
-              }
-            }
-            for (const p of partialRes.privileges) {
-              if (p.id !== undefined && p.id !== null) {
-                privMap.set(String(p.id), p);
-              }
-            }
-          } catch (chunkErr) {
-            lastChunkError = chunkErr;
-          }
-        }
       }
     }
 
-    // Completeness verification: Check for missing song IDs
+    // Completeness verification: retry missing IDs in bounded smaller chunks (100 per batch)
     const missingIds = trackIdList.filter((id) => !songMap.has(String(id)));
-    if (missingIds.length > 0 && !hadSongDetailChunkFailure) {
-      // Retry missing IDs in smaller chunks (100 per batch)
-      try {
-        const retryRes = await fetchSongDetails(missingIds, 100);
-        for (const s of retryRes.songs) {
-          if (s.id !== undefined && s.id !== null) {
-            songMap.set(String(s.id), s);
-          }
+    if (missingIds.length > 0 && detailBudget.used < detailBudget.max) {
+      const retryIds = missingIds.slice(0, 300);
+      const retryRes = await fetchSongDetails(retryIds, 100, detailBudget);
+      for (const s of retryRes.songs) {
+        if (s.id !== undefined && s.id !== null) {
+          songMap.set(String(s.id), s);
         }
-        for (const p of retryRes.privileges) {
-          if (p.id !== undefined && p.id !== null) {
-            privMap.set(String(p.id), p);
-          }
+      }
+      for (const p of retryRes.privileges) {
+        if (p.id !== undefined && p.id !== null) {
+          privMap.set(String(p.id), p);
         }
-      } catch {
-        // Retry failed; continue to fallbacks below
+      }
+      if (retryRes.hadChunkFailure) {
+        hadSongDetailChunkFailure = true;
       }
     }
 
@@ -704,7 +714,7 @@ export async function fetchNeteasePlaylist(playlistId: string): Promise<Playlist
           const idStr = String(inlineSong.id);
           if (!songMap.has(idStr)) {
             songMap.set(idStr, inlineSong);
-            
+
             // Try to find corresponding privilege
             if (Array.isArray(rawJson.privileges)) {
               const inlinePriv = rawJson.privileges.find((p: any) => p && String(p.id) === idStr);
@@ -715,21 +725,24 @@ export async function fetchNeteasePlaylist(playlistId: string): Promise<Playlist
           }
         }
       }
-      // Re-evaluate missing ids
       stillMissingIds = trackIdList.filter((id) => !songMap.has(String(id)));
     }
 
-    // Fallback 2: NetEase v1 song detail API (GET /api/song/detail?ids=[...])
-    // Recovers metadata for tracks dropped by v3/song/detail due to copyright restrictions or regional licensing
-    if (stillMissingIds.length > 0) {
+    // Fallback 2: NetEase v1 song detail API (GET /api/song/detail?ids=[...]), strictly bounded
+    if (stillMissingIds.length > 0 && detailBudget.used < detailBudget.max) {
       try {
         const v1BatchSize = 100;
-        for (let i = 0; i < stillMissingIds.length; i += v1BatchSize) {
-          const chunk = stillMissingIds.slice(i, i + v1BatchSize);
+        const maxV1Batches = Math.min(3, detailBudget.max - detailBudget.used);
+        for (let b = 0; b < maxV1Batches && b * v1BatchSize < stillMissingIds.length; b++) {
+          detailBudget.used++;
+          const chunk = stillMissingIds.slice(b * v1BatchSize, (b + 1) * v1BatchSize);
           const v1Url = `https://music.163.com/api/song/detail?ids=[${chunk.join(',')}]`;
           const v1Res = await fetchWithTimeout(v1Url, { method: 'GET', headers: commonHeaders });
           if (v1Res && v1Res.ok) {
-            const v1Json = (await v1Res.json()) as { songs?: RawNeteaseSong[] };
+            const v1Json = await readBoundedResponseJson<{ songs?: RawNeteaseSong[] }>(
+              v1Res,
+              'NetEase v1 fallback',
+            );
             if (v1Json && Array.isArray(v1Json.songs)) {
               for (const s of v1Json.songs) {
                 if (s && s.id !== undefined && s.id !== null) {
@@ -737,6 +750,8 @@ export async function fetchNeteasePlaylist(playlistId: string): Promise<Playlist
                 }
               }
             }
+          } else {
+            await discardResponseBody(v1Res);
           }
         }
         stillMissingIds = trackIdList.filter((id) => !songMap.has(String(id)));
@@ -746,12 +761,16 @@ export async function fetchNeteasePlaylist(playlistId: string): Promise<Playlist
     }
 
     // Fallback 3: Query legacy playlist detail API if inline tracks were missing
-    if (stillMissingIds.length > 0) {
+    if (stillMissingIds.length > 0 && detailBudget.used < detailBudget.max) {
       try {
+        detailBudget.used++;
         const legacyUrl = `https://music.163.com/api/playlist/detail?id=${encodeURIComponent(cleanId)}`;
         const legacyRes = await fetchWithTimeout(legacyUrl, { method: 'GET', headers: commonHeaders });
         if (legacyRes && legacyRes.ok) {
-          const legacyJson = await legacyRes.json() as Record<string, any>;
+          const legacyJson = await readBoundedResponseJson<Record<string, any>>(
+            legacyRes,
+            'NetEase legacy playlist detail',
+          );
           const legacyTracks: RawNeteaseSong[] = legacyJson.result?.tracks || [];
           for (const lt of legacyTracks) {
             if (lt && lt.id !== undefined && lt.id !== null) {
@@ -762,60 +781,40 @@ export async function fetchNeteasePlaylist(playlistId: string): Promise<Playlist
             }
           }
           stillMissingIds = trackIdList.filter((id) => !songMap.has(String(id)));
+        } else {
+          await discardResponseBody(legacyRes);
         }
       } catch {
-        // Legacy fallback failed; will be caught by completeness check below
+        // Legacy fallback failed; handled fail-closed / partial below
       }
     }
 
-    // Best-effort backfill of missing releaseDate via v1 batch album.publishTime before synthesizing placeholders
+    // Best-effort backfill of missing releaseDate via v1 batch album.publishTime
     await backfillMissingPublishTimes(songMap.values());
 
-    if (stillMissingIds.length > 0 && !hadSongDetailChunkFailure) {
-      // Synthesize unavailable track placeholders when upstream legitimately omits individual tracks
-      for (const missingId of stillMissingIds) {
-        const idStr = String(missingId);
-        songMap.set(idStr, {
-          id: Number(missingId) || 0,
-          name: `已下架或未知歌曲 (${idStr})`,
-          ar: [{ name: '未知艺人' }],
-          al: { name: '未知专辑' },
-          dt: 0,
-          fee: 0,
-        });
-        privMap.set(idStr, {
-          id: Number(missingId) || 0,
-          st: -1,
-          pl: 0,
-          cp: 0,
-          subp: 0,
-        });
-      }
-    }
+    // Constitution §13: NEVER fabricate placeholder tracks to fake mode: 'full'.
+    // Skip genuinely missing tracks into skippedCount (mode: 'partial'), and fail closed
+    // with INCOMPLETE_PLAYLIST when 0 real tracks are retrieved for a non-empty trackIdList.
+    const orderedIds = trackIdList.filter((id) => songMap.has(String(id)));
+    const omittedCount = trackIdList.length - orderedIds.length;
 
-    const orderedIds = hadSongDetailChunkFailure
-      ? trackIdList.filter((id) => songMap.has(String(id)))
-      : trackIdList;
+    const { tracks: normalizedTracks, skippedCount: normalizeSkipped } = collectTracksSafely(
+      orderedIds,
+      (id, idx) => {
+        const idStr = String(id);
+        const rawSong = songMap.get(idStr)!;
+        const priv = privMap.get(idStr);
+        return normalizeNeteaseTrack(rawSong, idx, priv);
+      },
+    );
 
-    if (hadSongDetailChunkFailure && orderedIds.length === 0) {
-      if (lastChunkError instanceof ProviderError) {
-        throw lastChunkError;
-      }
-      throw new ProviderError('UPSTREAM_ERROR', 'Failed to retrieve tracks from NetEase song detail API.', 502);
-    }
-
-    const { tracks: normalizedTracks, skippedCount } = collectTracksSafely(orderedIds, (id, idx) => {
-      const idStr = String(id);
-      const rawSong = songMap.get(idStr)!;
-      const priv = privMap.get(idStr);
-      return normalizeNeteaseTrack(rawSong, idx, priv);
-    });
-
+    const totalSkipped = omittedCount + normalizeSkipped;
     const summary = resolvePartialRetrieval({
       tracks: normalizedTracks,
-      expectedCount: hadSongDetailChunkFailure ? trackIdList.length : normalizedTracks.length,
-      skippedCount,
+      expectedCount: trackIdList.length,
+      skippedCount: totalSkipped,
       paginationIncomplete: hadSongDetailChunkFailure && orderedIds.length < trackIdList.length,
+      emptyPlaylistMessage: `Incomplete playlist: NetEase reported ${trackIdList.length} tracks, but 0 valid tracks could be retrieved.`,
     });
     tracks = normalizedTracks;
     playlistDetail.trackCount = summary.trackCount;

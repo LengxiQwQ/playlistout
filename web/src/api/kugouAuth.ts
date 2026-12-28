@@ -1,5 +1,7 @@
 import type { ApiResponse } from './types';
 import { API_BASE_URL, REMOTE_API_BASE_URL } from './base';
+import { DEFAULT_API_TIMEOUT_MS, fetchWithTimeout } from './fetchWithTimeout';
+import { devOnlyHint, NETWORK_FAILURE_MESSAGE, serviceUnavailableMessage } from './devHint';
 
 export interface KugouQrSession {
   qrcode: string;
@@ -33,64 +35,20 @@ export interface KugouSessionValidationResult {
  */
 export async function fetchKugouQrCode(): Promise<ApiResponse<KugouQrSession>> {
   try {
-    const response = await fetch(`${API_BASE_URL}/api/kugou/login/qr`, {
-      headers: { Accept: 'application/json' },
-    });
+    const response = await fetchWithTimeout(
+      `${API_BASE_URL}/api/kugou/login/qr`,
+      { headers: { Accept: 'application/json' } },
+      DEFAULT_API_TIMEOUT_MS,
+    );
     const contentType = response.headers.get('content-type') || '';
     if (contentType.includes('application/json')) {
       return await response.json();
     }
     if (import.meta.env.DEV && !import.meta.env.VITE_API_BASE_URL) {
-      const fallbackRes = await fetch(`${REMOTE_API_BASE_URL}/api/kugou/login/qr`, {
-        headers: { Accept: 'application/json' },
-      });
-      if (fallbackRes.headers.get('content-type')?.includes('application/json')) {
-        return await fallbackRes.json();
-      }
-    }
-    return {
-      success: false,
-      error: { code: 'NETWORK_ERROR', message: '获取酷狗登录二维码失败' },
-    };
-  } catch (err: unknown) {
-    if (import.meta.env.DEV && !import.meta.env.VITE_API_BASE_URL) {
-      try {
-        const fallbackRes = await fetch(`${REMOTE_API_BASE_URL}/api/kugou/login/qr`, {
-          headers: { Accept: 'application/json' },
-        });
-        if (fallbackRes.headers.get('content-type')?.includes('application/json')) {
-          return await fallbackRes.json();
-        }
-      } catch {
-        // ignore
-      }
-    }
-    return {
-      success: false,
-      error: {
-        code: 'NETWORK_ERROR',
-        message: err instanceof Error ? err.message : '获取酷狗登录二维码失败',
-      },
-    };
-  }
-}
-
-/**
- * Checks status of Kugou QR code session.
- */
-export async function checkKugouQrCode(qrcode: string): Promise<ApiResponse<KugouQrStatusResult>> {
-  try {
-    const response = await fetch(`${API_BASE_URL}/api/kugou/login/check?qrcode=${encodeURIComponent(qrcode)}`, {
-      headers: { Accept: 'application/json' },
-    });
-    const contentType = response.headers.get('content-type') || '';
-    if (contentType.includes('application/json')) {
-      return await response.json();
-    }
-    if (import.meta.env.DEV && !import.meta.env.VITE_API_BASE_URL) {
-      const fallbackRes = await fetch(
-        `${REMOTE_API_BASE_URL}/api/kugou/login/check?qrcode=${encodeURIComponent(qrcode)}`,
+      const fallbackRes = await fetchWithTimeout(
+        `${REMOTE_API_BASE_URL}/api/kugou/login/qr`,
         { headers: { Accept: 'application/json' } },
+        DEFAULT_API_TIMEOUT_MS,
       );
       if (fallbackRes.headers.get('content-type')?.includes('application/json')) {
         return await fallbackRes.json();
@@ -98,14 +56,21 @@ export async function checkKugouQrCode(qrcode: string): Promise<ApiResponse<Kugo
     }
     return {
       success: false,
-      error: { code: 'NETWORK_ERROR', message: '检测酷狗登录状态失败' },
+      error: {
+        code: 'NETWORK_ERROR',
+        message: devOnlyHint(
+          serviceUnavailableMessage(response.status),
+          `获取酷狗登录二维码失败 (${response.status} ${response.statusText})`,
+        ),
+      },
     };
   } catch (err: unknown) {
     if (import.meta.env.DEV && !import.meta.env.VITE_API_BASE_URL) {
       try {
-        const fallbackRes = await fetch(
-          `${REMOTE_API_BASE_URL}/api/kugou/login/check?qrcode=${encodeURIComponent(qrcode)}`,
+        const fallbackRes = await fetchWithTimeout(
+          `${REMOTE_API_BASE_URL}/api/kugou/login/qr`,
           { headers: { Accept: 'application/json' } },
+          DEFAULT_API_TIMEOUT_MS,
         );
         if (fallbackRes.headers.get('content-type')?.includes('application/json')) {
           return await fallbackRes.json();
@@ -118,7 +83,72 @@ export async function checkKugouQrCode(qrcode: string): Promise<ApiResponse<Kugo
       success: false,
       error: {
         code: 'NETWORK_ERROR',
-        message: err instanceof Error ? err.message : '检测酷狗登录状态失败',
+        message: devOnlyHint(
+          NETWORK_FAILURE_MESSAGE,
+          err instanceof Error ? err.message : '获取酷狗登录二维码失败',
+        ),
+      },
+    };
+  }
+}
+
+/**
+ * Checks status of Kugou QR code session.
+ */
+export async function checkKugouQrCode(qrcode: string): Promise<ApiResponse<KugouQrStatusResult>> {
+  try {
+    const response = await fetchWithTimeout(
+      `${API_BASE_URL}/api/kugou/login/check?qrcode=${encodeURIComponent(qrcode)}`,
+      { headers: { Accept: 'application/json' } },
+      DEFAULT_API_TIMEOUT_MS,
+    );
+    const contentType = response.headers.get('content-type') || '';
+    if (contentType.includes('application/json')) {
+      return await response.json();
+    }
+    if (import.meta.env.DEV && !import.meta.env.VITE_API_BASE_URL) {
+      const fallbackRes = await fetchWithTimeout(
+        `${REMOTE_API_BASE_URL}/api/kugou/login/check?qrcode=${encodeURIComponent(qrcode)}`,
+        { headers: { Accept: 'application/json' } },
+        DEFAULT_API_TIMEOUT_MS,
+      );
+      if (fallbackRes.headers.get('content-type')?.includes('application/json')) {
+        return await fallbackRes.json();
+      }
+    }
+    return {
+      success: false,
+      error: {
+        code: 'NETWORK_ERROR',
+        message: devOnlyHint(
+          serviceUnavailableMessage(response.status),
+          `检测酷狗登录状态失败 (${response.status} ${response.statusText})`,
+        ),
+      },
+    };
+  } catch (err: unknown) {
+    if (import.meta.env.DEV && !import.meta.env.VITE_API_BASE_URL) {
+      try {
+        const fallbackRes = await fetchWithTimeout(
+          `${REMOTE_API_BASE_URL}/api/kugou/login/check?qrcode=${encodeURIComponent(qrcode)}`,
+          { headers: { Accept: 'application/json' } },
+          DEFAULT_API_TIMEOUT_MS,
+        );
+        if (fallbackRes.headers.get('content-type')?.includes('application/json')) {
+          return await fallbackRes.json();
+        }
+      } catch {
+        // ignore
+      }
+    }
+    return {
+      success: false,
+      error: {
+        code: 'NETWORK_ERROR',
+        message: devOnlyHint(
+          NETWORK_FAILURE_MESSAGE,
+          err instanceof Error ? err.message : '检测酷狗登录状态失败',
+        ),
       },
     };
   }
@@ -138,31 +168,43 @@ export async function validateKugouAuth(
     'X-Kugou-Userid': userid,
   };
   try {
-    const response = await fetch(`${API_BASE_URL}/api/kugou/auth/status`, {
-      headers,
-    });
+    const response = await fetchWithTimeout(
+      `${API_BASE_URL}/api/kugou/auth/status`,
+      { headers },
+      DEFAULT_API_TIMEOUT_MS,
+    );
     const contentType = response.headers.get('content-type') || '';
     if (contentType.includes('application/json')) {
       return await response.json();
     }
     if (import.meta.env.DEV && !import.meta.env.VITE_API_BASE_URL) {
-      const fallbackRes = await fetch(`${REMOTE_API_BASE_URL}/api/kugou/auth/status`, {
-        headers,
-      });
+      const fallbackRes = await fetchWithTimeout(
+        `${REMOTE_API_BASE_URL}/api/kugou/auth/status`,
+        { headers },
+        DEFAULT_API_TIMEOUT_MS,
+      );
       if (fallbackRes.headers.get('content-type')?.includes('application/json')) {
         return await fallbackRes.json();
       }
     }
     return {
       success: false,
-      error: { code: 'NETWORK_ERROR', message: '验证酷狗登录状态失败' },
+      error: {
+        code: 'NETWORK_ERROR',
+        message: devOnlyHint(
+          serviceUnavailableMessage(response.status),
+          `验证酷狗登录状态失败 (${response.status} ${response.statusText})`,
+        ),
+      },
     };
   } catch (err: unknown) {
     if (import.meta.env.DEV && !import.meta.env.VITE_API_BASE_URL) {
       try {
-        const fallbackRes = await fetch(`${REMOTE_API_BASE_URL}/api/kugou/auth/status`, {
-          headers,
-        });
+        const fallbackRes = await fetchWithTimeout(
+          `${REMOTE_API_BASE_URL}/api/kugou/auth/status`,
+          { headers },
+          DEFAULT_API_TIMEOUT_MS,
+        );
         if (fallbackRes.headers.get('content-type')?.includes('application/json')) {
           return await fallbackRes.json();
         }
@@ -174,7 +216,10 @@ export async function validateKugouAuth(
       success: false,
       error: {
         code: 'NETWORK_ERROR',
-        message: err instanceof Error ? err.message : '验证酷狗登录状态失败',
+        message: devOnlyHint(
+          NETWORK_FAILURE_MESSAGE,
+          err instanceof Error ? err.message : '验证酷狗登录状态失败',
+        ),
       },
     };
   }
@@ -190,32 +235,44 @@ export async function fetchKugouProfile(
     'X-Kugou-Userid': userid,
   };
 
-  const requestProfile = async (baseUrl: string): Promise<ApiResponse<KugouUserProfile> | null> => {
-    const response = await fetch(`${baseUrl}/api/kugou/profile`, { headers });
+  const requestProfile = async (
+    baseUrl: string,
+  ): Promise<{ data: ApiResponse<KugouUserProfile> | null; status: number }> => {
+    const response = await fetchWithTimeout(
+      `${baseUrl}/api/kugou/profile`,
+      { headers },
+      DEFAULT_API_TIMEOUT_MS,
+    );
     if (response.headers.get('content-type')?.includes('application/json')) {
-      return await response.json();
+      return { data: await response.json(), status: response.status };
     }
-    return null;
+    return { data: null, status: response.status };
   };
 
   try {
     const local = await requestProfile(API_BASE_URL);
-    if (local) return local;
+    if (local.data) return local.data;
 
     if (import.meta.env.DEV && !import.meta.env.VITE_API_BASE_URL) {
       const fallback = await requestProfile(REMOTE_API_BASE_URL);
-      if (fallback) return fallback;
+      if (fallback.data) return fallback.data;
     }
 
     return {
       success: false,
-      error: { code: 'NETWORK_ERROR', message: '读取酷狗账号资料失败' },
+      error: {
+        code: 'NETWORK_ERROR',
+        message: devOnlyHint(
+          serviceUnavailableMessage(local.status),
+          `读取酷狗账号资料失败 (HTTP ${local.status})`,
+        ),
+      },
     };
   } catch (err: unknown) {
     if (import.meta.env.DEV && !import.meta.env.VITE_API_BASE_URL) {
       try {
         const fallback = await requestProfile(REMOTE_API_BASE_URL);
-        if (fallback) return fallback;
+        if (fallback.data) return fallback.data;
       } catch {
         // ignore
       }
@@ -225,7 +282,10 @@ export async function fetchKugouProfile(
       success: false,
       error: {
         code: 'NETWORK_ERROR',
-        message: err instanceof Error ? err.message : '读取酷狗账号资料失败',
+        message: devOnlyHint(
+          NETWORK_FAILURE_MESSAGE,
+          err instanceof Error ? err.message : '读取酷狗账号资料失败',
+        ),
       },
     };
   }
@@ -244,7 +304,7 @@ export interface KugouStreamHandlers {
  * connection at its subrequest-budget boundary (the server sends `retry` first).
  */
 export function streamKugouQrStatus(qrcode: string, handlers: KugouStreamHandlers): () => void {
-  const base = API_BASE_URL || REMOTE_API_BASE_URL;
+  const base = API_BASE_URL;
 
   if (typeof EventSource === 'undefined') {
     handlers.onConnectionError();

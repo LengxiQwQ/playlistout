@@ -3,7 +3,7 @@
 > v3.1.0 新增 Spotify（`spotify`）和 Apple Music（`applemusic`）公开歌单支持；新增 YouTube Music（`ytmusic`）公开歌单与专属扩展命名空间 `youtube` 支持；新增状态 `unknown`，未知 VIP/可用性保持缺失。输入、字段、格式兼容性和免费额度说明见 [国际平台接入说明](./INTERNATIONAL-PLATFORMS.md)。
 
 
-本文档详细描述了 PlaylistOut 统一歌单与歌曲 JSON 数据规范（Canonical Playlist & Track Schema），用于指导第三方开发者、音乐迁移工具、播放器插件进行标准化解析与接入。其他导出格式（CSV、XLSX、M3U8、TXT）的结构与兼容性约定见 [Web 导出格式规范](EXPORT-FORMATS.md)。
+本文档详细描述了 PlaylistOut 统一歌单与歌曲 JSON 数据规范（Canonical Playlist & Track Schema），用于指导第三方开发者、音乐迁移工具、播放器插件进行标准化解析与接入。其他导出格式（CSV、XLSX、M3U8、TXT、Markdown）的结构与兼容性约定见 [Web 导出格式规范](EXPORT-FORMATS.md)。
 
 ---
 
@@ -27,7 +27,7 @@ PlaylistOut 的核心使命是**“采集和交换通用歌单数据”**，同�
 根对象推荐将**导出工具与宿主元信息置顶**，以便打开 JSON 文件时即可在首屏识别数据来源与生成工具。
 
 推荐键排列顺序：
-`generator → generatorUrl → exportedFrom → exportedAt → name → creator → coverUrl → platform → id → sourceUrl → trackCount → loadedTrackCount → isPartial → createTime → updateTime → totalDuration → totalDurationMs → loadedDuration → loadedDurationMs → playCount → tags → description → bilibili → youtube → tracks`
+`generator → generatorUrl → exportedFrom → exportedAt → name → creator → coverUrl → platform → id → sourceUrl → trackCount → loadedTrackCount → isPartial → retrieval → channel → availableChannels → createTime → updateTime → totalDuration → totalDurationMs → loadedDuration → loadedDurationMs → playCount → tags → description → bilibili → youtube → tracks`
 
 | 字段名 | 类型 | 说明与格式 |
 |---|---|---|
@@ -43,7 +43,10 @@ PlaylistOut 的核心使命是**“采集和交换通用歌单数据”**，同�
 | `sourceUrl` | `string` | 条件必填。歌单在来源平台的网页直链 URL。在线平台歌单**必填**；客户端纯本地创建的歌单（如无对应远端网页链接）直接省略 |
 | `trackCount` | `number` | **必填**。歌单包含的曲目条目总数（整型） |
 | `loadedTrackCount` | `number` | 可选。实际已加载曲目数。在部分预览或未登录模式下标识当前条数 |
-| `isPartial` | `boolean` | 可选。是否为部分预览歌单（例如酷狗未登录受限模式） |
+| `isPartial` | `boolean` | 可选。是否为部分预览或降级检索歌单（例如酷狗未登录受限模式或跨页部分拉取） |
+| `retrieval` | `object` | 可选。结构化检索完整性描述对象：`{ mode: "full" \| "partial" \| "preview", reason?: string, message?: string, expectedCount?: number, retrievedCount?: number, skippedCount?: number }`。`reason` 枚举包括 `auth_required`、`auth_invalid`、`owner_unconfirmed`、`owner_mismatch`、`identity_unresolved`、`upstream_unavailable`、`platform_preview`、`tracks_omitted`、`pagination_incomplete`、`count_drift` |
+| `channel` | `string` | 可选。汽水音乐当前解析通道（`"qishui"` \| `"douyin"`） |
+| `availableChannels` | `string[]` | 可选。汽水音乐可切换的解析通道列表（如 `["qishui", "douyin"]`） |
 | `createTime` | `string` | 可选。歌单创建时间，标准格式 `YYYY-MM-DD HH:mm:ss`（或 ISO-8601） |
 | `updateTime` | `string` | 可选。歌单最后更新时间，标准格式 `YYYY-MM-DD HH:mm:ss` |
 | `totalDuration` | `string` | 可选。歌单曲目总时长格式化文本（如 `"3 小时 45 分钟"`） |
@@ -62,7 +65,7 @@ PlaylistOut 的核心使命是**“采集和交换通用歌单数据”**，同�
 ### 3. 标准歌曲对象规范 (Canonical Track Schema)
 
 标准歌曲对象输出时按照以下推荐键顺序排列，确保数据稳定、整洁：
-`index → title → artist → album → id → isrc → durationMs → releaseDate → trackNumber → discNumber → sourceUrl → playbackUrl → coverUrl → isOriginalSound → isVip → isAvailable → status → statusText → maxQuality → mvId → mvUrl → bilibili → youtube`
+`index → title → artist → album → appleStorefront → id → isrc → durationMs → releaseDate → trackNumber → discNumber → sourceUrl → playbackUrl → coverUrl → isOriginalSound → isVip → isAvailable → status → statusText → maxQuality → mvId → mvUrl → bilibili → youtube`
 
 | 字段名 | 类型 | 说明与格式 |
 |---|---|---|
@@ -70,6 +73,7 @@ PlaylistOut 的核心使命是**“采集和交换通用歌单数据”**，同�
 | `title` | `string` | **必填**。歌曲标题（B 站音源为视频标题或对应分 P 标题），必须来自真实数据，不允许猜测 |
 | `artist` | `string` | **必填**。唯一的歌手/创作者字段（字符串）。多位歌手统一使用 `, ` 连接（如 `"周杰伦, 阿信"`）；B 站音源为 UP 主昵称。**不得再输出 `artists`、`artistList`、`author` 等同义字段** |
 | `album` | `string` | 可选。专辑名称（纯字符串）。B 站多 P 视频若有主视频标题（`mainTrackTitle`）可映射至此；若无可靠专辑信息（如短视频原声、单 P 视频），直接省略，不写空字符串，不伪造“未知专辑”。**不再保留 `albumObj`** |
+| `appleStorefront` | `object` | 可选。仅 Apple Music 启用默认原名优先（`appleNames=original`）且原名替换了地区名时输出，保留替换前的链接地区名称：`{ title: string, artist: string, album?: string }` |
 | `id` | `string` | 可选。来源平台主要 ID（QQ 优先 song MID，网易为歌曲 ID，酷狗为主 Hash，汽水为曲目 ID，B 站单 P 为 `bvid`、多 P 带 `cid` 时为 `${bvid}_${cid}`，YouTube 为 11 位 `videoId`） |
 | `isrc` | `string` | 可选。国际标准录音制品编码（ISRC）。仅当上游原始响应中可靠存在时输出，不额外网络请求。**取代旧版 `rawIds.isrc`** |
 | `durationMs` | `number` | 可选。歌曲时长，统一使用毫秒整数（如 `269000` 表示 4 分 29 秒） |

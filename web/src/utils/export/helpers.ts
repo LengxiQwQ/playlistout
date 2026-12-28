@@ -1,9 +1,41 @@
 import { getPlatformName } from '../platform';
 
+export const DOMESTIC_PLAYER_EXPORT_PLATFORMS = [
+  'qqmusic',
+  'qq',
+  'netease',
+  '163',
+  'kugou',
+  'kuwo',
+  'migu',
+] as const;
+
+export function isDomesticPlayerExportPlatform(platform?: string): boolean {
+  if (!platform) return false;
+  return (DOMESTIC_PLAYER_EXPORT_PLATFORMS as readonly string[]).includes(platform.toLowerCase());
+}
+
+/**
+ * Returns true when a playlist only contains a subset of its tracks
+ * (explicit partial/preview retrieval mode or fewer loaded tracks than total).
+ */
+export function isPartialPlaylist(playlist: {
+  tracks: { length: number };
+  trackCount: number;
+  retrieval?: { mode?: string };
+}): boolean {
+  return (
+    playlist.tracks.length < playlist.trackCount ||
+    playlist.retrieval?.mode === 'partial' ||
+    playlist.retrieval?.mode === 'preview'
+  );
+}
+
 /**
  * Windows / macOS / Linux filename sanitization.
  * Replaces invalid characters (< > : " / \ | ? *) with empty or space,
- * handles reserved Windows device names, trims whitespace and dots,
+ * handles reserved Windows device names (including dotted forms like CON.txt),
+ * trims whitespace and dots (including after length truncation),
  * and limits length safely.
  */
 export function sanitizeFilename(name: string, fallback: string = 'playlist'): string {
@@ -18,18 +50,22 @@ export function sanitizeFilename(name: string, fallback: string = 'playlist'): s
   // Collapse multiple spaces
   clean = clean.replace(/\s+/g, ' ').trim();
 
-  // Strip leading and trailing dots
-  clean = clean.replace(/^\.+|\.+$/g, '');
+  // Strip leading and trailing dots/whitespace
+  clean = clean.replace(/^[\s.]+|[\s.]+$/g, '');
 
-  // Check Windows reserved names
-  const reservedRegex = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
-  if (reservedRegex.test(clean)) {
-    clean = `${clean}_file`;
+  // Cap length to 100 characters to prevent path length issues,
+  // then strip trailing dots/whitespace introduced by truncation
+  if (clean.length > 100) {
+    clean = clean.substring(0, 100).replace(/[\s.]+$/g, '');
   }
 
-  // Cap length to 100 characters to prevent path length issues
-  if (clean.length > 100) {
-    clean = clean.substring(0, 100).trim();
+  // Check Windows reserved device names (including dotted variants like CON.txt or nul.json)
+  const reservedRegex = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i;
+  if (reservedRegex.test(clean)) {
+    clean = clean.replace(/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?=\.|$)/i, '$1_file');
+    if (clean.length > 100) {
+      clean = clean.substring(0, 100).replace(/[\s.]+$/g, '');
+    }
   }
 
   return clean || fallback;
@@ -189,9 +225,12 @@ export function formatTotalDuration(tracks: { durationMs?: number }[]): string {
  * Returns user-friendly status text for a track.
  */
 export function getTrackStatusText(track: { statusText?: string; isAvailable?: boolean; status?: string }): string {
+  if (track.status === 'geo_blocked') return '仅海外受限';
   if (track.isAvailable === false || track.status === 'unplayable') return '下架/无版权';
   if (track.status === 'paid') return '付费专辑';
-  if (track.statusText && track.statusText !== '仅海外受限') return track.statusText;
+  if (track.status === 'vip') return 'VIP专享';
+  if (track.status === 'unknown') return '未知';
+  if (track.statusText) return track.statusText;
   return '正常';
 }
 

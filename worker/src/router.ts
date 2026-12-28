@@ -135,7 +135,39 @@ app.all('/api/internal/quarantine', (c) => {
   return handleInternalQuarantine(req, c.env, headers, constantTimeCompare, ctx);
 });
 
-// 4. 404 for unrecognized paths
+// 4. Global unhandled error fallback (sanitized JSON 500 + standard security & CORS headers)
+app.onError((err, c) => {
+  console.error('[Worker Unhandled Error]', err instanceof Error ? err.message : String(err));
+  const req = c.req.raw;
+  let pathname = '/';
+  try {
+    pathname = new URL(req.url).pathname;
+  } catch {
+    pathname = '/';
+  }
+  const responseHeaders = getStandardResponseHeaders(req, pathname, {
+    isDevelopment: c.env?.ENVIRONMENT === 'development',
+  });
+  return new Response(
+    JSON.stringify({
+      success: false,
+      error: {
+        code: 'INTERNAL_ERROR',
+        message: 'An unexpected internal error occurred.',
+      },
+    }),
+    {
+      status: 500,
+      headers: {
+        'Content-Type': 'application/json',
+        'Cache-Control': 'no-store',
+        ...responseHeaders,
+      },
+    },
+  );
+});
+
+// 5. 404 for unrecognized paths
 app.notFound((c) => {
   const req = c.req.raw;
   const url = new URL(req.url);

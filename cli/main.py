@@ -10,9 +10,11 @@ and YouTube Music.
 import os
 import re
 import sys
+import json
 import time
 import argparse
 from typing import Optional, List
+import requests
 
 # 确保项目根目录与 cli 目录在 sys.path 中
 _CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -304,6 +306,15 @@ def main():
     has_token = bool(args.token)
     has_userid = bool(args.userid)
 
+    # 提前计算：是否为酷狗 Headless 用户歌单模式（-p kugou --user 且无 positional input，
+    # 或未传 -p 但同时传了 --user 与酷狗凭证 --token/--userid）
+    is_headless_kugou_user = bool(
+        getattr(args, "user", False)
+        and not raw_input
+        and (plt_id == "kugou" or (plt_id is None and (has_token or has_userid)))
+    )
+    has_operation_target = bool(raw_input or is_headless_kugou_user)
+
     # ─────────────────────────────────────────────────────────────
     # 酷狗登录凭证与身份管理 (纯命令行优先，严格隔离交互菜单)
     # ─────────────────────────────────────────────────────────────
@@ -312,16 +323,16 @@ def main():
         kugou_adapter = PlatformRegistry.get("kugou")
         if kugou_adapter:
             kugou_adapter.handle_interactive("logout")
-            if not raw_input:
+            if not has_operation_target:
                 return
 
     # 2. 处理纯命令行非交互式凭证配置与在线验活
     # 触发条件：
-    # - 传入了 --token 与 --userid 且没有提供待导出歌单链接/ID (纯凭证配置指令)
+    # - 传入了 --token 与 --userid 且没有待执行的导出目标（纯凭证配置指令；带 --user 时用于单次批量导出，不覆写全局配置）
     # - 或显式指定了 --save-auth
     # - 或显式指定了 --login 并同时提供了 --token / --userid
     should_configure_auth = (
-        (has_token and has_userid and not raw_input)
+        (has_token and has_userid and not has_operation_target)
         or (has_token and has_userid and getattr(args, "save_auth", False))
         or (args.login and (has_token or has_userid))
     )
@@ -337,7 +348,7 @@ def main():
             print(f"✓ 酷狗凭证校验成功！{msg}")
             if auth_path:
                 print(f"✓ 登录凭证已安全保存至: {auth_path}")
-            if not raw_input:
+            if not has_operation_target:
                 return
         else:
             print(f"× 酷狗凭证校验失败：{msg}", file=sys.stderr)
@@ -348,19 +359,19 @@ def main():
         print("× 酷狗登录凭证需要成对传入 --token 与 --userid。", file=sys.stderr)
         sys.exit(2)
 
-    # 4. 处理显式 --login 且未传凭据 (调出终端扫码登录菜单)
+    # 4. 处理显式 --login 且未传凭据 (调出终端扫码登录菜单；非 TTY 返回退出码 2)
     if args.login:
+        if not (sys.stdin and hasattr(sys.stdin, "isatty") and sys.stdin.isatty()):
+            print("× 非交互终端环境下无法调出扫码登录，请使用 --token 与 --userid 传入凭证。", file=sys.stderr)
+            sys.exit(2)
         kugou_adapter = PlatformRegistry.get("kugou")
         if kugou_adapter:
             kugou_adapter.handle_interactive("login")
-            if not raw_input:
+            if not has_operation_target:
                 return
 
     output_dir = resolve_output_dir(args.output_dir)
     reveal_folder = not args.no_open
-
-    # 检查是否为酷狗 Headless 用户歌单模式 (通过 -p kugou --user 且无需额外提供 input)
-    is_headless_kugou_user = bool(getattr(args, "user", False) and plt_id == "kugou" and not raw_input)
 
     # 严格校验：若显式传了 --user 但未提供输入目标且非已登录酷狗，报错提示并退出
     if getattr(args, "user", False) and not raw_input and not is_headless_kugou_user:
@@ -497,6 +508,7 @@ def main():
                 interactive=False,
                 selection_input=args.selection,
                 reveal_folder_flag=reveal_folder,
+                reverse_order=args.reverse,
                 token=args.token,
                 userid=args.userid,
             )
@@ -519,10 +531,13 @@ def main():
                 allow_interactive=False,
                 **({"apple_names": args.apple_names or "original"} if adapter.platform_id == "applemusic" else {}),
             )
-        except ValueError as ve:
+        except (ValueError, RuntimeError, requests.RequestException, KeyError, json.JSONDecodeError) as fetch_err:
             pl_latency = int((time.time() - t_pl_start) * 1000)
             report_resolve(adapter.platform_id, "failure", latency_ms=pl_latency, failure_code="upstream_error")
-            print(f"❌ 获取歌单失败：{ve}", file=sys.stderr)
+            if args.debug or os.environ.get("PLAYLISTOUT_DEBUG"):
+                import traceback
+                traceback.print_exc()
+            print(f"❌ 获取歌单失败：{fetch_err}", file=sys.stderr)
             sys.exit(1)
         pl_latency = int((time.time() - t_pl_start) * 1000)
         if not playlist or not playlist.tracks:
@@ -785,6 +800,7 @@ def main():
                         interactive=True,
                         selection_input=args.selection,
                         reveal_folder_flag=reveal_folder,
+                        reverse_order=args.reverse,
                         token=args.token,
                         userid=args.userid,
                     )
@@ -802,10 +818,13 @@ def main():
                         allow_interactive=True,
                         **({"apple_names": apple_names} if target_adapter.platform_id == "applemusic" else {}),
                     )
-                except ValueError as ve:
+                except (ValueError, RuntimeError, requests.RequestException, KeyError, json.JSONDecodeError) as fetch_err:
                     ipl_lat = int((time.time() - t_ipl_start) * 1000)
                     report_resolve(target_adapter.platform_id, "failure", latency_ms=ipl_lat, failure_code="upstream_error")
-                    err_msg = f"\n❌ 获取歌单失败：{ve}"
+                    if args.debug or os.environ.get("PLAYLISTOUT_DEBUG"):
+                        import traceback
+                        traceback.print_exc()
+                    err_msg = f"\n❌ 获取歌单失败：{fetch_err}"
                     print(color_red(err_msg) if supports_color() else err_msg)
                     print("")
                     continue
@@ -899,12 +918,11 @@ def run_cli_entry():
         code = se.code if isinstance(se.code, int) else (0 if se.code is None else 1)
         if code == 0:
             keep_console_alive_on_exit()
-        elif sys.platform == "win32" and sys.stdin and sys.stdin.isatty():
-            if len(sys.argv) <= 1 and code != 0:
-                try:
-                    input("\n按回车键关闭窗口...")
-                except Exception:
-                    pass
+        elif is_standalone_console() and len(sys.argv) <= 1 and code != 0:
+            try:
+                input("\n按回车键关闭窗口...")
+            except Exception:
+                pass
         sys.exit(code)
     except (KeyboardInterrupt, EOFError):
         print_exit_banner()
@@ -918,12 +936,11 @@ def run_cli_entry():
         else:
             print(f"\n× 程序发生异常：{e}", file=sys.stderr)
 
-        if sys.platform == "win32" and sys.stdin and sys.stdin.isatty():
-            if len(sys.argv) <= 1:
-                try:
-                    input("\n按回车键关闭窗口...")
-                except Exception:
-                    pass
+        if is_standalone_console() and len(sys.argv) <= 1:
+            try:
+                input("\n按回车键关闭窗口...")
+            except Exception:
+                pass
         sys.exit(1)
 
 

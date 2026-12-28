@@ -342,7 +342,17 @@ def compute_running_days(launched_at: str | None = None, today: dt.date | None =
 
 def format_platform_shares(by_platform: dict, lang: str) -> str:
     """Render every platform returned by the Worker; never silently drop a supported provider."""
-    preferred = ["qqmusic", "netease", "kugou", "kuwo", "qishui", "migu"]
+    preferred = [
+        "qqmusic",
+        "netease",
+        "kugou",
+        "kuwo",
+        "qishui",
+        "migu",
+        "spotify",
+        "applemusic",
+        "ytmusic",
+    ]
     labels = {
         "zh": {
             "qqmusic": "QQ 音乐",
@@ -351,6 +361,9 @@ def format_platform_shares(by_platform: dict, lang: str) -> str:
             "kuwo": "酷我音乐",
             "qishui": "汽水音乐",
             "migu": "咪咕音乐",
+            "spotify": "Spotify",
+            "applemusic": "Apple Music",
+            "ytmusic": "YouTube Music",
         },
         "en": {
             "qqmusic": "QQ Music",
@@ -359,6 +372,9 @@ def format_platform_shares(by_platform: dict, lang: str) -> str:
             "kuwo": "Kuwo Music",
             "qishui": "QiShui Music",
             "migu": "Migu Music",
+            "spotify": "Spotify",
+            "applemusic": "Apple Music",
+            "ytmusic": "YouTube Music",
         },
     }
 
@@ -646,7 +662,7 @@ def render_website_section(stats: dict, updated_at: str, lang: str) -> str:
     # 导出格式偏好分布（区分纯中文与纯英文）
     breakdown = stats.get("exportFormatsBreakdown") or {}
     total_export_fmt = sum(breakdown.values()) or 1
-    fmt_order = ["xlsx", "json", "txt", "csv", "m3u8"]
+    fmt_order = ["xlsx", "json", "txt", "csv", "m3u8", "markdown"]
     if lang == "zh":
         fmt_labels = {
             "xlsx": "Excel 表格 (.xlsx)",
@@ -654,6 +670,7 @@ def render_website_section(stats: dict, updated_at: str, lang: str) -> str:
             "csv": "CSV 表格",
             "json": "JSON 数据",
             "m3u8": "M3U8 歌单",
+            "markdown": "Markdown (.md)",
         }
     else:
         fmt_labels = {
@@ -662,6 +679,7 @@ def render_website_section(stats: dict, updated_at: str, lang: str) -> str:
             "csv": "CSV",
             "json": "JSON",
             "m3u8": "M3U8",
+            "markdown": "Markdown (.md)",
         }
 
     fmt_parts = []

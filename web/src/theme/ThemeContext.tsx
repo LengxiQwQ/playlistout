@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import type { ThemeMode, ResolvedTheme, PaletteTone, ThemeContextValue } from './types';
 
 export const THEME_STORAGE_KEY = 'playlistout-theme';
@@ -53,6 +53,7 @@ export const ThemeProvider: React.FC<{
   const [theme, setThemeState] = useState<ThemeMode>(() => defaultTheme || getInitialTheme());
   const [palette, setPaletteState] = useState<PaletteTone>(() => defaultPalette || getInitialPalette());
   const [systemTheme, setSystemTheme] = useState<ResolvedTheme>(() => getSystemTheme());
+  const hasMountedRef = useRef(false);
 
   // Listen to system preference changes
   useEffect(() => {
@@ -93,18 +94,43 @@ export const ThemeProvider: React.FC<{
     if (typeof document === 'undefined') return;
 
     const root = document.documentElement;
+    const isSwitch = hasMountedRef.current;
+    hasMountedRef.current = true;
+
+    let raf1: number | null = null;
+    let raf2: number | null = null;
+
+    if (isSwitch) {
+      root.classList.add('theme-switching');
+    }
+
     root.dataset.theme = resolvedTheme;
     root.dataset.themeMode = theme;
     root.dataset.palette = palette;
     root.style.colorScheme = resolvedTheme;
 
-    // Synchronize browser header color
+    // Synchronize browser header color with active palette's computed --bg-page
     const metaTheme = document.querySelector('meta[name="theme-color"]');
-    const metaColor = getComputedStyle(root)
-      .getPropertyValue(resolvedTheme === 'dark' ? '--theme-meta-dark' : '--theme-meta-light')
-      .trim();
+    const computed = getComputedStyle(root);
+    const metaColor =
+      computed.getPropertyValue('--bg-page').trim() ||
+      computed
+        .getPropertyValue(resolvedTheme === 'dark' ? '--theme-meta-dark' : '--theme-meta-light')
+        .trim();
     if (metaTheme && metaColor) {
       metaTheme.setAttribute('content', metaColor);
+    }
+
+    if (isSwitch) {
+      if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+        raf1 = window.requestAnimationFrame(() => {
+          raf2 = window.requestAnimationFrame(() => {
+            root.classList.remove('theme-switching');
+          });
+        });
+      } else {
+        root.classList.remove('theme-switching');
+      }
     }
 
     try {
@@ -113,6 +139,12 @@ export const ThemeProvider: React.FC<{
     } catch {
       // Ignore storage errors in restricted environments
     }
+
+    return () => {
+      if (raf1 !== null && typeof window !== 'undefined') window.cancelAnimationFrame(raf1);
+      if (raf2 !== null && typeof window !== 'undefined') window.cancelAnimationFrame(raf2);
+      root.classList.remove('theme-switching');
+    };
   }, [theme, resolvedTheme, palette]);
 
   const setTheme = useCallback((mode: ThemeMode) => {

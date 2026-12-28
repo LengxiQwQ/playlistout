@@ -8,38 +8,42 @@ import {
   formatTimestamp,
   formatTotalDuration,
   getTrackStatusText,
+  isPartialPlaylist,
 } from '../helpers';
 
 /**
- * Generates normalized JSON export representation.
- * Creation time first, Export time second (adjacent).
+ * Generates normalized JSON export representation aligned with Canonical JSON Schema.
  * Kept faithful to source text without formula injection escaping.
  */
 export function generateJSON(playlist: Playlist): string {
-  const isPartial =
-    playlist.tracks.length < playlist.trackCount || playlist.retrieval?.mode === 'partial';
+  const isPartial = isPartialPlaylist(playlist);
   const createdStr = formatTimestamp(playlist.createTime) || undefined;
   const exportedStr = formatDateTime();
   const updatedStr = formatTimestamp(playlist.updateTime) || undefined;
   const durationStr = formatTotalDuration(playlist.tracks) || undefined;
   const loadedDurationMs = playlist.tracks.reduce((acc: number, t: Track) => acc + (t.durationMs || 0), 0);
   const sourceUrl = getPlatformPlaylistUrl(playlist.platform, playlist.id, playlist.sourceUrl);
+  const retrieval =
+    playlist.retrieval && Object.values(playlist.retrieval).some((v) => v !== undefined)
+      ? playlist.retrieval
+      : undefined;
 
   const exportPayload = {
-    createTime: createdStr,
-    exportedAt: exportedStr,
-    generator: 'Playlist Out',
+    generator: 'PlaylistOut',
     generatorUrl: 'https://playlistout.lengxiqwq.com',
+    exportedFrom: 'PlaylistOutWeb',
+    exportedAt: exportedStr,
     name: playlist.name,
     creator: playlist.creator || undefined,
     coverUrl: playlist.coverUrl || undefined,
-    updateTime: updatedStr,
     platform: playlist.platform,
     id: playlist.id,
     sourceUrl: sourceUrl || undefined,
     trackCount: playlist.trackCount,
     loadedTrackCount: playlist.tracks.length,
     isPartial,
+    createTime: createdStr,
+    updateTime: updatedStr,
     totalDuration: isPartial ? undefined : durationStr,
     totalDurationMs: isPartial ? undefined : loadedDurationMs,
     loadedDuration: durationStr,
@@ -47,6 +51,7 @@ export function generateJSON(playlist: Playlist): string {
     playCount: playlist.playCount || undefined,
     tags: playlist.tags && playlist.tags.length > 0 ? playlist.tags : undefined,
     description: playlist.description ? playlist.description : undefined,
+    ...(retrieval ? { retrieval } : {}),
     ...(playlist.youtube ? { youtube: playlist.youtube } : {}),
     tracks: playlist.tracks.map((t: Track) => ({
       index: t.index,

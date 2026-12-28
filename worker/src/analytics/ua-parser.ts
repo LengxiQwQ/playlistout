@@ -9,6 +9,12 @@
  */
 
 import type { DeviceClass, BrowserFamily, OsFamily } from './types';
+import { REGISTERED_PLUGIN_ID_SET } from './generated/registered-plugins';
+
+const REGISTERED_PLUGIN_BROWSER_IDS: ReadonlySet<string> = new Set([
+  ...REGISTERED_PLUGIN_ID_SET,
+  'bbplayer',
+]);
 
 export interface ParsedUA {
   deviceClass: DeviceClass;
@@ -54,34 +60,28 @@ function classifyDevice(ua: string): DeviceClass {
 }
 
 /**
- * Recognizes first-party player plugin runtimes: PlaylistOut-<PlayerId>/<version>.
- * Returns the stable browser-family token `plugin:<player-id>`, or null.
- * Identity itself comes from the attribution headers/channel, not from this token.
+ * Recognizes registered first-party player plugin / ecosystem runtimes:
+ * PlaylistOut-<RegisteredId>/<version>.
+ * Returns the stable finite browser-family token `plugin:<id>`, or null for unregistered UAs
+ * so attacker-controlled tokens can never enter analytics primary keys.
  */
 export function parsePluginBrowserFamily(rawUA: string | null): string | null {
   if (!rawUA) return null;
   const match = rawUA.match(/^\s*PlaylistOut-([a-z0-9]+(?:-[a-z0-9]+)*)\//i);
-  return match ? `plugin:${match[1].toLowerCase()}` : null;
-}
-
-function isPlausibleBrowserToken(token: string): boolean {
-  if (!/^[a-z][a-z0-9_-]{2,24}$/.test(token)) return false;
-  const digitCount = (token.match(/\d/g) || []).length;
-  if (digitCount > 2) return false;
-  if (/^[0-9a-f]{8,}$/.test(token)) return false;
-  return true;
+  if (!match) return null;
+  const candidateId = match[1].toLowerCase();
+  return REGISTERED_PLUGIN_BROWSER_IDS.has(candidateId) ? `plugin:${candidateId}` : null;
 }
 
 /**
- * Classifies the browser family with comprehensive domestic/global detection
- * and dynamic fallback for unlisted browsers.
+ * Classifies the browser family strictly into a static finite enumeration.
+ * Never writes dynamic/arbitrary UA tokens into analytics primary keys.
  */
 export function classifyBrowser(rawUA: string): BrowserFamily {
   const ua = rawUA.trim();
   if (!ua) return 'other';
 
-  // 0. First-party player plugin runtimes win over generic discovery so their
-  // browser-family token is stable across versions (e.g. plugin:musicfree).
+  // 0. Registered first-party player plugin runtimes win over generic browsers.
   const pluginFamily = parsePluginBrowserFamily(ua);
   if (pluginFamily) return pluginFamily as BrowserFamily;
 
@@ -128,49 +128,7 @@ export function classifyBrowser(rawUA: string): BrowserFamily {
   if (/duckduckgo/i.test(ua)) return 'duckduckgo';
   if (/firefox\/\d|fxios\/\d/i.test(ua)) return 'firefox';
 
-  // 4. Dynamic Browser Discovery (Catch unlisted custom browsers before standard Chrome/Safari)
-  // 4a. Explicit *browser or *explorer pattern (e.g. AlohaBrowser, SoulBrowser, WhaleBrowser)
-  const explicitBrowserMatch = ua.match(/\b([a-z0-9_-]+(?:browser|explorer))[\/\s]?\d*/i);
-  if (explicitBrowserMatch && explicitBrowserMatch[1]) {
-    const rawName = explicitBrowserMatch[1].toLowerCase().replace(/[-_]+/g, '_');
-    if (rawName !== 'browser' && rawName !== 'explorer' && isPlausibleBrowserToken(rawName)) {
-      return rawName;
-    }
-  }
-
-  // 4b. Trailing product token after Safari in Chromium-based browsers (e.g. Safari/537.36 Waterfox/115.0, Kiwi/116.0)
-  const trailingMatch = ua.match(/safari\/[\d\.]+\s+([a-z0-9_-]+)\/[\d\.]+/i);
-  if (trailingMatch && trailingMatch[1]) {
-    const candidate = trailingMatch[1].toLowerCase().replace(/[-_]+/g, '_');
-    const IGNORE_TRAIL = new Set([
-      'mobile',
-      'version',
-      'khtml',
-      'gecko',
-      'silently',
-      'wv',
-      'build',
-      'crios',
-      'safari',
-      'chrome',
-      'webkit',
-    ]);
-    if (!IGNORE_TRAIL.has(candidate) && isPlausibleBrowserToken(candidate)) {
-      return candidate;
-    }
-  }
-
-  // 4c. Standalone client token (e.g. CustomApp/1.0)
-  const standaloneMatch = ua.match(/^([a-z0-9_-]+)\/[\d\.]+/i);
-  if (standaloneMatch && standaloneMatch[1]) {
-    const cand = standaloneMatch[1].toLowerCase().replace(/[-_]+/g, '_');
-    const IGNORE_STANDALONE = new Set(['mozilla', 'opera', 'dalvik']);
-    if (!IGNORE_STANDALONE.has(cand) && isPlausibleBrowserToken(cand)) {
-      return cand;
-    }
-  }
-
-  // 5. Standard Chrome vs Safari
+  // 4. Standard Chrome vs Safari
   if (/chrom(e|ium)\/\d|crios\/\d/i.test(ua)) return 'chrome';
   if (/safari\/\d/i.test(ua)) return 'safari';
 

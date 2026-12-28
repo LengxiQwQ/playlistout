@@ -7,7 +7,7 @@ Integrates Qishui / Douyin Music (qishui.douyin.com / qishui.com) into the unifi
 
 from typing import Optional
 
-from .base import BasePlatformAdapter
+from .base import BasePlatformAdapter, resolve_track_status
 from .registry import register_platform
 from ..core.models import NormalizedPlaylist, NormalizedTrack
 
@@ -52,8 +52,7 @@ class QishuiAdapter(BasePlatformAdapter):
             dt_ms = t[7] if len(t) > 7 and isinstance(t[7], (int, float)) and t[7] > 0 else None
             release_date = t[8] if len(t) > 8 else None
 
-            is_vip = (status_text == "VIP专享")
-            is_avail = (status_text != "下架/无版权")
+            status, is_avail, is_vip, norm_status_text = resolve_track_status(status_text)
             source_url = f"https://music.douyin.com/qishui/share/track?track_id={tid}" if tid else None
 
             tracks.append(
@@ -69,8 +68,8 @@ class QishuiAdapter(BasePlatformAdapter):
                     release_date=release_date,
                     is_available=is_avail,
                     is_vip=is_vip,
-                    status="unplayable" if not is_avail else ("vip" if is_vip else "playable"),
-                    status_text=status_text or "正常",
+                    status=status,
+                    status_text=norm_status_text,
                     source_url=source_url,
                 )
             )

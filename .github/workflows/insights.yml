@@ -1,7 +1,7 @@
 # insights.yml — 每天抓取 GitHub Traffic 数据并永久存档，防止 14 天窗口过期丢失
 # insights.yml — Daily GitHub traffic archive: preserve Insights data beyond GitHub's 14-day window
 #
-# 触发：每天 UTC 02:17 定时 + 手动触发（Actions 页 → Run workflow）
+# 触发：每天 UTC 02:37 定时 + 手动触发（Actions 页 → Run workflow）
 # 读取：TRAFFIC_TOKEN / WINGET_TOKEN（具有 public_repo/repo 权限，GITHUB_TOKEN 无法访问 traffic API）
 # 提交：用自动 GITHUB_TOKEN 推回仓库；commit 带 [skip ci]，避免触发其他工作流白跑
 #
@@ -14,7 +14,7 @@ name: Repository Insights / 仓库洞察
 
 on:
   schedule:
-    - cron: '17 2 * * *'   # 每天 UTC 02:17（错开整点，避免与其他任务挤）
+    - cron: '37 2 * * *'   # 每天 UTC 02:37（错开整点与 live-acceptance.yml 定时任务）
   workflow_dispatch:
 
 permissions:
@@ -33,15 +33,21 @@ jobs:
       - name: Checkout / 拉取代码
         uses: actions/checkout@v7
 
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.14.7'
+
       - name: Collect traffic & render / 抓取、归档、渲染
         env:
           TRAFFIC_TOKEN: ${{ secrets.TRAFFIC_TOKEN || secrets.WINGET_TOKEN }}
           GITHUB_REPOSITORY: ${{ github.repository }}
-        run: python3 scripts/utils/collect.py
+        run: python scripts/utils/collect.py
 
       - name: Commit & push / 提交并存档
         shell: bash
         run: |
+          set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add insights/ README.md
@@ -50,5 +56,5 @@ jobs:
             exit 0
           fi
           git commit -m "chore(insights): update repository traffic data [skip ci]"
-          git pull --rebase origin "$GITHUB_REF_NAME" || true
+          git pull --rebase origin "$GITHUB_REF_NAME"
           git push

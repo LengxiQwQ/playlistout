@@ -363,9 +363,10 @@ def test_cli_all_five_formats_exported(tmp_path):
 
 
 def test_cli_kugou_login_logout_flags():
-    # 测试 --login
+    # 测试 --login (TTY 终端环境)
     test_args_login = ["main.py", "--login", "-p", "kugou"]
-    with patch.object(sys, "argv", test_args_login):
+    with patch.object(sys, "argv", test_args_login), \
+         patch("sys.stdin.isatty", return_value=True):
         with patch.object(PlatformRegistry.get("kugou"), "handle_interactive") as mock_interactive:
             main()
             mock_interactive.assert_called_once_with("login")

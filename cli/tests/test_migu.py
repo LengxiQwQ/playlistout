@@ -269,3 +269,55 @@ def test_migu_standalone_script_export(tmp_path):
     assert (tmp_path / "standalone_out" / f"{base_name}.json").exists()
     assert (tmp_path / "standalone_out" / f"{base_name}.txt").exists()
 
+
+def test_migu_rejects_non_playlist_urls_and_aligns_artists_and_formats(tmp_path):
+    """P1: extract_playlist_id 排除 /song/ /album/ /singer/；多歌手逗号空格分隔；支持 6 格式含 md 与倒序"""
+    from cli.migu.migu_playlist_export import (
+        get_playlist_info,
+        perform_export as migu_script_perform_export,
+    )
+
+    for non_pl in (
+        "https://music.migu.cn/v5/#/song/1004665871",
+        "https://music.migu.cn/v5/#/album/12345678",
+        "https://music.migu.cn/v5/#/singer/87654321",
+        "https://h5.nf.migu.cn/app/v4/p/share/song/index.html?id=1004665871",
+    ):
+        assert extract_playlist_id(non_pl) is None
+
+    mock_meta = {"title": "多歌手歌单", "ownerName": "咪咕作者"}
+    mock_page = {
+        "totalCount": 2,
+        "songList": [
+            {
+                "songName": "合唱一",
+                "singerList": [{"name": "周杰伦"}, {"name": "费玉清"}],
+                "album": "依然范特西",
+                "duration": 240,
+                "songId": "101",
+            },
+            {
+                "songName": "独唱二",
+                "singerList": [{"name": "林俊杰"}],
+                "album": "江南",
+                "duration": 220,
+                "songId": "102",
+            },
+        ],
+    }
+    with patch("cli.migu.migu_playlist_export.fetch_migu_meta", return_value=mock_meta), \
+         patch("cli.migu.migu_playlist_export.fetch_migu_page", return_value=mock_page):
+        info = get_playlist_info("236858196")
+        assert info is not None
+        assert info[1][0][1] == "周杰伦, 费玉清"
+
+    # 默认 6 格式含 md，支持倒序，0 返回空列表不导出
+    out_dir = str(tmp_path / "migu_all6")
+    assert migu_script_perform_export(info, output_dir=out_dir, formats="0", reveal_folder=False) == []
+    all6 = migu_script_perform_export(info, output_dir=out_dir, formats=None, reveal_folder=False, reverse_order=True)
+    assert len(all6) == 6
+    assert any(p.endswith(".md") for p in all6)
+    json_file = next(p for p in all6 if p.endswith(".json"))
+    data = json.loads(open(json_file, encoding="utf-8").read())
+    assert [t["title"] for t in data["tracks"]] == ["独唱二", "合唱一"]
+

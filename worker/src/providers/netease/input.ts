@@ -165,8 +165,8 @@ export async function extractNeteaseUserId(input: string): Promise<string | null
     const urlToParse = /^https?:\/\//i.test(cleanUrl) ? cleanUrl : `https://${cleanUrl}`;
     const parsed = new URL(urlToParse);
 
-    // Playlist URLs should never be parsed as user profile
-    if (parsed.pathname.includes('/playlist')) {
+    // Playlist and non-user music resource URLs (e.g. /song, /album) must never be parsed as user profiles
+    if (parsed.pathname.includes('/playlist') || NETEASE_NON_PLAYLIST_PATH_REGEX.test(parsed.pathname)) {
       return null;
     }
 
@@ -181,10 +181,15 @@ export async function extractNeteaseUserId(input: string): Promise<string | null
         return match[1];
       }
     }
+
+    return null;
   } catch {
-    // Ignore URL parse errors
+    // Ignore URL parse errors and fall back only for explicit /user/ snippets
   }
 
-  const match = resolved.match(/(?:user(?:\/home)?[?&]id=|[?&]id=)(\d{4,18})/i);
+  if (resolved.includes('/playlist') || NETEASE_NON_PLAYLIST_PATH_REGEX.test(resolved)) {
+    return null;
+  }
+  const match = resolved.match(/user(?:\/home)?(?:\/|[?&]id=)(\d{4,18})/i);
   return match ? match[1] : null;
 }

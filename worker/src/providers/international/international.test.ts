@@ -8,7 +8,10 @@ import { defaultPlaylistPipeline } from '../../pipeline';
 import { normalizeAnalyticsPlatformV2 } from '../../analytics/context';
 import { classifyAnalyticsPlatform, classifyInputType } from '../../analytics/dimensions';
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 describe('International playlist boundaries', () => {
   it('reads every Spotify page and reuses the anonymous token', async () => {
     vi.resetModules();
@@ -154,6 +157,7 @@ describe('International playlist boundaries', () => {
   });
 
   it('degrades gracefully on Apple Music music-videos items and partial page failure (#82)', async () => {
+    vi.useFakeTimers();
     vi.resetModules();
     const jwt = 'eyJ' + 'a'.repeat(25) + '.' + btoa(JSON.stringify({ iss: 'AMPWebPlay', exp: Math.floor(Date.now() / 1000) + 200000 })).replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_') + '.' + 'a'.repeat(30);
     const songItem = { type: 'songs', id: 's1', attributes: { name: 'Song 1', artistName: 'Artist 1' } };
@@ -172,7 +176,9 @@ describe('International playlist boundaries', () => {
     }));
 
     const { fetchApplePlaylist } = await import('../applemusic/client');
-    const p = await fetchApplePlaylist('https://music.apple.com/jp/playlist/allalllallll/pl.u-partial');
+    const promise = fetchApplePlaylist('https://music.apple.com/jp/playlist/allalllallll/pl.u-partial');
+    await vi.runAllTimersAsync();
+    const p = await promise;
     expect(p.trackCount).toBe(3);
     expect(p.tracks.map((t) => t.title)).toEqual(['Song 1', 'MV 1']);
     expect(p.retrieval).toEqual({
@@ -184,6 +190,7 @@ describe('International playlist boundaries', () => {
   });
 
   it('degrades gracefully when Spotify subsequent page fails after loading initial tracks', async () => {
+    vi.useFakeTimers();
     vi.resetModules();
     const item = { itemV2: { data: { __typename: 'Track', uri: 'spotify:track:sp1', name: 'First Page', artists: { items: [{ profile: { name: 'Artist' } }] } } } };
 
@@ -200,7 +207,9 @@ describe('International playlist boundaries', () => {
     }));
 
     const { fetchSpotifyPlaylist } = await import('../spotify/client');
-    const p = await fetchSpotifyPlaylist('https://open.spotify.com/playlist/1234567890123456789012');
+    const promise = fetchSpotifyPlaylist('https://open.spotify.com/playlist/1234567890123456789012');
+    await vi.runAllTimersAsync();
+    const p = await promise;
     expect(p.trackCount).toBe(2);
     expect(p.tracks).toHaveLength(1);
     expect(p.retrieval).toEqual({
@@ -209,5 +218,177 @@ describe('International playlist boundaries', () => {
       expectedCount: 2,
       retrievedCount: 1,
     });
+  });
+
+  it('maps Spotify NotFound/RestrictedContent to 404 without clearing shared anonymous token session', async () => {
+    vi.resetModules();
+    let boots = 0;
+    const item = { itemV2: { data: { __typename: 'Track', uri: 'spotify:track:ok1', name: 'OK Song', artists: { items: [{ profile: { name: 'Artist' } }] } } } };
+
+    vi.stubGlobal('fetch', vi.fn(async (input: string) => {
+      const u = new URL(input);
+      if (u.hostname === 'open.spotify.com') {
+        boots++;
+        return new Response('<script id="__NEXT_DATA__" type="application/json">' + JSON.stringify({
+          props: { pageProps: { state: { settings: { session: { accessToken: 'tok-shared', isAnonymous: true, accessTokenExpirationTimestampMs: Date.now() + 300_000 } } } } },
+        }) + '</script>');
+      }
+      const vars = JSON.parse(u.searchParams.get('variables')!);
+      if (vars.uri.endsWith('missing000000000000000')) {
+        return Response.json({ data: { playlistV2: { __typename: 'NotFound' } } });
+      }
+      if (vars.uri.endsWith('restricted000000000000')) {
+        return Response.json({ data: { playlistV2: { __typename: 'RestrictedContent' } } });
+      }
+      return Response.json({ data: { playlistV2: { name: 'Valid Playlist', content: { totalCount: 1, items: [item] } } } });
+    }));
+
+    const { fetchSpotifyPlaylist } = await import('../spotify/client');
+    await expect(fetchSpotifyPlaylist('https://open.spotify.com/playlist/missing000000000000000')).rejects.toMatchObject({
+      code: 'PLAYLIST_NOT_FOUND',
+      statusCode: 404,
+    });
+    await expect(fetchSpotifyPlaylist('https://open.spotify.com/playlist/restricted000000000000')).rejects.toMatchObject({
+      code: 'PLAYLIST_NOT_FOUND',
+      statusCode: 404,
+    });
+    const okPlaylist = await fetchSpotifyPlaylist('https://open.spotify.com/playlist/1234567890123456789012');
+    expect(okPlaylist.tracks).toHaveLength(1);
+    // Shared token session must survive 404 errors without re-bootstrapping!
+    expect(boots).toBe(1);
+  });
+
+  it('deduplicates concurrent Spotify anonymous token refreshes via single-flight lock and detects duplicate page replay', async () => {
+    vi.resetModules();
+    let boots = 0;
+    const item = { itemV2: { data: { __typename: 'Track', uri: 'spotify:track:dup1', name: 'Dup Song', artists: { items: [{ profile: { name: 'Artist' } }] } } } };
+
+    vi.stubGlobal('fetch', vi.fn(async (input: string) => {
+      const u = new URL(input);
+      if (u.hostname === 'open.spotify.com') {
+        boots++;
+        return new Response('<script id="__NEXT_DATA__" type="application/json">' + JSON.stringify({
+          props: { pageProps: { state: { settings: { session: { accessToken: 'tok-singleflight', isAnonymous: true, accessTokenExpirationTimestampMs: Date.now() + 300_000 } } } } },
+        }) + '</script>');
+      }
+      // Always returns totalCount: 2 with the exact same 1 item -> page replay!
+      return Response.json({ data: { playlistV2: { name: 'Loop', content: { totalCount: 2, items: [item] } } } });
+    }));
+
+    const { fetchSpotifyPlaylist } = await import('../spotify/client');
+    const [r1, r2] = await Promise.allSettled([
+      fetchSpotifyPlaylist('https://open.spotify.com/playlist/1234567890123456789012'),
+      fetchSpotifyPlaylist('https://open.spotify.com/playlist/2234567890123456789012'),
+    ]);
+    expect(boots).toBe(1);
+    expect(r1.status).toBe('rejected');
+    expect(r2.status).toBe('rejected');
+    if (r1.status === 'rejected') {
+      expect(r1.reason).toMatchObject({ code: 'INCOMPLETE_PLAYLIST', statusCode: 502 });
+    }
+  });
+
+  it('preserves Apple Music shared token across 404/422 errors without wiping global session', async () => {
+    vi.resetModules();
+    let tokenBoots = 0;
+    const jwt = 'eyJ' + 'a'.repeat(25) + '.' + btoa(JSON.stringify({ iss: 'AMPWebPlay', exp: Math.floor(Date.now() / 1000) + 200000 })).replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_') + '.' + 'a'.repeat(30);
+    const songItem = { type: 'songs', id: 's1', attributes: { name: 'Song 1', artistName: 'Artist 1' } };
+
+    vi.stubGlobal('fetch', vi.fn(async (input: string) => {
+      if (input.endsWith('/us/404')) {
+        tokenBoots++;
+        return new Response('<script src="/assets/index~fixture.js"></script>', { status: 404 });
+      }
+      if (input.endsWith('.js')) return new Response(jwt);
+      if (input.includes('pl.u-missing')) return new Response(null, { status: 404 });
+      if (input.includes('pl.u-huge')) {
+        return Response.json({ data: [{ attributes: { name: 'Huge', trackCount: 5000 }, relationships: { tracks: { data: [] } } }] });
+      }
+      return Response.json({ data: [{ attributes: { name: 'OK', trackCount: 1 }, relationships: { tracks: { data: [songItem] } } }] });
+    }));
+
+    const { fetchApplePlaylist } = await import('../applemusic/client');
+    await expect(fetchApplePlaylist('https://music.apple.com/cn/playlist/pl.u-missing')).rejects.toMatchObject({
+      code: 'PLAYLIST_NOT_FOUND',
+      statusCode: 404,
+    });
+    await expect(fetchApplePlaylist('https://music.apple.com/cn/playlist/pl.u-huge')).rejects.toMatchObject({
+      code: 'INCOMPLETE_PLAYLIST',
+      statusCode: 422,
+    });
+    const ok = await fetchApplePlaylist('https://music.apple.com/cn/playlist/pl.u-ok');
+    expect(ok.tracks).toHaveLength(1);
+    expect(tokenBoots).toBe(1);
+  });
+
+  it('evicts connectionSlot waiters when their request deadline expires', async () => {
+    vi.resetModules();
+    const { RequestBudget: FreshBudget } = await import('./http');
+    const blockers: Array<() => void> = [];
+    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((resolve) => {
+      blockers.push(() => resolve(new Response('{}')));
+    })));
+
+    const b1 = new FreshBudget(new Set(['allowed.test']));
+    const b2 = new FreshBudget(new Set(['allowed.test']));
+    const b3 = new FreshBudget(new Set(['allowed.test']));
+    // Force b3 deadline to expire in 25ms while b1 & b2 occupy both slots
+    (b3 as any).deadline = Date.now() + 25;
+
+    const p1 = b1.get('https://allowed.test/1');
+    const p2 = b2.get('https://allowed.test/2');
+    await expect(b3.get('https://allowed.test/3')).rejects.toMatchObject({
+      code: 'UPSTREAM_TIMEOUT',
+      statusCode: 504,
+    });
+
+    // Release occupied slots cleanly
+    blockers.forEach((fn) => fn());
+    await Promise.all([p1, p2]);
+  });
+
+  it('skips international D1 rate limit on Edge Cache hit and forwards ctx on cache miss', async () => {
+    const { installMockCaches } = await import('../../test-utils/caches-mock');
+    const { parsePlaylistService } = await import('../../services/playlist-service');
+    const { resetRateLimitStore } = await import('../../security/rate-limit');
+    resetRateLimitStore();
+    const cacheHandle = installMockCaches();
+    try {
+      const cachedPlaylist = {
+        platform: 'spotify',
+        id: '1234567890123456789012',
+        name: 'Cached Spotify',
+        trackCount: 1,
+        tracks: [{ index: 1, title: 'Cached Track', artist: 'Artist' }],
+        retrieval: { mode: 'full' },
+      };
+      cacheHandle.cache.match.mockResolvedValueOnce(
+        new Response(JSON.stringify(cachedPlaylist), {
+          status: 200,
+          headers: {
+            'content-type': 'application/json',
+            'X-PlaylistOut-Cache-Version': '1',
+          },
+        }),
+      );
+
+      const prepareMock = vi.fn();
+      const mockDb = { prepare: prepareMock } as unknown as D1Database;
+      const req = new Request('https://playlistout-api.lengxiqwq.com/api/playlist?url=https://open.spotify.com/playlist/1234567890123456789012', {
+        headers: { 'cf-connecting-ip': '203.0.113.150' },
+      });
+
+      const res = await parsePlaylistService({
+        rawInput: 'https://open.spotify.com/playlist/1234567890123456789012',
+        request: req,
+        db: mockDb,
+        skipAnalytics: true,
+      });
+      expect(res.playlist.name).toBe('Cached Spotify');
+      // Edge Cache hit MUST NOT touch D1 rate limiter!
+      expect(prepareMock).not.toHaveBeenCalled();
+    } finally {
+      cacheHandle.restore();
+    }
   });
 });

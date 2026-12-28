@@ -359,5 +359,99 @@ def test_netease_weibo_direct_share_multi_hop_redirect():
         assert pid == "13729122905"
 
 
+def test_detector_rejects_spoofed_domains_and_plain_youtube_urls():
+    """验证严格主机名匹配防 evil-163.com 欺骗、收紧 /s/ 短链规则、拦截无 list= 的普通 YouTube 链接"""
+    spoofed_urls = [
+        "https://evil-163.com/playlist?id=2756674066",
+        "https://music.163.com.evil.com/playlist?id=2756674066",
+        "https://evil-y.qq.com/n/ryqq/playlist/9044196528",
+        "https://evil-kugou.com/songlist/gcid_abc123/",
+        "https://evil-kuwo.cn/playlist_detail/2311665489",
+        "https://evil-migu.cn/v5/#/playlist/236858196",
+        "https://evil-qishui.com/share/playlist?playlist_id=7087507348697186339",
+        "https://evil.com/s/abcdef123",
+        "https://evil.com/?redirect=music.163.com/playlist?id=123",
+    ]
+    with patch("requests.request", side_effect=AssertionError("Must never issue HTTP requests for untrusted domains!")) as mock_req:
+        for url in spoofed_urls:
+            p, _ = SmartDetector.detect(url, resolve_redirect=True)
+            assert p == PlatformType.UNKNOWN, f"Spoofed URL must be UNKNOWN: {url}"
+        mock_req.assert_not_called()
+
+    # 用户主页域名防欺骗
+    assert extract_user_profile_target("https://evil-163.com/user/home?id=1825474783") is None
+    assert extract_user_profile_target("https://evil-y.qq.com/n/ryqq/profile/3197635836") is None
+    assert extract_user_profile_target("https://evil-kugou.com/user/detail?uid=12345678") is None
+
+    # 普通 YouTube 单视频/首页链接（无 list=）拦截为 UNKNOWN
+    for non_playlist_yt in (
+        "https://www.youtube.com/",
+        "https://music.youtube.com/",
+        "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+        "https://youtu.be/dQw4w9WgXcQ",
+        "https://music.youtube.com/watch?v=dQw4w9WgXcQ",
+        "https://www.youtube.com/playlist",
+    ):
+        p, _ = SmartDetector.detect(non_playlist_yt, resolve_redirect=False)
+        assert p == PlatformType.UNKNOWN, f"Non-playlist YouTube URL must be UNKNOWN: {non_playlist_yt}"
+
+    # 带有 list= 的 YouTube 歌单链接仍正常识别
+    for valid_yt in (
+        "https://music.youtube.com/playlist?list=PLrAlXlWqjN2test1234567890",
+        "https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=PLrAlXlWqjN2test1234567890",
+        "https://youtu.be/dQw4w9WgXcQ?list=PLrAlXlWqjN2test1234567890",
+    ):
+        p, _ = SmartDetector.detect(valid_yt, resolve_redirect=False)
+        assert p == PlatformType.YTMUSIC
+
+
+def test_resolve_shortlink_ssrf_protections():
+    """验证 cli.core.http.resolve_shortlink 逐跳协议/凭证/端口/主机白名单 SSRF 防护"""
+    from cli.core.http import resolve_shortlink, validate_shortlink_url
+
+    # 1. 首跳非法目标直接拦截，零 HTTP 请求
+    unsafe_initial = [
+        "http://127.0.0.1/s/admin",
+        "http://169.254.169.254/latest/meta-data/",
+        "https://evil.com/s/short",
+        "https://evil-163.com/playlist?id=123",
+        "https://user:pass@163cn.tv/abc",
+        "https://163cn.tv:8443/abc",
+        "http://163cn.tv:8080/abc",
+        "ftp://163cn.tv/abc",
+        "file:///etc/passwd",
+        "javascript:alert(1)",
+    ]
+    with patch("requests.request", side_effect=AssertionError("SSRF request must be blocked before network!")):
+        for bad_url in unsafe_initial:
+            assert validate_shortlink_url(bad_url) is False
+            res = resolve_shortlink(bad_url)
+            assert res == bad_url
+
+    # 2. 重定向跳向非法主机/协议/凭证/端口时立即中止，绝不跟进且绝不返回恶意 URL
+    malicious_locations = [
+        "http://169.254.169.254/latest/meta-data/",
+        "http://127.0.0.1:8080/internal",
+        "https://evil-163.com/playlist?id=999",
+        "file:///etc/passwd",
+        "https://user:pass@music.163.com/playlist?id=123",
+        "https://music.163.com:8443/playlist?id=123",
+    ]
+    for mal_loc in malicious_locations:
+        hop = MagicMock(status_code=302, headers={"Location": mal_loc})
+        with patch("requests.request", return_value=hop) as mock_req:
+            resolved = resolve_shortlink("https://163cn.tv/safeStart")
+            assert mock_req.call_count == 1
+            assert resolved == "https://163cn.tv/safeStart"
+            assert mal_loc not in resolved
+
+    # 3. 合法相对重定向正常展开
+    rel_hop = MagicMock(status_code=302, headers={"Location": "/playlist?id=2756674066"})
+    with patch("requests.request", return_value=rel_hop) as mock_req:
+        resolved = resolve_shortlink("https://music.163.com/share/test")
+        assert mock_req.call_count == 1
+        assert resolved == "https://music.163.com/playlist?id=2756674066"
+
+
 
 

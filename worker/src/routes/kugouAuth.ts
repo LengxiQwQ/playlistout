@@ -6,7 +6,7 @@ import {
   fetchKugouUserProfile,
 } from '../providers/kugou';
 import { ProviderError } from '../models/playlist';
-import { handleKugouLoginStream } from './kugouStream';
+import { handleKugouLoginStream, QRCODE_PATTERN } from './kugouStream';
 import { getStandardResponseHeaders, methodNotAllowed } from '../utils/response';
 import { extractClientAuth, getClientIp } from '../security/client-auth';
 import { checkRateLimit } from '../security/rate-limit';
@@ -66,13 +66,13 @@ kugouAuthRoutes.all('/kugou/login/qr', async (c) => {
       status: 200,
       headers: { 'Content-Type': 'application/json', ...NO_STORE_HEADERS, ...responseHeaders },
     });
-  } catch (err: unknown) {
+  } catch {
     return new Response(
       JSON.stringify({
         success: false,
         error: {
           code: 'UPSTREAM_ERROR',
-          message: err instanceof Error ? err.message : 'Failed to generate Kugou QR code',
+          message: 'Failed to generate Kugou QR code.',
         },
       }),
       { status: 502, headers: { 'Content-Type': 'application/json', ...NO_STORE_HEADERS, ...responseHeaders } },
@@ -93,12 +93,12 @@ kugouAuthRoutes.all('/kugou/login/check', async (c) => {
   const limited = rateLimitKugouRequest(request, responseHeaders, 60, 'kugou_check');
   if (limited) return limited;
 
-  const qrcode = url.searchParams.get('qrcode');
-  if (!qrcode) {
+  const qrcode = url.searchParams.get('qrcode') || '';
+  if (!QRCODE_PATTERN.test(qrcode)) {
     return new Response(
       JSON.stringify({
         success: false,
-        error: { code: 'INVALID_INPUT', message: 'Missing required query parameter: qrcode' },
+        error: { code: 'INVALID_INPUT', message: 'Missing or invalid qrcode parameter.' },
       }),
       { status: 400, headers: { 'Content-Type': 'application/json', ...NO_STORE_HEADERS, ...responseHeaders } },
     );
@@ -110,13 +110,13 @@ kugouAuthRoutes.all('/kugou/login/check', async (c) => {
       status: 200,
       headers: { 'Content-Type': 'application/json', ...NO_STORE_HEADERS, ...responseHeaders },
     });
-  } catch (err: unknown) {
+  } catch {
     return new Response(
       JSON.stringify({
         success: false,
         error: {
           code: 'UPSTREAM_ERROR',
-          message: err instanceof Error ? err.message : 'Failed to check Kugou QR status',
+          message: 'Failed to check Kugou QR status.',
         },
       }),
       { status: 502, headers: { 'Content-Type': 'application/json', ...NO_STORE_HEADERS, ...responseHeaders } },
@@ -183,6 +183,15 @@ kugouAuthRoutes.all('/kugou/auth/status', async (c) => {
       { status: 200, headers: { 'Content-Type': 'application/json', ...NO_STORE_HEADERS, ...responseHeaders } },
     );
   } catch (err: unknown) {
+    if (err instanceof ProviderError && err.code === 'INVALID_INPUT') {
+      return new Response(
+        JSON.stringify({
+          success: false,
+          error: { code: 'INVALID_INPUT', message: err.message },
+        }),
+        { status: 400, headers: { 'Content-Type': 'application/json', ...NO_STORE_HEADERS, ...responseHeaders } },
+      );
+    }
     if (
       err instanceof ProviderError &&
       (err.code === 'FORBIDDEN' || (err.details as any)?.authInvalid)
@@ -249,6 +258,15 @@ kugouAuthRoutes.all('/kugou/profile', async (c) => {
       { status: 200, headers: { 'Content-Type': 'application/json', ...NO_STORE_HEADERS, ...responseHeaders } },
     );
   } catch (err: unknown) {
+    if (err instanceof ProviderError && err.code === 'INVALID_INPUT') {
+      return new Response(
+        JSON.stringify({
+          success: false,
+          error: { code: 'INVALID_INPUT', message: err.message },
+        }),
+        { status: 400, headers: { 'Content-Type': 'application/json', ...NO_STORE_HEADERS, ...responseHeaders } },
+      );
+    }
     if (
       err instanceof ProviderError &&
       (err.code === 'FORBIDDEN' || (err.details as any)?.authInvalid)

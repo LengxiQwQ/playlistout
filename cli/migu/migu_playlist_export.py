@@ -118,6 +118,10 @@ def extract_playlist_id(text):
         if resolved:
             raw = resolved
 
+    # 排除明显的单曲、专辑、歌手页面链接（不含 /playlist 路径）
+    if re.search(r'/(?:song|album|singer)(?:/|\?|$)', raw, re.I) and not re.search(r'/playlist(?:/|\?|$)', raw, re.I):
+        return None
+
     # 3. 从 URL query 中匹配 id、playlistId 或 musicListId
     m = re.search(r'[?&](?:id|playlistId|playlist_id|musicListId)=(\d{4,20})', raw, re.I)
     if m:
@@ -256,7 +260,7 @@ def get_playlist_info(playlist_id):
     tracks = []
     for s in all_raw_songs:
         name = str(s.get('songName') or "未知歌曲").strip()
-        singers = " / ".join(str(singer.get('name') or "").strip() for singer in s.get('singerList') or [] if singer.get('name')) or "未知歌手"
+        singers = ", ".join(str(singer.get('name') or "").strip() for singer in s.get('singerList') or [] if singer.get('name')) or "未知歌手"
         album = str(s.get('album') or "").strip()
         dur_sec = int(s.get('duration') or 0)
         dur_str = f"{dur_sec // 60:02d}:{dur_sec % 60:02d}" if dur_sec > 0 else ""
@@ -303,7 +307,7 @@ def get_playlist_info(playlist_id):
     return MiguPlaylistResult(playlist_title, tracks, author, cover_url, playlist_id, extra_meta)
 
 
-def perform_export(info, output_dir="output", formats=None, reveal_folder=True):
+def perform_export(info, output_dir="output", formats=None, reveal_folder=True, reverse_order=False):
     from cli.platforms.migu import normalize_migu_info
     from cli.core.exporter import perform_export as core_perform_export
     from cli.core.ui import resolve_export_formats
@@ -311,14 +315,17 @@ def perform_export(info, output_dir="output", formats=None, reveal_folder=True):
     if not info:
         return []
 
+    all_formats = ["xlsx", "json", "csv", "txt", "m3u8", "md"]
     if formats is None:
-        resolved_formats = ["xlsx", "csv", "json", "txt", "m3u8"]
+        resolved_formats = list(all_formats)
     elif isinstance(formats, str):
         resolved_formats = resolve_export_formats(formats)
     else:
         fmt_list = [str(f).strip().lower() for f in formats if str(f).strip()]
-        if not fmt_list or "all" in fmt_list or "0" in fmt_list:
-            resolved_formats = ["xlsx", "csv", "json", "txt", "m3u8"]
+        if not fmt_list:
+            resolved_formats = []
+        elif "all" in fmt_list:
+            resolved_formats = list(all_formats)
         elif len(fmt_list) == 1:
             resolved_formats = resolve_export_formats(fmt_list[0])
         else:
@@ -328,7 +335,12 @@ def perform_export(info, output_dir="output", formats=None, reveal_folder=True):
                     if r not in resolved_formats:
                         resolved_formats.append(r)
 
+    if not resolved_formats:
+        return []
+
     playlist = normalize_migu_info(info)
+    if reverse_order:
+        playlist.reverse_tracks()
     return core_perform_export(
         playlist,
         output_dir=output_dir,
@@ -338,7 +350,7 @@ def perform_export(info, output_dir="output", formats=None, reveal_folder=True):
 
 
 def main():
-    from cli.core.ui import print_format_menu, print_exit_banner, resolve_export_formats
+    from cli.core.ui import print_format_menu, print_exit_banner, resolve_export_formats, prompt_input
 
     parser = argparse.ArgumentParser(description="咪咕音乐歌单导出工具 (Playlist Out CLI Migu Exporter)")
     parser.add_argument("input", nargs="?", help="歌单链接、短链或歌单 ID")
@@ -347,7 +359,12 @@ def main():
     parser.add_argument(
         "--format", "-f",
         default="all",
-        help="导出格式: 1~5 或 all, xlsx, csv, json, txt, m3u8 (逗号分隔，默认: all)"
+        help="导出格式: 1~6 或 all, xlsx, json, csv, txt, m3u8, md (逗号分隔，默认: all)"
+    )
+    parser.add_argument(
+        "-r", "--reverse",
+        action="store_true",
+        help="倒序导出曲目（默认保持原平台顺序）"
     )
     parser.add_argument(
         "--no-open",
@@ -368,7 +385,7 @@ def main():
         info = get_playlist_info(pid)
         if not info:
             sys.exit(1)
-        perform_export(info, output_dir, formats, reveal_folder=not args.no_open)
+        perform_export(info, output_dir, formats, reveal_folder=not args.no_open, reverse_order=args.reverse)
         return
 
     print_banner("咪咕音乐")
@@ -399,12 +416,21 @@ def main():
             print(f"\n歌单：{playlist_title}（作者：{author}，共 {len(tracks)} 首）")
             print(f"状态统计：正常 {len(tracks)-unavail-vip_cnt} 首，下架/无版权 {unavail} 首，VIP专享 {vip_cnt} 首")
 
-            print_format_menu()
-            fmt_input = input("请输入格式编号 [1-5 / 0 全部导出] (默认: 0): ").strip()
-            print("=" * 64)
-            sel_formats = resolve_export_formats(fmt_input)
-
-            perform_export(info, output_dir, sel_formats, reveal_folder=not args.no_open)
+            reverse_order = bool(args.reverse)
+            while True:
+                print_format_menu(reversed_order=reverse_order)
+                fmt_input = prompt_input("选择格式，可多选，例如 (1, 2)", divider_on_empty=True)
+                if fmt_input.strip().lower() in ("r", "reverse", "倒序", "正序"):
+                    reverse_order = not reverse_order
+                    print("✅ 曲目顺序已切换为：倒序" if reverse_order else "✅ 曲目顺序已切换为：原序")
+                    print("")
+                    continue
+                sel_formats = resolve_export_formats(fmt_input)
+                if not sel_formats:
+                    print("已返回，不导出。")
+                    break
+                perform_export(info, output_dir, sel_formats, reveal_folder=not args.no_open, reverse_order=reverse_order)
+                break
     except (KeyboardInterrupt, EOFError):
         print_exit_banner()
 

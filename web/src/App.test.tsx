@@ -778,6 +778,163 @@ describe('App Frontend Parse Flow (Phase 3)', () => {
     expect(await screen.findByText('钻取成功歌单')).toBeInTheDocument();
     expect(parseSpy).toHaveBeenNthCalledWith(2, '2756674066', expect.any(AbortSignal), 'netease');
   });
+
+  it('[P0-6] resets UserPlaylistsPaper internal selection state when switching to a different user', async () => {
+    vi.spyOn(client, 'fetchUserPlaylists')
+      .mockResolvedValueOnce({
+        success: true,
+        data: {
+          platform: 'qqmusic',
+          userId: '10001',
+          nickname: '用户A',
+          total: 2,
+          playlists: [
+            { id: 'a1', name: '歌单A1', trackCount: 5, sourceUrl: 'https://y.qq.com/n/ryqq/playlist/111' },
+            { id: 'a2', name: '歌单A2', trackCount: 5, sourceUrl: 'https://y.qq.com/n/ryqq/playlist/222' },
+          ],
+        },
+      })
+      .mockResolvedValueOnce({
+        success: true,
+        data: {
+          platform: 'qqmusic',
+          userId: '20002',
+          nickname: '用户B',
+          total: 1,
+          playlists: [
+            { id: 'b1', name: '歌单B1', trackCount: 8, sourceUrl: 'https://y.qq.com/n/ryqq/playlist/333' },
+          ],
+        },
+      });
+
+    render(<App />);
+    const input = screen.getByPlaceholderText(/粘贴公开歌单链接/);
+
+    fireEvent.change(input, { target: { value: 'https://y.qq.com/portal/profile.html?uin=10001' } });
+    fireEvent.click(screen.getByRole('button', { name: '解析' }));
+    expect(await screen.findByText('用户A 的音乐手账', {}, { timeout: 5000 })).toBeInTheDocument();
+
+    // Deselect all for user A
+    fireEvent.click(screen.getByRole('button', { name: '取消全选' }));
+    expect(screen.getByRole('button', { name: /一键打包导出选中歌单 \(0\)/ })).toBeDisabled();
+
+    // Switch to user B: component key changes so selection resets cleanly to user B's playlists
+    fireEvent.change(input, { target: { value: 'https://y.qq.com/portal/profile.html?uin=20002' } });
+    fireEvent.click(screen.getByRole('button', { name: '解析' }));
+    expect(await screen.findByText('用户B 的音乐手账', {}, { timeout: 5000 })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /一键打包导出选中歌单 \(1\)/ })).toBeEnabled();
+  });
+
+  it('[P0-7] shows KuGou QR login button on inline error when ResultPaper already exists and retries after auth', async () => {
+    localStorage.clear();
+    vi.spyOn(client, 'parsePlaylist').mockResolvedValueOnce({
+      success: true,
+      data: mockSamplePlaylist,
+    });
+    vi.spyOn(client, 'fetchKugouQrCode').mockResolvedValue({
+      success: true,
+      data: {
+        qrcode: 'qr-inline',
+        qrcodeImg: 'data:image/png;base64,inline_qr',
+        loginUrl: 'https://h5.kugou.com/test',
+        expiresAt: Date.now() + 300000,
+      },
+    });
+    const fetchUserSpy = vi.spyOn(client, 'fetchUserPlaylists').mockResolvedValueOnce({
+      success: true,
+      data: {
+        platform: 'kugou',
+        userId: '1425711902',
+        nickname: '酷狗用户',
+        total: 1,
+        playlists: [
+          { id: '2', name: '酷狗我喜欢', trackCount: 10, sourceUrl: 'https://m.kugou.com/songlist/?listid=2' },
+        ],
+      },
+    });
+
+    render(<App />);
+    const input = screen.getByPlaceholderText(/粘贴公开歌单链接/);
+
+    // 1. Load an existing playlist first
+    fireEvent.change(input, { target: { value: 'https://y.qq.com/n/ryqq/playlist/9044196528' } });
+    fireEvent.click(screen.getByRole('button', { name: '解析' }));
+    expect(await screen.findByTestId('playlist-summary')).toBeInTheDocument();
+
+    // 2. Submit KuGou user URL while logged out -> inline error inside ResultPaper must expose QR button
+    fireEvent.change(input, { target: { value: 'https://m.kugou.com/user?uid=1425711902' } });
+    fireEvent.click(screen.getByRole('button', { name: '解析' }));
+
+    const authBtn = await screen.findByRole('button', { name: '📱 立即扫码连接' });
+    expect(authBtn).toBeInTheDocument();
+
+    // 3. Clicking opens the KuGou auth modal
+    fireEvent.click(authBtn);
+    expect(await screen.findByText('酷狗音乐 · 扫码解锁', {}, { timeout: 5000 })).toBeInTheDocument();
+    expect(fetchUserSpy).not.toHaveBeenCalled();
+  });
+
+  it('return to batch cancels in-flight single-playlist reload so late response does not hijack view', async () => {
+    let resolveLateReload: (val: any) => void = () => {};
+    vi.spyOn(client, 'fetchUserPlaylists').mockResolvedValueOnce({
+      success: true,
+      data: {
+        platform: 'netease',
+        userId: '1825474783',
+        nickname: '冷汐QwQ',
+        total: 1,
+        playlists: [
+          {
+            id: '2756674066',
+            name: '我喜欢的音乐',
+            trackCount: 15,
+            sourceUrl: 'https://music.163.com/playlist?id=2756674066',
+          },
+        ],
+      },
+    });
+
+    vi.spyOn(client, 'parsePlaylist')
+      .mockResolvedValueOnce({
+        success: true,
+        data: mockSamplePlaylist,
+      })
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveLateReload = resolve;
+          }),
+      );
+
+    render(<App />);
+    const input = screen.getByPlaceholderText(/粘贴公开歌单链接/);
+    fireEvent.change(input, { target: { value: 'https://music.163.com/user/home?id=1825474783' } });
+    fireEvent.click(screen.getByRole('button', { name: '解析' }));
+
+    expect(await screen.findByText('冷汐QwQ 的音乐手账', {}, { timeout: 5000 })).toBeInTheDocument();
+
+    // Drill down to single
+    fireEvent.click(screen.getByText(/查看歌曲/));
+    expect(await screen.findByTestId('playlist-summary')).toBeInTheDocument();
+
+    // Start a new parse while on single view, then immediately return to batch
+    fireEvent.click(screen.getByRole('button', { name: '解析' }));
+    const returnBtn = screen.getAllByText(/返回歌单合集/)[0];
+    fireEvent.click(returnBtn);
+
+    expect(await screen.findByText('冷汐QwQ 的音乐手账')).toBeInTheDocument();
+
+    // Late resolution must be ignored and must not switch back to single view
+    await act(async () => {
+      resolveLateReload({
+        success: true,
+        data: { ...mockSamplePlaylist, name: '迟到的劫持歌单' },
+      });
+    });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.queryByText('迟到的劫持歌单')).not.toBeInTheDocument();
+    expect(screen.getByText('冷汐QwQ 的音乐手账')).toBeInTheDocument();
+  });
 });
 
 

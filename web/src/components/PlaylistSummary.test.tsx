@@ -1,8 +1,9 @@
 import { describe, it, expect, vi } from 'vitest';
 import '@testing-library/jest-dom/vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, act } from '@testing-library/react';
 import { PlaylistSummary } from './PlaylistSummary';
 import type { Playlist } from '../api/types';
+import { setKugouAuth, clearKugouAuth } from '../utils/kugouAuth';
 
 describe('PlaylistSummary Component — Kugou Retrieval Banners & Actions', () => {
   const baseKugouPreviewPlaylist: Playlist = {
@@ -357,6 +358,43 @@ describe('PlaylistSummary Component — Migu Music Rendering', () => {
 
     expect(screen.getByTestId('kugou-preview-banner')).toBeInTheDocument();
     expect(screen.queryByTestId('partial-retrieval-banner')).not.toBeInTheDocument();
+  });
+
+  it('reactively updates KuGou login UI when setKugouAuth/clearKugouAuth fires without remounting', () => {
+    clearKugouAuth();
+    const kugouPlaylist: Playlist = {
+      platform: 'kugou',
+      id: 'gcid_live_sync',
+      name: '酷狗实时同步歌单',
+      trackCount: 100,
+      tracks: [{ index: 1, id: 'h1', title: 'Track 1', artist: 'Artist' }],
+      retrieval: { mode: 'preview', reason: 'platform_preview' },
+    };
+
+    render(
+      <PlaylistSummary
+        playlist={kugouPlaylist}
+        onReset={vi.fn()}
+        onViewAllUserPlaylists={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByRole('button', { name: '连接酷狗账号' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /查看\/批量导出我的全部歌单/ })).not.toBeInTheDocument();
+
+    act(() => {
+      setKugouAuth('live_token_123', '99999');
+    });
+
+    expect(screen.getByRole('button', { name: '切换账号' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /查看\/批量导出我的全部歌单/ })).toBeInTheDocument();
+
+    act(() => {
+      clearKugouAuth();
+    });
+
+    expect(screen.getByRole('button', { name: '连接酷狗账号' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /查看\/批量导出我的全部歌单/ })).not.toBeInTheDocument();
   });
 });
 

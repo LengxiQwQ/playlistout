@@ -115,4 +115,35 @@ describe('ThemeSwitcher Component', () => {
       'Sea Salt',
     ]);
   });
+
+  it('supports ArrowDown, ArrowUp, Home, and End keyboard navigation inside menu', () => {
+    render(
+      <ThemeProvider defaultTheme="auto">
+        <LanguageProvider defaultLanguage="zh-CN">
+          <ThemeSwitcher />
+        </LanguageProvider>
+      </ThemeProvider>
+    );
+
+    const btn = screen.getByRole('button', { name: /外观与主题色：自动 · 马卡龙/i });
+    fireEvent.click(btn);
+
+    const menu = screen.getByRole('menu');
+    const items = screen.getAllByRole('menuitemradio');
+
+    fireEvent.keyDown(menu, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(items[0]);
+
+    fireEvent.keyDown(menu, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(items[1]);
+
+    fireEvent.keyDown(menu, { key: 'ArrowUp' });
+    expect(document.activeElement).toBe(items[0]);
+
+    fireEvent.keyDown(menu, { key: 'End' });
+    expect(document.activeElement).toBe(items[items.length - 1]);
+
+    fireEvent.keyDown(menu, { key: 'Home' });
+    expect(document.activeElement).toBe(items[0]);
+  });
 });

@@ -1,5 +1,10 @@
 import type { Playlist } from '../../models/playlist';
 import { ProviderError } from '../../models/playlist';
+import {
+  discardResponseBody,
+  fetchControlledUpstream,
+  readBoundedResponseJson,
+} from '../outbound-http';
 import { collectTracksSafely, resolvePartialRetrieval } from '../partial';
 import type { RawKuwoNplPlaylistResponse, RawKuwoPlaylistResponse, RawKuwoSong } from './types';
 import { normalizeKuwoPlaylist, normalizeKuwoTrack } from './normalize';
@@ -116,6 +121,7 @@ async function getKuwoCsrfSession(forceRefresh = false): Promise<KuwoCsrfSession
         },
         6000,
       );
+      await discardResponseBody(res);
       if (!res?.headers) return null;
       const token = extractCookieValue(res.headers, KUWO_CSRF_COOKIE_KEY);
       if (!token) return null;
@@ -137,55 +143,24 @@ async function getKuwoCsrfSession(forceRefresh = false): Promise<KuwoCsrfSession
 }
 
 /**
- * Fetch helper with host allowlist and timeout protection against SSRF.
+ * Controlled outbound fetch helper with host allowlist, HTTPS, manual redirect rejection, and timeout protection.
  */
 async function fetchWithTimeout(
   url: string,
   init: RequestInit,
   timeoutMs: number = FETCH_TIMEOUT_MS,
 ): Promise<Response> {
-  try {
-    const parsed = new URL(url);
-    if (!ALLOWED_KUWO_HOSTS.has(parsed.hostname)) {
-      throw new ProviderError(
-        'FORBIDDEN',
-        `Outbound request to unauthorized host ${parsed.hostname} is strictly prohibited.`,
-        403,
-      );
-    }
-  } catch (err) {
-    if (err instanceof ProviderError) throw err;
-    throw new ProviderError('INVALID_INPUT', 'Malformed upstream request URL.', 400);
-  }
+  return fetchControlledUpstream(url, init, {
+    allowedHosts: ALLOWED_KUWO_HOSTS,
+    timeoutMs,
+    label: 'Kuwo Music',
+  });
+}
 
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
-
-  try {
-    const response = await fetch(url, {
-      ...init,
-      signal: controller.signal,
-    });
-    return response;
-  } catch (err: unknown) {
-    if (err instanceof ProviderError) {
-      throw err;
-    }
-    if (err instanceof Error && err.name === 'AbortError') {
-      throw new ProviderError(
-        'UPSTREAM_TIMEOUT',
-        `Request to Kuwo Music timed out after ${timeoutMs}ms.`,
-        504,
-      );
-    }
-    throw new ProviderError(
-      'UPSTREAM_ERROR',
-      `Failed to connect to Kuwo Music: ${err instanceof Error ? err.message : String(err)}`,
-      502,
-    );
-  } finally {
-    clearTimeout(timeoutId);
-  }
+function buildKuwoPageFingerprint(songs: readonly RawKuwoSong[]): string {
+  return songs
+    .map((s) => `${s.rid ?? ''}:${s.name ?? ''}:${s.artist ?? ''}`)
+    .join(';');
 }
 
 const ALL_TRANSPORTS: readonly KuwoTransport[] = ['m_kuwo', 'nplserver', 'www_kuwo'];
@@ -226,6 +201,7 @@ async function fetchKuwoH5Page(
   });
 
   if (!response.ok) {
+    await discardResponseBody(response);
     if (response.status === 404) {
       throw new ProviderError('PLAYLIST_NOT_FOUND', `Kuwo playlist ${playlistId} not found.`, 404);
     }
@@ -237,12 +213,7 @@ async function fetchKuwoH5Page(
     );
   }
 
-  let data: RawKuwoPlaylistResponse;
-  try {
-    data = (await response.json()) as RawKuwoPlaylistResponse;
-  } catch {
-    throw new ProviderError('PARSE_ERROR', 'Failed to parse Kuwo response as JSON.', 502);
-  }
+  const data = await readBoundedResponseJson<RawKuwoPlaylistResponse>(response, 'Kuwo');
 
   return parseKuwoJsonResponse(playlistId, data);
 }
@@ -268,6 +239,7 @@ async function fetchKuwoNplPage(
   });
 
   if (!response.ok) {
+    await discardResponseBody(response);
     if (response.status === 404) {
       throw new ProviderError('PLAYLIST_NOT_FOUND', `Kuwo playlist ${playlistId} not found.`, 404);
     }
@@ -276,12 +248,7 @@ async function fetchKuwoNplPage(
     });
   }
 
-  let nplData: RawKuwoNplPlaylistResponse;
-  try {
-    nplData = (await response.json()) as RawKuwoNplPlaylistResponse;
-  } catch {
-    throw new ProviderError('PARSE_ERROR', 'Failed to parse Kuwo nplserver response as JSON.', 502);
-  }
+  const nplData = await readBoundedResponseJson<RawKuwoNplPlaylistResponse>(response, 'Kuwo nplserver');
 
   if (nplData.result !== 'ok' || !Array.isArray(nplData.musiclist)) {
     throw new ProviderError('UPSTREAM_ERROR', 'Kuwo nplserver returned unexpected payload.', 502);
@@ -351,6 +318,7 @@ async function fetchKuwoWebPage(
     });
 
     if (!response.ok) {
+      await discardResponseBody(response);
       if (response.status === 404) {
         throw new ProviderError('PLAYLIST_NOT_FOUND', `Kuwo playlist ${playlistId} not found.`, 404);
       }
@@ -363,12 +331,7 @@ async function fetchKuwoWebPage(
       });
     }
 
-    let data: RawKuwoPlaylistResponse;
-    try {
-      data = (await response.json()) as RawKuwoPlaylistResponse;
-    } catch {
-      throw new ProviderError('PARSE_ERROR', 'Failed to parse Kuwo desktop WAPI response.', 502);
-    }
+    const data = await readBoundedResponseJson<RawKuwoPlaylistResponse>(response, 'Kuwo desktop WAPI');
 
     if (data.success === false) {
       cachedCsrfSession = null;
@@ -497,6 +460,10 @@ export async function fetchKuwoPlaylist(playlistId: string): Promise<Playlist> {
   }
 
   const allSongs = [...initialSongs];
+  const seenPageFingerprints = new Set<string>();
+  if (initialSongs.length > 0) {
+    seenPageFingerprints.add(buildKuwoPageFingerprint(initialSongs));
+  }
   const totalTracks = rawTotal > 0 ? rawTotal : initialSongs.length;
   const totalPages = Math.ceil(totalTracks / PAGE_SIZE);
   let paginationIncomplete = totalPages > MAX_PAGES;
@@ -522,13 +489,28 @@ export async function fetchKuwoPlaylist(playlistId: string): Promise<Playlist> {
         ),
       );
 
-      for (const outcome of batchResults) {
+      for (let idx = 0; idx < batchResults.length; idx++) {
+        const outcome = batchResults[idx];
+        const pageNo = batch[idx];
         if (outcome && outcome.response.data && Array.isArray(outcome.response.data.musicList)) {
           if (outcome.usedTransport !== 'm_kuwo') {
             usedFallback = true;
             activeTransport = outcome.usedTransport;
           }
-          allSongs.push(...outcome.response.data.musicList);
+          const pageSongs = outcome.response.data.musicList;
+          if (pageSongs.length > 0) {
+            const fp = buildKuwoPageFingerprint(pageSongs);
+            if (seenPageFingerprints.has(fp)) {
+              throw new ProviderError(
+                'INCOMPLETE_PLAYLIST',
+                `Pagination made no trustworthy progress: Kuwo playlist returned duplicate page sequence at page ${pageNo}.`,
+                502,
+                { page: pageNo, expectedCount: totalTracks, actualCount: allSongs.length },
+              );
+            }
+            seenPageFingerprints.add(fp);
+            allSongs.push(...pageSongs);
+          }
         } else {
           paginationIncomplete = true;
         }

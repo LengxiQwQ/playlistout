@@ -105,6 +105,7 @@ export const Sticker: React.FC<StickerProps> = ({
     return (
       <Component
         className={`sticker is-static ${className}`.trim()}
+        data-color={color}
         style={staticStyle}
         {...(props as any)}
       >
@@ -129,7 +130,7 @@ export const Sticker: React.FC<StickerProps> = ({
       }}
       {...(props as any)}
     >
-      <span className="ui-face sticker-face sticker" style={combinedFaceStyle}>
+      <span className="ui-face sticker-face sticker" data-color={color} style={combinedFaceStyle}>
         {children}
       </span>
     </Component>

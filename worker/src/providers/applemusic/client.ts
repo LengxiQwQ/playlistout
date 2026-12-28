@@ -10,6 +10,7 @@ import { appleTokenPayload, createAppleTokenExtractor } from './token';
 
 const HOSTS = new Set(['music.apple.com', 'amp-api.music.apple.com', 'geo.music.apple.com']);
 let session: { token: string; expires: number } | undefined;
+let inflightTokenPromise: Promise<{ token: string; expires: number }> | undefined;
 let blockedUntil = 0;
 
 export async function fetchApplePlaylist(input: string, options: ProviderParseOptions = {}): Promise<Playlist> {
@@ -22,18 +23,31 @@ export async function fetchApplePlaylist(input: string, options: ProviderParseOp
   if (Date.now() < blockedUntil) throw new ProviderError('RATE_LIMITED', 'Apple Music 暂时限制访问，请稍后再试。', 429, { retryAfterSeconds: Math.ceil((blockedUntil - Date.now()) / 1000) });
   try {
     const token = async (force = false): Promise<string> => {
-      if (force || !session || session.expires < Date.now() + 60_000) {
-        const html = await budget.get('https://music.apple.com/us/404', {}, true);
-        const asset = html.match(/src="(\/assets\/index~[^\"]+\.js)"/)?.[1];
-        if (!asset) throw new ProviderError('PARSE_ERROR', 'Apple Music 网页格式已变化。', 502);
-        const token = await budget.get('https://music.apple.com' + asset, {}, false, createAppleTokenExtractor());
-        if (!token) throw new ProviderError('PARSE_ERROR', 'Apple Music 令牌格式已变化。', 502);
-        session = { token, expires: appleTokenPayload(token).exp! * 1000 };
+      if (!force && session && session.expires >= Date.now() + 60_000) {
+        return session.token;
       }
-      return session!.token;
+      if (force) {
+        session = undefined;
+      }
+      if (!inflightTokenPromise) {
+        inflightTokenPromise = (async () => {
+          const html = await budget.get('https://music.apple.com/us/404', {}, true);
+          const asset = html.match(/src="(\/assets\/index~[^\"]+\.js)"/)?.[1];
+          if (!asset) throw new ProviderError('PARSE_ERROR', 'Apple Music 网页格式已变化。', 502, { tokenInvalid: true });
+          const nextToken = await budget.get('https://music.apple.com' + asset, {}, false, createAppleTokenExtractor());
+          if (!nextToken) throw new ProviderError('PARSE_ERROR', 'Apple Music 令牌格式已变化。', 502, { tokenInvalid: true });
+          const nextSession = { token: nextToken, expires: appleTokenPayload(nextToken).exp! * 1000 };
+          session = nextSession;
+          return nextSession;
+        })().finally(() => {
+          inflightTokenPromise = undefined;
+        });
+      }
+      const resolved = await inflightTokenPromise;
+      return resolved.token;
     };
-    await token();
-    const headers = { authorization: `Bearer ${session!.token}`, origin: 'https://music.apple.com', referer: 'https://music.apple.com/' };
+    const activeToken = await token();
+    const headers = { authorization: `Bearer ${activeToken}`, origin: 'https://music.apple.com', referer: 'https://music.apple.com/' };
     const original = options.appleNames !== 'storefront';
     const artists = original ? '&include[songs]=artists&fields[artists]=name' : '';
     const songs = new Map<string, AppleSong>();
@@ -126,7 +140,12 @@ export async function fetchApplePlaylist(input: string, options: ProviderParseOp
     if (error instanceof ProviderError && error.code === 'RATE_LIMITED') {
       blockedUntil = Date.now() + ((error.details as any)?.retryAfterSeconds || 60) * 1000;
     }
-    session = undefined;
+    const details = error instanceof ProviderError && typeof error.details === 'object' && error.details !== null
+      ? (error.details as Record<string, unknown>)
+      : undefined;
+    if (details?.upstreamStatus === 401 || details?.tokenInvalid === true) {
+      session = undefined;
+    }
     throw error;
   }
 }

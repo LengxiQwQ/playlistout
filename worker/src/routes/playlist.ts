@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import { type ApiResponse, type Playlist, ProviderError } from '../models/playlist';
 import { checkDualTrackRateLimit, checkRateLimit, type RateLimitResult } from '../security/rate-limit';
-import { verifyBatchTicket } from '../security/batch-ticket';
+import { resolveBatchTicketTarget, verifyBatchTicket } from '../security/batch-ticket';
 import { recordRateLimitEventV2 } from '../analytics/v2-recorder';
 import { parsePlaylistService } from '../services/playlist-service';
 import { buildResponseMetadata } from '../analytics/context';
@@ -49,6 +49,8 @@ const handlePlaylist = async (c: any) => {
     });
   }
 
+  const platformParam = url.searchParams.get('platform');
+
   // Rate limit check: Scoped Batch Ticket support with fallback to dual-track rate limit
   const batchTicketHeader = request.headers.get('x-playlistout-batch')?.trim();
   const sessionSecret = getSessionSigningSecret(env);
@@ -57,10 +59,11 @@ const handlePlaylist = async (c: any) => {
   let rateCheck: RateLimitResult;
 
   if (batchTicketHeader) {
+    const batchTarget = resolveBatchTicketTarget(rawPlaylistParam, platformParam);
     const ticketResult = await verifyBatchTicket(
       batchTicketHeader,
       clientIp,
-      rawPlaylistParam,
+      batchTarget,
       batchSecret,
     );
 
@@ -84,7 +87,7 @@ const handlePlaylist = async (c: any) => {
   }
 
   if (!rateCheck.allowed) {
-    const rawPlatformParam = url.searchParams.get('platform') || 'all';
+    const rawPlatformParam = platformParam || 'all';
 
     if (ctx && typeof ctx.waitUntil === 'function') {
       ctx.waitUntil(recordRateLimitEventV2(env.DB, request, 'playlist', rawPlatformParam, hashSalt));
@@ -109,7 +112,6 @@ const handlePlaylist = async (c: any) => {
     );
   }
 
-  const platformParam = url.searchParams.get('platform');
   const channelParam = url.searchParams.get('channel') || url.searchParams.get('mode');
   const auth = extractClientAuth(request);
 

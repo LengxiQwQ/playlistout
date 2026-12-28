@@ -120,6 +120,27 @@ export function hasKugouAuth(): boolean {
   return getKugouAuth() !== null;
 }
 
+/**
+ * Subscribes to KuGou auth changes in both the current tab (custom event)
+ * and other browser tabs (`storage` event). Compatible with `useSyncExternalStore`.
+ */
+export function subscribeKugouAuth(listener: () => void): () => void {
+  if (typeof window === 'undefined') {
+    return () => {};
+  }
+  const onStorage = (e: StorageEvent) => {
+    if (e.key === null || e.key === KUGOU_TOKEN_KEY || e.key === KUGOU_USERID_KEY) {
+      listener();
+    }
+  };
+  window.addEventListener('playlistout:kugou-auth-changed', listener);
+  window.addEventListener('storage', onStorage);
+  return () => {
+    window.removeEventListener('playlistout:kugou-auth-changed', listener);
+    window.removeEventListener('storage', onStorage);
+  };
+}
+
 export function getKugouAuthState(): KugouAuthState {
   if (!hasKugouAuth()) {
     currentAuthState = 'none';
@@ -154,11 +175,25 @@ export async function checkKugouSession(): Promise<KugouAuthState> {
     return 'none';
   }
 
+  const snapshotToken = auth.token;
+  const snapshotUserid = auth.userid;
+  const isSameStoredAuth = () => {
+    const latest = getKugouAuth();
+    return latest !== null && latest.token === snapshotToken && latest.userid === snapshotUserid;
+  };
+
   currentAuthState = 'checking';
   setKugouAuthState('checking');
 
   try {
-    const res = await validateKugouAuth(auth.token, auth.userid);
+    const res = await validateKugouAuth(snapshotToken, snapshotUserid);
+
+    // If credentials changed (e.g. re-logged in or logged out) while validation was in flight,
+    // never clobber the newer credentials or auth state.
+    if (!isSameStoredAuth()) {
+      return getKugouAuthState();
+    }
+
     if (res.success && res.data?.status === 'valid') {
       currentAuthState = 'valid';
       setKugouAuthState('valid');
@@ -166,11 +201,14 @@ export async function checkKugouSession(): Promise<KugouAuthState> {
     }
 
     if (res.success && res.data?.status === 'invalid') {
-      // Explicit invalidation from upstream: clear credentials
-      clearKugouAuth();
-      currentAuthState = 'invalid';
-      setKugouAuthState('invalid');
-      return 'invalid';
+      // Explicit invalidation from upstream: only clear if stored token still matches snapshot
+      if (isSameStoredAuth()) {
+        clearKugouAuth();
+        currentAuthState = 'invalid';
+        setKugouAuthState('invalid');
+        return 'invalid';
+      }
+      return getKugouAuthState();
     }
 
     // Backend returned 502 / network error / could not verify: DO NOT CLEAR CREDENTIALS
@@ -178,6 +216,9 @@ export async function checkKugouSession(): Promise<KugouAuthState> {
     setKugouAuthState('unknown');
     return 'unknown';
   } catch {
+    if (!isSameStoredAuth()) {
+      return getKugouAuthState();
+    }
     // Network failure: DO NOT CLEAR CREDENTIALS
     currentAuthState = 'unknown';
     setKugouAuthState('unknown');

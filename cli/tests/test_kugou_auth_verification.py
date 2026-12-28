@@ -291,3 +291,90 @@ def test_kugou_headless_fetch_never_calls_interactive_login(capsys):
         assert res is None
         mock_menu.assert_not_called()
 
+
+def test_kugou_save_auth_sets_unix_0600_and_legacy_manual_flow_prints_path(tmp_path, capsys):
+    """P0-10: platforms/kugou.py 保存凭证在 Unix 下 chmod 0o600；legacy run_manual_login_flow 打印真实路径而非 True"""
+    custom_auth = str(tmp_path / "kugou_auth.json")
+    with patch("cli.platforms.kugou.DEFAULT_AUTH_FILE", custom_auth), \
+         patch("os.name", "posix"), \
+         patch("os.chmod") as mock_chmod:
+        saved_path = save_auth_credentials("a" * 32, "123456", source="manual", nickname="测试")
+        assert saved_path == custom_auth
+        mock_chmod.assert_called_once_with(custom_auth, 0o600)
+
+    from cli.kugou import kugou_playlist_export as legacy_kg
+    legacy_auth = str(tmp_path / "legacy_kugou_auth.json")
+    with patch.object(legacy_kg, "DEFAULT_AUTH_FILE", legacy_auth), \
+         patch.object(legacy_kg, "prompt_input", side_effect=["123456", "a" * 32]):
+        tok, uid = legacy_kg.run_manual_login_flow()
+        assert tok == "a" * 32
+        assert uid == "123456"
+    out = capsys.readouterr().out
+    assert legacy_auth in out
+    assert "保存至: True" not in out
+
+
+def test_kugou_songlist_h5_partial_flag_and_owner_verified_cloudlist_unlock():
+    """P0-10: H5 预览保留真实 track_count/is_partial=True；owner 核验通过则解锁全量，不匹配则严禁解锁"""
+    import json
+    from cli.kugou import kugou_playlist_export as legacy_kg
+
+    h5_payload = {
+        "info": {
+            "listinfo": {
+                "name": "我的歌单",
+                "nickname": "owner_nick",
+                "list_create_userid": "88888",
+                "count": 25,
+            },
+            "songs": [
+                {"hash": f"H{i}", "name": f"歌手 - 歌曲{i}"} for i in range(10)
+            ],
+        }
+    }
+    mock_h5_resp = MagicMock(status_code=200)
+    mock_h5_resp.text = f"<html><script>window.$output = {json.dumps(h5_payload)};</script></html>"
+
+    # 1. 未登录：保留真实 track_count=25 且 is_partial=True（可触发登录提示）
+    with patch("requests.get", return_value=mock_h5_resp):
+        preview = legacy_kg.fetch_songlist_h5("gcid_abc123")
+        assert preview["track_count"] == 25
+        assert len(preview["tracks"]) == 10
+        assert preview["is_partial"] is True
+
+    # 2. 已登录但 owner 不匹配（即使 URL 带了 ?uid=99999 也绝不信任 URL）：必须保持 preview 模式
+    with patch("requests.get", return_value=mock_h5_resp), \
+         patch.object(legacy_kg, "_fetch_user_created_cloudlists", side_effect=AssertionError("Must not unlock mismatched owner!")):
+        mismatch = legacy_kg.fetch_songlist_h5(
+            "gcid_abc123",
+            original_url="https://m.kugou.com/songlist/gcid_abc123/?uid=99999",
+            token="tok",
+            userid="99999",
+        )
+        assert mismatch["track_count"] == 25
+        assert len(mismatch["tracks"]) == 10
+        assert mismatch["is_partial"] is True
+
+    # 3. 已登录且 owner 核验通过：匹配 cloudlist 并全量解锁 25 首
+    full_tracks = [{"index": i, "title": f"歌曲{i}", "artist": "歌手", "cover_url": ""} for i in range(1, 26)]
+    mock_unlocked = {
+        "id": "501",
+        "name": "我的歌单",
+        "creator": "owner_nick",
+        "cover_url": "",
+        "description": "",
+        "track_count": 25,
+        "is_partial": False,
+        "play_count": 0,
+        "source_url": "https://m.kugou.com/songlist/gcid_abc123/",
+        "tracks": full_tracks,
+    }
+    with patch("requests.get", return_value=mock_h5_resp), \
+         patch.object(legacy_kg, "_fetch_user_created_cloudlists", return_value=[{"id": "501", "name": "我的歌单", "track_count": 25, "cover_url": ""}]), \
+         patch.object(legacy_kg, "fetch_cloudlist_playlist", return_value=mock_unlocked) as mock_cloud:
+        unlocked = legacy_kg.fetch_songlist_h5("gcid_abc123", token="tok", userid="88888")
+        mock_cloud.assert_called_once()
+        assert len(unlocked["tracks"]) == 25
+        assert unlocked["track_count"] == 25
+        assert unlocked["is_partial"] is False
+

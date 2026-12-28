@@ -52,9 +52,9 @@ PlaylistOut supports 9 music platforms:
      - Allows third-party web applications running in browsers to call the Public API directly.
    - **Sensitive & Auth Endpoints** (`/api/kugou/*`):
      - Restricted to authorized PlaylistOut domains and localhost development environments.
-   - **Maintainer Analytics Endpoint** (`GET /api/internal/analytics/v2`):
-     - Explicitly closed to browser CORS (`Vary: Origin`, no `Access-Control-Allow-Origin`). Preflight OPTIONS requests are rejected with `403 Forbidden`.
-     - Exclusively accessible by authorized server-side scripts (e.g. `scripts/utils/dashboard.py`) using Bearer Token authentication.
+   - **Maintainer Internal Endpoints** (`/api/internal/analytics/v2`, `/api/internal/analytics/v2/snapshot`, `/api/internal/auth/verify`, `/api/internal/feedback`, `/api/internal/quarantine`):
+     - Protected by Bearer token authentication (`INSIGHTS_ADMIN_TOKEN`) with constant-time comparison and brute-force lockout, **and** strictly origin-restricted (`Vary: Origin`, never wildcard `*`): only official trusted production origins (`https://playlistout.com`, `https://www.playlistout.com`, `https://playlistout.lengxiqwq.com`, `https://lengxiqwq.github.io`) are allowed in production (plus approved localhost dev ports in development). Unauthorized origins receive `403 Forbidden` on `OPTIONS` preflight and zero `Access-Control-Allow-Origin` header.
+     - Accessible via the loopback Python Dashboard V3 (`scripts/utils/dashboard.py`) or the official maintainer web dashboard (`dashboard.html`).
    - **Client Event Ingestion Endpoint** (`POST /api/event`):
      - Strictly restricted via an exact-match allowlist (`https://playlistout.com`, `https://www.playlistout.com`, `https://playlistout.lengxiqwq.com`, `https://lengxiqwq.github.io`, and approved dev ports).
      - Missing Origin, `Origin: null`, wildcards, and unauthorized subdomains receive `403 Forbidden` before any parsing or DB access.
@@ -68,15 +68,17 @@ PlaylistOut supports 9 music platforms:
    - Outbound requests are strictly allowlisted to official upstream music endpoints.
    - Any attempt to access `/proxy`, `/proxy/*`, or `/api/proxy` is rejected with `403 FORBIDDEN`.
 4. **Rate Limiting & Abuse Boundaries**:
-   - Public API sliding window:
-     - Direct / Unauthenticated Public API callers (cURL, scripts): **6 requests / minute** per client IP.
-     - Registered Player Plugins: **12 requests / minute** per client IP.
-     - Official Web Frontend: **30 requests / minute** per client IP.
+   - Public API sliding window (in-memory per isolate):
+     - Direct / Unauthenticated Public API callers (cURL, scripts, bots): **6 requests / minute** per client IP.
+     - Registered Player Plugins (`X-PlaylistOut-Client-Type: plugin|app` + registered `X-PlaylistOut-Client-Id`): **12 requests / minute** per client IP.
+     - Official Web Frontend (verified session token or official web origin): **30 requests / minute** per client IP.
      - Public Statistics (`/api/v1/stats`): **60 requests / minute** per client IP.
-   - Telemetry Ingestion (`POST /api/event`):
-     - Multi-tier rate limiting: in-memory burst guard + D1-backed durable rate bucket (**60 requests / minute** per client IP).
+   - International Platforms Durable Limit (`spotify`, `applemusic`, `ytmusic`):
+     - Additional D1-backed durable rate limit shared across the three international platforms: **6 requests / minute** per client IP (`international_playlist`). Fails closed with `429` if D1 is unavailable.
+   - Telemetry & Feedback Ingestion:
+     - `POST /api/event`: multi-tier rate limiting (in-memory burst guard + D1-backed durable rate bucket, **60 requests / minute** per client IP). Rate-limited rejections do NOT write to D1 (zero write amplification).
+     - `POST /api/feedback`: D1-backed durable rate bucket (**10 submissions / minute** per client IP).
      - Keys are ephemeral salted one-way hashes (no raw IP stored).
-     - Rate-limited rejections do NOT write to D1 (zero write amplification).
    - When exceeded, returns HTTP `429 Too Many Requests` with a `Retry-After: <seconds>` header.
 5. **OWASP Security Headers**:
    - All responses include defensive headers:
@@ -140,7 +142,7 @@ All successful data queries return a unified JSON envelope, including a `meta` b
   "meta": {
     "server": {
       "service": "playlistout-api",
-      "version": "1.3.9"
+      "version": "3.1.0"
     },
     "client": {
       "channel": "plugin",
@@ -221,8 +223,19 @@ The flagship endpoint of PlaylistOut. It faithfully reproduces the server-side b
 | :--- | :--- | :---: | :---: | :--- |
 | `q` | `string` | — | **Yes** | User input string (up to 2048 characters). Can be a web URL, mobile share link, shortlink, mixed share text, user profile URL, QQ number, NetEase UID, or raw numeric ID. |
 | `type` | `string` | `auto` | No | Intent constraint: `auto`, `playlist` (single playlist), or `user` (user profile collections). |
-| `appleNames` | `string` | `original` | No | Apple Music only. Use `storefront` for names from the linked region. |
+| `channel` | `string` | — | No | QiShui Music only (`qishui` \| `douyin`; alias: `mode`). Switches between official QiShui tracks and full Douyin original-sound channel. |
+| `appleNames` | `string` | `original` | No | Apple Music only. Defaults to `original`; use `storefront` for names from the linked region. Other values return `400 INVALID_INPUT`. |
 | `platform` | `string` | `auto` | No | Platform constraint: `auto`, `qqmusic`, `netease`, `kugou`, `qishui`, `kuwo`, `migu`, `spotify`, `applemusic`, or `ytmusic`. |
+
+#### Optional Retrieval Metadata (`result.retrieval`)
+
+When a playlist response includes a `retrieval` object, it explicitly reports completeness without silently dropping tracks:
+
+- `mode`: `"full"` (complete playlist), `"partial"` (valid tracks retrieved despite upstream omissions or mid-pagination truncation), or `"preview"` (platform-limited preview such as unauthenticated KuGou top-10).
+- `reason`: optional bounded enum (`"auth_required"`, `"auth_invalid"`, `"owner_unconfirmed"`, `"owner_mismatch"`, `"identity_unresolved"`, `"upstream_unavailable"`, `"platform_preview"`, `"tracks_omitted"`, `"pagination_incomplete"`, `"count_drift"`).
+- `expectedCount` / `retrievedCount` / `skippedCount` / `message`: optional transparency fields.
+
+Complete, unauthenticated public playlists (`retrieval.mode === "full"`, `tracks.length > 0`) may be served from a **5-minute read-only Cloudflare Edge Cache (`caches.default`, TTL 300s)**. Authenticated requests, errors, `partial`, and `preview` responses always bypass cache.
 
 #### Response: Single Playlist (`kind: "playlist"`)
 
@@ -338,7 +351,8 @@ Parses a single public playlist from a supported music provider and returns the 
 | Parameter | Type | Required | Description |
 | :--- | :--- | :---: | :--- |
 | `url` / `id` | `string` | **Yes** | Public playlist URL, shortlink, or raw playlist ID. |
-| `appleNames` | `string` | No | Apple Music only. Defaults to `original`. Use `storefront` to skip name lookups. |
+| `channel` | `string` | No | QiShui Music only (`qishui` \| `douyin`; alias: `mode`). |
+| `appleNames` | `string` | No | Apple Music only. Defaults to `original`. Use `storefront` to skip original-name lookups. |
 | `platform` | `string` | No | Target platform: `qqmusic`, `netease`, `kugou`, `qishui`, `kuwo`, `migu`, `spotify`, `applemusic`, `ytmusic`. Required when passing raw numeric IDs that belong to non-QQ platforms. |
 
 #### Response (`200 OK`)
@@ -424,43 +438,45 @@ Returns coarse, privacy-preserving aggregate statistics (parses, tracks, exports
     "tracksProcessedToday": 8921,
     "totalExports": 860,
     "exportsToday": 95,
+    "exportFormatsBreakdown": {
+      "xlsx": 412,
+      "txt": 204,
+      "csv": 15,
+      "json": 10,
+      "m3u8": 8,
+      "markdown": 14
+    },
     "byPlatform": {
       "qqmusic": { "totalSuccess": 600, "todaySuccess": 326 },
       "netease": { "totalSuccess": 450, "todaySuccess": 0 },
       "kugou": { "totalSuccess": 120, "todaySuccess": 0 },
       "qishui": { "totalSuccess": 80, "todaySuccess": 0 },
       "kuwo": { "totalSuccess": 12, "todaySuccess": 0 },
-      "migu": { "totalSuccess": 6, "todaySuccess": 0 }
-    }
+      "migu": { "totalSuccess": 6, "todaySuccess": 0 },
+      "spotify": { "totalSuccess": 24, "todaySuccess": 2 },
+      "applemusic": { "totalSuccess": 19, "todaySuccess": 1 },
+      "ytmusic": { "totalSuccess": 11, "todaySuccess": 1 }
+    },
+    "recentDays": [
+      { "date": "2026-12-27", "parses": 42, "tracks": 5120, "exports": 35 }
+    ],
+    "generatedAt": "2026-12-28T12:00:00.000Z"
   }
 }
 ```
 
-#### Key Visitor Metric Definitions
+#### Key Public Stats Field Definitions
 
 | Field | Type | Description |
 | :--- | :---: | :--- |
 | `cumulativeDailyVisitors` | `number` | **Canonical metric**: 全端活跃人次（按天去重）. Cumulative sum of daily deduplicated activity: Web daily-unique visitors plus Plugin/CLI daily-active users. Does not perform cross-day tracking. |
 | `totalVisitors` | `number` | **Deprecated compatibility alias** for `cumulativeDailyVisitors`. Semantically identical; guaranteed equal to `cumulativeDailyVisitors`. NOT an all-time globally unique person count. |
 | `visitorsToday` | `number` | 今日全端活跃人次. Deduplicated within the current UTC day via anonymous salted cryptographic hashes (Web visitors + Plugin/CLI active users, 7-day hash retention). |
+| `exportFormatsBreakdown` | `Record<string, number>` | Aggregate export totals across `xlsx`, `json`, `csv`, `txt`, `m3u8`, and `markdown`. |
+| `byPlatform` | `Record<string, PlatformBreakdown>` | Aggregate parse totals (`totalSuccess`, `todaySuccess`) across all 9 supported platforms. |
+| `recentDays` | `PublicDailyTrendEntry[]` | Daily aggregate trend (`date`, `parses`, `tracks`, `exports`) for recent UTC days. |
 
-#### Hourly Traffic Metrics
-
-| Field | Type | Description |
-| :--- | :---: | :--- |
-| `todayHourlyPageViews` | `HourlyEntry[]` | Legacy compatibility field: 24 buckets for the current **UTC calendar day** (hours 0–23). Do not treat this as a rolling 24-hour window. |
-| `last24HourlyPageViews` | `RollingHourlyEntry[]` | Preferred field: exactly 24 hourly buckets ordered oldest → newest, ending at the current UTC hour. Each item contains a UTC ISO `timestamp`, `pageViews`, and `visitors`. The current hour may be partial. |
-
-> Time contract: analytics storage buckets are UTC. Dashboards should convert `last24HourlyPageViews[].timestamp` only for display (for example Malaysia UTC+8, UTC, or browser-local time) and must not reorder the buckets after conversion.
-
-#### Geographic Distribution Metrics (`topGeo` and `chinaProvinces`)
-
-| Field | Type | Description |
-| :--- | :---: | :--- |
-| `topGeo` | `GeoDistributionItem[]` | Top 10 countries ranked by recorded visit events. Excludes `country = 'UNKNOWN'`. |
-| `topGeo[].percentage` | `number` | Integer percentage share among **all known geographic visit records** (`country != 'UNKNOWN'`), NOT the share within the returned Top 10 rows. When traffic outside Top 10 exists, sum of percentages is `< 100%`. |
-| `chinaProvinces` | `ProvinceDistributionItem[]` | Top 10 mainland China provinces/regions ranked by recorded visit events. Excludes `region = 'UNKNOWN'`. |
-| `chinaProvinces[].percentage` | `number` | Integer percentage share among **all known China province visit records** (`country = 'CN' AND region != 'UNKNOWN'`), NOT the share within the returned Top 10 rows. |
+> Privacy boundary: `GET /api/stats` / `GET /api/v1/stats` exposes **only** the public-safe fields above. Hourly traffic (`hourlyTimeseries`), geography (`countries` / `regions`), client environments, and failure diagnostics are strictly maintainer-only and are served exclusively via authenticated Analytics V2 endpoints (§10.2).
 
 ---
 
@@ -548,6 +564,39 @@ Returns self-describing metadata, visual themes, and capability flags for all re
         "numericId": true,
         "shortLink": true
       }
+    },
+    {
+      "id": "spotify",
+      "name": "Spotify",
+      "nameEn": "Spotify",
+      "themeColor": "#1db954",
+      "capabilities": {
+        "playlist": true,
+        "userProfile": false,
+        "shortLink": true
+      }
+    },
+    {
+      "id": "applemusic",
+      "name": "Apple Music",
+      "nameEn": "Apple Music",
+      "themeColor": "#fa243c",
+      "capabilities": {
+        "playlist": true,
+        "userProfile": false,
+        "shortLink": true
+      }
+    },
+    {
+      "id": "ytmusic",
+      "name": "YouTube Music",
+      "nameEn": "YouTube Music",
+      "themeColor": "#ff0000",
+      "capabilities": {
+        "playlist": true,
+        "userProfile": false,
+        "shortLink": true
+      }
     }
   ]
 }
@@ -567,7 +616,7 @@ GET /api/v1/health
 {
   "status": "ok",
   "service": "playlistout-api",
-  "version": "2.2.0"
+  "version": "3.1.0"
 }
 ```
 
@@ -868,7 +917,7 @@ PlaylistOut enforces a strict separation between **Public Product Statistics** (
 
 - **Authentication**: None (open public endpoint).
 - **CORS**: `Access-Control-Allow-Origin: *` (unrestricted browser access).
-- **Cache-Control**: Edge cached (typically `max-age=60`).
+- **Cache-Control**: Edge cached (`public, max-age=600, s-maxage=600`) with a 5-minute in-memory isolate cache. Verified maintainers may pass `?verify` with Bearer authentication to bypass cache during reconciliation.
 - **Privacy Boundary**: Executes zero private queries. Leaks zero geographic, provincial, client-device, hourly, or internal operational dimensions.
 - **Response Schema (`PublicStatsResponse`)**:
   ```json
@@ -887,19 +936,22 @@ PlaylistOut enforces a strict separation between **Public Product Statistics** (
       "tracksProcessedToday": 1602,
       "totalExports": 649,
       "exportsToday": 36,
-      "exportFormatsBreakdown": { "xlsx": 412, "txt": 204, "csv": 15, "json": 10, "m3u8": 8 },
+      "exportFormatsBreakdown": { "xlsx": 412, "txt": 204, "csv": 15, "json": 10, "m3u8": 8, "markdown": 14 },
       "byPlatform": {
         "qqmusic": { "totalSuccess": 134, "todaySuccess": 3 },
         "netease": { "totalSuccess": 20, "todaySuccess": 1 },
         "kugou": { "totalSuccess": 28, "todaySuccess": 1 },
         "qishui": { "totalSuccess": 8, "todaySuccess": 0 },
         "kuwo": { "totalSuccess": 12, "todaySuccess": 0 },
-        "migu": { "totalSuccess": 6, "todaySuccess": 0 }
+        "migu": { "totalSuccess": 6, "todaySuccess": 0 },
+        "spotify": { "totalSuccess": 18, "todaySuccess": 1 },
+        "applemusic": { "totalSuccess": 14, "todaySuccess": 1 },
+        "ytmusic": { "totalSuccess": 9, "todaySuccess": 0 }
       },
       "recentDays": [
-        { "date": "2026-09-18", "parses": 5, "tracks": 1602, "exports": 36 }
+        { "date": "2026-12-27", "parses": 5, "tracks": 1602, "exports": 36 }
       ],
-      "generatedAt": "2026-09-18T14:30:00.000Z"
+      "generatedAt": "2026-12-28T14:30:00.000Z"
     }
   }
   ```
@@ -913,8 +965,8 @@ The retired `GET /api/internal/stats` endpoint returns `404 NOT_FOUND`. Analytic
 
 Both endpoints:
 
-- **Authentication**: require `Authorization: Bearer <INSIGHTS_ADMIN_TOKEN>`.
-- **CORS**: browser access is blocked; preflight is rejected. Only the loopback Python process talks to these endpoints.
+- **Authentication**: require `Authorization: Bearer <INSIGHTS_ADMIN_TOKEN>` (with brute-force lockout protection).
+- **CORS**: strictly origin-restricted (`Vary: Origin`, never `*`) — allowed only from official trusted PlaylistOut origins in production (`PRODUCTION_ALLOWED_ORIGINS`) and approved localhost dev ports in development; unauthorized origins receive `403` on preflight and no `Access-Control-Allow-Origin`.
 - **Cache-Control**: `no-store, no-cache, must-revalidate`.
 
 Dashboard V3 calls the snapshot endpoint **once when the Python process starts**. All date, channel, client, platform, geography, environment, reliability, and quarantine browsing after that is computed from the in-memory local snapshot. Reloading the browser page does not hit the Worker again. The only read-side action that fetches a new cloud snapshot is the explicit **刷新云端数据 / Refresh cloud data** control.

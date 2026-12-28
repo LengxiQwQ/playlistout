@@ -37,6 +37,16 @@ html {
   padding: 0;
 }
 
+/* Disable transitions for a single frame during theme/palette switches to eliminate light/dark flicker.
+ * Placed after all stylesheet imports with elevated specificity to override layout-a/b !important transitions. */
+:root.theme-switching.theme-switching.theme-switching,
+:root.theme-switching.theme-switching.theme-switching *,
+:root.theme-switching.theme-switching.theme-switching *::before,
+:root.theme-switching.theme-switching.theme-switching *::after {
+  transition: none !important;
+  transition-duration: 0s !important;
+}
+
 .result-paper-section {
   scroll-margin-top: 5.25rem;
 }

@@ -33,6 +33,7 @@ export interface UserPlaylistsPaperProps {
   onSelectSinglePlaylist: (playlistIdOrUrl: string, platform?: 'qqmusic' | 'netease' | 'kugou') => void;
   inlineError?: ApiError | null;
   onRetry?: () => void;
+  onOpenKugouAuth?: () => void;
   onLookupUser?: (userId: string, platform: PlatformId) => void;
   onFeedback?: () => void;
   feedbackSubmitted?: boolean;
@@ -44,6 +45,7 @@ export const UserPlaylistsPaper: React.FC<UserPlaylistsPaperProps> = ({
   onSelectSinglePlaylist,
   inlineError,
   onRetry,
+  onOpenKugouAuth,
   onLookupUser,
   onFeedback,
   feedbackSubmitted = false,
@@ -65,6 +67,7 @@ export const UserPlaylistsPaper: React.FC<UserPlaylistsPaperProps> = ({
 
   // Export progress & state
   const [isExporting, setIsExporting] = useState<boolean>(false);
+  const isExportingRef = useRef<boolean>(false);
   const [progress, setProgress] = useState<BatchFetchProgress | null>(null);
   const { message: toastMessage, variant: toastVariant, show: showToast } = useToast(3000);
   const [batchFailures, setBatchFailures] = useState<BatchPlaylistFailure[]>([]);
@@ -82,6 +85,7 @@ export const UserPlaylistsPaper: React.FC<UserPlaylistsPaperProps> = ({
     return () => {
       abortControllerRef.current?.abort();
       abortControllerRef.current = null;
+      isExportingRef.current = false;
     };
   }, []);
 
@@ -133,12 +137,17 @@ export const UserPlaylistsPaper: React.FC<UserPlaylistsPaperProps> = ({
       abortControllerRef.current.abort();
       abortControllerRef.current = null;
     }
+    isExportingRef.current = false;
     setIsExporting(false);
     setProgress(null);
     showToast(t.userPlaylists.exportCancelled, 'info');
   };
 
   const handleStartBatchExport = async () => {
+    if (isExportingRef.current) {
+      return;
+    }
+
     if (isCooldownActive) {
       showToast(formatString(t.userPlaylists.cooldownToast, { seconds: cooldownSeconds }), 'info');
       return;
@@ -155,6 +164,7 @@ export const UserPlaylistsPaper: React.FC<UserPlaylistsPaperProps> = ({
       targets = targets.slice(0, 50);
     }
 
+    isExportingRef.current = true;
     const controller = new AbortController();
     abortControllerRef.current = controller;
     setIsExporting(true);
@@ -194,6 +204,14 @@ export const UserPlaylistsPaper: React.FC<UserPlaylistsPaperProps> = ({
         return;
       }
 
+      setProgress({
+        current: targets.length,
+        total: targets.length,
+        currentPlaylistName: '',
+        status: 'packaging',
+        failedCount,
+      });
+
       if (batchFormat === 'multi_sheet_xlsx') {
         await exportToMultiSheetExcel(successfulPlaylists, userData.nickname, userData.platform);
       } else {
@@ -225,6 +243,7 @@ export const UserPlaylistsPaper: React.FC<UserPlaylistsPaperProps> = ({
       // Only the task that still owns the ref may reset shared state; a newer task keeps its own.
       if (abortControllerRef.current === controller) {
         abortControllerRef.current = null;
+        isExportingRef.current = false;
         setIsExporting(false);
         setProgress(null);
       }
@@ -309,6 +328,7 @@ export const UserPlaylistsPaper: React.FC<UserPlaylistsPaperProps> = ({
                 onRetry={onRetry}
                 retryCount={retryCount}
                 onRetryCountIncrement={() => setRetryCount((prev) => prev + 1)}
+                onOpenKugouAuth={onOpenKugouAuth}
                 onLookupUser={onLookupUser}
                 onFeedback={onFeedback}
                 feedbackSubmitted={feedbackSubmitted}
@@ -488,11 +508,15 @@ export const UserPlaylistsPaper: React.FC<UserPlaylistsPaperProps> = ({
                       fontFamily: 'var(--font-sans, system-ui, -apple-system, sans-serif)',
                     }}
                   >
-                    {formatString(t.userPlaylists.exportingProgress, {
-                      current: progress.current,
-                      total: progress.total,
-                      name: progress.currentPlaylistName,
-                    })}
+                    {progress.status === 'packaging'
+                      ? (language === 'en-US'
+                          ? `Packaging ${progress.total} playlists...`
+                          : `正在打包生成文件（共 ${progress.total} 个歌单）...`)
+                      : formatString(t.userPlaylists.exportingProgress, {
+                          current: progress.current,
+                          total: progress.total,
+                          name: progress.currentPlaylistName,
+                        })}
                   </span>
                   <button
                     type="button"

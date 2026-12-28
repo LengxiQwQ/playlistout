@@ -4,7 +4,7 @@ import { useTranslation } from '../i18n';
 import { Sticker } from './ui/Sticker';
 import { LazyKugouAuthModal } from './auth/LazyKugouAuthModal';
 import { ModalShellFallback } from './ui/ModalShellFallback';
-import { hasKugouAuth } from '../utils/kugouAuth';
+import { useKugouLoggedIn } from '../hooks/useKugouAuth';
 import { buildArtworkCandidates } from '../utils/artwork';
 import {
   getPlatformConfig,
@@ -41,7 +41,7 @@ export const PlaylistSummary: React.FC<PlaylistSummaryProps> = ({
   const [coverAttempt, setCoverAttempt] = useState(0);
   const [isKugouModalOpen, setIsKugouModalOpen] = useState(false);
   const [hasOpenedKugouModal, setHasOpenedKugouModal] = useState(false);
-  const isLoggedIn = hasKugouAuth();
+  const isLoggedIn = useKugouLoggedIn();
 
   useEffect(() => {
     setCoverAttempt(0);

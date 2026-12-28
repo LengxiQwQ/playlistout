@@ -57,7 +57,7 @@ export const FEATURED_UPCOMING_INTEGRATIONS: readonly UpcomingIntegration[] = [
     issueUrl: 'https://github.com/lyswhut/lx-music-desktop/issues/3001',
     homepageUrl: 'https://lxmusic.toside.cn/',
     repositoryUrl: 'https://github.com/lyswhut/lx-music-desktop',
-    logoUrl: 'https://raw.githubusercontent.com/lyswhut/lx-music-desktop/master/resources/icons/512x512.png',
+    logoUrl: '/logos/lx-music.png',
     summary: {
       'zh-CN': '在洛雪音乐桌面版的「我的列表」中右键点击一个列表，选择「导入」，再打开 PlaylistOut 导出的【洛雪音乐】JSON 文件。',
       'en-US': 'In LX Music Desktop, right-click a list under "My Lists", select "Import", and open the LX Music JSON exported by PlaylistOut.',
@@ -72,7 +72,7 @@ export const FEATURED_UPCOMING_INTEGRATIONS: readonly UpcomingIntegration[] = [
     issueUrl: 'https://github.com/listen1/listen1_desktop/issues/1413',
     homepageUrl: 'https://listen1.github.io/listen1/',
     repositoryUrl: 'https://github.com/listen1/listen1_desktop',
-    logoUrl: 'https://raw.githubusercontent.com/listen1/listen1_desktop/master/app/images/logo.png',
+    logoUrl: '/logos/listen1.svg',
     summary: {
       'zh-CN': '经典多合一开源音乐播放器（支持桌面端与 Chrome 扩展）。前往官网下载安装后，在「设置」➜「备份与恢复」点击「从本地文件恢复」，选择 PlaylistOut 导出的【Listen 1】JSON 文件即可直接导入自建歌单！',
       'en-US': 'Classic multi-platform open-source player (Desktop & Chrome Extension). Download from the official website, go to "Settings" ➜ "Backup & Restore" and click "Restore from local file" to import playlists exported from PlaylistOut!',

@@ -109,8 +109,11 @@ function normalizeRegion(value: unknown): string {
 
 function normalizeVersion(value: string | null): string | null {
   if (!value) return null;
-  const cleaned = value.trim().slice(0, 32);
-  return /^[0-9A-Za-z][0-9A-Za-z._+\-]{0,31}$/.test(cleaned) ? cleaned : null;
+  const cleaned = value.trim();
+  if (cleaned.length > 24) return null;
+  return /^v?\d{1,3}\.\d{1,3}(?:\.\d{1,4})?(?:-(?:alpha|beta|rc)\.\d{1,3})?$/.test(cleaned)
+    ? cleaned
+    : null;
 }
 
 function normalizeHostPlatform(value: string | null): string | null {

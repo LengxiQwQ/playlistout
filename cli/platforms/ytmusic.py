@@ -24,7 +24,7 @@ INNERTUBE_HOSTS = {"music.youtube.com", "www.youtube.com", "youtube.com"}
 DEFAULT_CONTEXT = {
     "client": {
         "clientName": "WEB_REMIX",
-        "clientVersion": "1.20241118.01.00",
+        "clientVersion": "1.20260401.01.00",
         "hl": "zh-CN",
         "gl": "US",
     }
@@ -35,7 +35,7 @@ DEFAULT_HEADERS = {
     "Origin": "https://music.youtube.com",
     "Referer": "https://music.youtube.com/",
     "X-YouTube-Client-Name": "67",
-    "X-YouTube-Client-Version": "1.20241118.01.00",
+    "X-YouTube-Client-Version": "1.20260401.01.00",
     "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
 }
 
@@ -73,7 +73,12 @@ def _extract_ytmusic_id(raw_input: str) -> Optional[str]:
 def _is_valid_playlist_id(pid: str) -> bool:
     if not pid or not isinstance(pid, str):
         return False
-    return bool(re.match(r'^(?:PL|RD|OLAK5uy_|VL)[A-Za-z0-9_-]{10,}$', pid, re.I) or re.match(r'^[A-Za-z0-9_-]{18,}$', pid))
+    if pid.isdigit():
+        return False
+    return bool(
+        re.fullmatch(r'(?:PL|RD|OLAK5uy_|VL)[A-Za-z0-9_-]{10,}', pid, re.I)
+        or re.fullmatch(r'[A-Za-z0-9_-]{18,}', pid)
+    )
 
 
 def _parse_duration_ms(duration_str: str) -> Optional[int]:
@@ -234,7 +239,12 @@ class YouTubeMusicAdapter(BasePlatformAdapter):
 
             # Continuation 翻页处理
             pagination_incomplete = False
+            seen_ctokens = set()
             while ctoken and len(raw_items) < 3000:
+                if ctoken in seen_ctokens:
+                    pagination_incomplete = True
+                    break
+                seen_ctokens.add(ctoken)
                 next_url = f"https://music.youtube.com/youtubei/v1/browse?key={INNERTUBE_API_KEY}&continuation={ctoken}"
                 next_payload = {"context": DEFAULT_CONTEXT}
                 try:
@@ -272,10 +282,14 @@ class YouTubeMusicAdapter(BasePlatformAdapter):
                             next_ctoken = _first(next_conts).get("nextContinuationData", {}).get("continuation")
 
                 if not new_items:
+                    pagination_incomplete = True
                     break
 
                 raw_items.extend(new_items)
                 ctoken = next_ctoken
+
+            if ctoken and len(raw_items) >= 3000:
+                pagination_incomplete = True
 
             # 归一化 Track 列表
             tracks: List[NormalizedTrack] = []
@@ -367,6 +381,7 @@ class YouTubeMusicAdapter(BasePlatformAdapter):
                     or renderer.get("navigationEndpoint", {}).get("watchEndpoint", {}).get("watchEndpointMusicSupportedConfigs", {}).get("watchEndpointMusicConfig", {}).get("musicVideoType")
                 )
 
+                set_video_id = (renderer.get("playlistItemData") or {}).get("playlistSetVideoId")
                 youtube_track_meta = {
                     "videoId": video_id,
                     "videoUrl": f"https://www.youtube.com/watch?v={video_id}" if video_id else "",
@@ -375,7 +390,7 @@ class YouTubeMusicAdapter(BasePlatformAdapter):
                     "isExplicit": is_explicit if is_explicit else None,
                     "channelId": artist_channel_id,
                     "channelUrl": f"https://www.youtube.com/channel/{artist_channel_id}" if artist_channel_id else None,
-                    "setVideoId": renderer.get("playlistItemData", {}).get("videoId"),
+                    "setVideoId": set_video_id or None,
                 }
                 # 清理 None 键
                 youtube_track_meta = {k: v for k, v in youtube_track_meta.items() if v is not None}

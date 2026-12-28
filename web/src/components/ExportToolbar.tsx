@@ -208,11 +208,10 @@ export const ExportToolbar: React.FC<ExportToolbarProps> = ({ playlist }) => {
                         alignItems: 'center',
                         gap: '0.4rem',
                         whiteSpace: 'nowrap',
-                        outline: isSelected ? '2px solid var(--line-ink)' : undefined,
                         boxShadow: isSelected
-                          ? 'var(--shadow-cutout)'
+                          ? '0 0 0 2px var(--line-ink), var(--shadow-card)'
                           : 'var(--shadow-card)',
-                        opacity: isDisabled ? 0.6 : isSelected ? 1 : 0.75,
+                        opacity: isDisabled ? 0.6 : isSelected ? 1 : 0.78,
                       }}
                       aria-label={item.label}
                     >

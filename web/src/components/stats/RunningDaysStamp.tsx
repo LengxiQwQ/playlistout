@@ -54,8 +54,8 @@ export const RunningDaysStamp: React.FC<RunningDaysStampProps> = React.memo(({ t
             position: 'relative',
           }}
         >
-          <span style={{ position: 'absolute', top: '-9px', right: '-8px', fontSize: '1.05rem', color: 'var(--btn-primary-bg)' }}>✦</span>
-          <span style={{ position: 'absolute', bottom: '-9px', left: '-8px', fontSize: '1.05rem', color: 'var(--hue-lemon)' }}>⋆</span>
+          <span style={{ position: 'absolute', top: '-7px', right: '-5px', fontSize: '1.05rem', color: 'var(--btn-primary-bg)', zIndex: 2 }}>✦</span>
+          <span style={{ position: 'absolute', bottom: '-7px', left: '-5px', fontSize: '1.05rem', color: 'var(--hue-lemon)', zIndex: 2 }}>⋆</span>
           <div
             className="font-marker font-num"
             style={{

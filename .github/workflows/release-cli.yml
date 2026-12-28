@@ -35,6 +35,7 @@ jobs:
   preflight:
     name: Preflight & Version Verification
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     permissions:
       contents: read
     outputs:
@@ -62,11 +63,15 @@ jobs:
 
       - name: Check version source of truth
         id: check-ver
+        env:
+          INPUT_VERSION: ${{ github.event.inputs.version }}
+          GITHUB_REF_FULL: ${{ github.ref }}
+          GITHUB_REF_SHORT: ${{ github.ref_name }}
         run: |
           PKG_VER=$(node -p "require('./package.json').version")
-          INPUT_VER="${{ github.event.inputs.version }}"
-          if [ -z "$INPUT_VER" ] && [[ "${{ github.ref }}" == refs/tags/* ]]; then
-            INPUT_VER="${{ github.ref_name }}"
+          INPUT_VER="$INPUT_VERSION"
+          if [ -z "$INPUT_VER" ] && [[ "$GITHUB_REF_FULL" == refs/tags/* ]]; then
+            INPUT_VER="$GITHUB_REF_SHORT"
           fi
           INPUT_VER="${INPUT_VER#v}"
           
@@ -92,18 +97,23 @@ jobs:
 
       - name: Register release options (dry_run, draft, prerelease)
         id: check-options
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_DRY_RUN: ${{ github.event.inputs.dry_run }}
+          INPUT_DRAFT: ${{ github.event.inputs.draft }}
+          INPUT_PRERELEASE: ${{ github.event.inputs.prerelease }}
         run: |
-          if [ "${{ github.event_name }}" = "push" ]; then
+          if [ "$EVENT_NAME" = "push" ]; then
             # When triggered by pushing a tag, execute real release and create Draft release
             echo "dry_run=false" >> "$GITHUB_OUTPUT"
             echo "draft=true" >> "$GITHUB_OUTPUT"
             echo "prerelease=false" >> "$GITHUB_OUTPUT"
           else
-            DRY_RUN="${{ github.event.inputs.dry_run }}"
+            DRY_RUN="$INPUT_DRY_RUN"
             [ -z "$DRY_RUN" ] && DRY_RUN="false"
-            DRAFT="${{ github.event.inputs.draft }}"
+            DRAFT="$INPUT_DRAFT"
             [ -z "$DRAFT" ] && DRAFT="true"
-            PRERELEASE="${{ github.event.inputs.prerelease }}"
+            PRERELEASE="$INPUT_PRERELEASE"
             [ -z "$PRERELEASE" ] && PRERELEASE="false"
 
             echo "dry_run=$DRY_RUN" >> "$GITHUB_OUTPUT"
@@ -113,8 +123,10 @@ jobs:
 
       - name: Check tag and commit consistency
         id: check-tag
+        env:
+          TARGET_VER: ${{ steps.check-ver.outputs.version }}
+          IS_DRY_RUN: ${{ steps.check-options.outputs.dry_run }}
         run: |
-          TARGET_VER="${{ steps.check-ver.outputs.version }}"
           TAG_NAME="v$TARGET_VER"
           CURRENT_COMMIT=$(git rev-parse HEAD)
           
@@ -124,7 +136,7 @@ jobs:
             echo "Current target commit is $CURRENT_COMMIT"
             
             if [ "$TAG_COMMIT" != "$CURRENT_COMMIT" ]; then
-              if [ "${{ steps.check-options.outputs.dry_run }}" = "true" ]; then
+              if [ "$IS_DRY_RUN" = "true" ]; then
                 echo "::warning::Tag $TAG_NAME points to commit $TAG_COMMIT which differs from current commit $CURRENT_COMMIT; dry run does not touch release assets, continuing."
                 echo "tag_exists=true" >> "$GITHUB_OUTPUT"
               else
@@ -142,6 +154,7 @@ jobs:
     name: Build (${{ matrix.target }})
     needs: preflight
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     permissions:
       contents: read
     strategy:
@@ -185,13 +198,18 @@ jobs:
           pytest -q cli/tests/
 
       - name: Build standalone executable via build-cli.py
+        env:
+          BUILD_TARGET: ${{ matrix.target }}
+          TARGET_VERSION: ${{ needs.preflight.outputs.version }}
         run: |
-          python scripts/release/build-cli.py --target ${{ matrix.target }} --version ${{ needs.preflight.outputs.version }}
+          python scripts/release/build-cli.py --target "$BUILD_TARGET" --version "$TARGET_VERSION"
 
       - name: Smoke test staged binary (--version)
         shell: bash
+        env:
+          RUNNER_OS_NAME: ${{ runner.os }}
         run: |
-          if [ "${{ runner.os }}" = "Windows" ]; then
+          if [ "$RUNNER_OS_NAME" = "Windows" ]; then
             ./dist/cli/staging/PlaylistOut.exe --version
           else
             ./dist/cli/staging/PlaylistOut --version
@@ -199,8 +217,10 @@ jobs:
 
       - name: Smoke test staged binary (--self-test)
         shell: bash
+        env:
+          RUNNER_OS_NAME: ${{ runner.os }}
         run: |
-          if [ "${{ runner.os }}" = "Windows" ]; then
+          if [ "$RUNNER_OS_NAME" = "Windows" ]; then
             ./dist/cli/staging/PlaylistOut.exe --self-test
           else
             ./dist/cli/staging/PlaylistOut --self-test
@@ -208,8 +228,10 @@ jobs:
 
       - name: Smoke test staged binary (--help)
         shell: bash
+        env:
+          RUNNER_OS_NAME: ${{ runner.os }}
         run: |
-          if [ "${{ runner.os }}" = "Windows" ]; then
+          if [ "$RUNNER_OS_NAME" = "Windows" ]; then
             ./dist/cli/staging/PlaylistOut.exe --help
           else
             ./dist/cli/staging/PlaylistOut --help
@@ -238,7 +260,7 @@ jobs:
           INSTALLED_ICON="$VERIFY_DATA/icons/hicolor/256x256/apps/playlistout.png"
           test -x "$INSTALLED_BINARY"
           test -s "$INSTALLED_ICON"
-          grep -Fx "Exec=\"$INSTALLED_BINARY\" --help" "$DESKTOP_FILE"
+          grep -Fx "Exec=\"$INSTALLED_BINARY\"" "$DESKTOP_FILE"
           grep -Fx 'Icon=playlistout' "$DESKTOP_FILE"
           grep -Fx 'Terminal=true' "$DESKTOP_FILE"
           "$INSTALLED_BINARY" --version
@@ -262,11 +284,13 @@ jobs:
       - name: Verify macOS app bundle icon
         if: startsWith(matrix.target, 'macos-')
         shell: bash
+        env:
+          BUILD_TARGET: ${{ matrix.target }}
         run: |
           set -euo pipefail
           VERIFY_ROOT="$(mktemp -d "$RUNNER_TEMP/playlistout-macos-icon.XXXXXX")"
           trap 'rm -rf "$VERIFY_ROOT"' EXIT
-          ARCHIVE=$(find dist/cli/artifacts -maxdepth 1 -name 'PlaylistOut-CLI-*-${{ matrix.target }}.tar.gz' -print -quit)
+          ARCHIVE=$(find dist/cli/artifacts -maxdepth 1 -name "PlaylistOut-CLI-*-${BUILD_TARGET}.tar.gz" -print -quit)
           test -n "$ARCHIVE"
           tar -xzf "$ARCHIVE" -C "$VERIFY_ROOT"
           APP="$VERIFY_ROOT/PlaylistOut.app"
@@ -297,15 +321,20 @@ jobs:
           end run
           APPLESCRIPT
           sleep 2
-          screencapture -x -t png "$RUNNER_TEMP/${{ matrix.target }}-finder-app-file.png"
-          test -s "$RUNNER_TEMP/${{ matrix.target }}-finder-app-file.png"
-          cp "$RUNNER_TEMP/${{ matrix.target }}-finder-app-file.png" "dist/cli/artifacts/${{ matrix.target }}-finder-app-file-screenshot.png"
+          screencapture -x -t png "$RUNNER_TEMP/${BUILD_TARGET}-finder-app-file.png"
+          test -s "$RUNNER_TEMP/${BUILD_TARGET}-finder-app-file.png"
+          cp "$RUNNER_TEMP/${BUILD_TARGET}-finder-app-file.png" "dist/cli/artifacts/${BUILD_TARGET}-finder-app-file-screenshot.png"
           echo "Captured Finder showing PlaylistOut.app from the extracted release archive; its Info.plist references $ICON."
 
       - name: Verify release asset created
         shell: bash
+        env:
+          ASSET_PATTERN: ${{ matrix.asset_pattern }}
         run: |
-          ls -lh dist/cli/artifacts/${{ matrix.asset_pattern }}
+          shopt -s nullglob
+          MATCHED=(dist/cli/artifacts/$ASSET_PATTERN)
+          test "${#MATCHED[@]}" -gt 0
+          ls -lh "${MATCHED[@]}"
 
       - name: Upload target build artifact
         uses: actions/upload-artifact@v4
@@ -319,6 +348,7 @@ jobs:
     name: Release Aggregation & Publishing
     needs: [preflight, build]
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     permissions:
       contents: write
     steps:
@@ -338,8 +368,9 @@ jobs:
           path: dist/matrix-downloads
 
       - name: Consolidate and verify all platform assets
+        env:
+          VERSION: ${{ needs.preflight.outputs.version }}
         run: |
-          VERSION="${{ needs.preflight.outputs.version }}"
           echo "Consolidating release assets for v$VERSION..."
           
           find dist/matrix-downloads -type f \( -name "PlaylistOut-CLI-v$VERSION-*.exe" -o -name "PlaylistOut-CLI-v$VERSION-*.tar.gz" \) -exec cp {} dist/release-assets/ \;
@@ -362,12 +393,17 @@ jobs:
           done
 
       - name: Generate CLI-SHA256SUMS.txt
+        env:
+          VERSION: ${{ needs.preflight.outputs.version }}
         run: |
           cd dist/release-assets
-          sha256sum PlaylistOut-CLI-v${{ needs.preflight.outputs.version }}-* > CLI-SHA256SUMS.txt
+          sha256sum PlaylistOut-CLI-v"${VERSION}"-* > CLI-SHA256SUMS.txt
           cat CLI-SHA256SUMS.txt
 
       - name: Generate cli-release-manifest.json
+        env:
+          RELEASE_VERSION: ${{ needs.preflight.outputs.version }}
+          COMMIT_SHA: ${{ github.sha }}
         run: |
           python - << 'EOF'
           import hashlib
@@ -376,8 +412,8 @@ jobs:
           from pathlib import Path
           
           assets_dir = Path("dist/release-assets")
-          version = "${{ needs.preflight.outputs.version }}"
-          commit = "${{ github.sha }}"
+          version = os.environ["RELEASE_VERSION"]
+          commit = os.environ["COMMIT_SHA"]
           
           assets = []
           for f in sorted(assets_dir.glob("PlaylistOut-CLI-*")):
@@ -464,17 +500,19 @@ jobs:
         if: needs.preflight.outputs.dry_run != 'true'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ needs.preflight.outputs.version }}
+          IS_DRAFT_MODE: ${{ needs.preflight.outputs.draft }}
+          IS_PRERELEASE: ${{ needs.preflight.outputs.prerelease }}
         run: |
-          VERSION="${{ needs.preflight.outputs.version }}"
           TAG_NAME="v$VERSION"
 
           DRAFT_FLAG=""
-          if [ "${{ needs.preflight.outputs.draft }}" = "true" ]; then
+          if [ "$IS_DRAFT_MODE" = "true" ]; then
             DRAFT_FLAG="--draft"
           fi
 
           PRERELEASE_FLAG=""
-          if [ "${{ needs.preflight.outputs.prerelease }}" = "true" ]; then
+          if [ "$IS_PRERELEASE" = "true" ]; then
             PRERELEASE_FLAG="--prerelease"
           fi
 
@@ -503,12 +541,16 @@ jobs:
           echo "✔ GitHub Release draft updated successfully."
 
       - name: Report Release / Dry-Run Result
+        env:
+          VERSION: ${{ needs.preflight.outputs.version }}
+          DRY_RUN: ${{ needs.preflight.outputs.dry_run }}
+          DRAFT_MODE: ${{ needs.preflight.outputs.draft }}
         run: |
           echo "================================================================"
           echo "✔ CI Release Flow completed successfully!"
-          echo "  - Version:          v${{ needs.preflight.outputs.version }}"
-          echo "  - Dry run:          ${{ needs.preflight.outputs.dry_run }}"
-          echo "  - Draft mode:       ${{ needs.preflight.outputs.draft }}"
+          echo "  - Version:          v$VERSION"
+          echo "  - Dry run:          $DRY_RUN"
+          echo "  - Draft mode:       $DRAFT_MODE"
           echo "  - Platforms built:  Windows x64, Linux x64, macOS arm64, macOS x64"
           echo "  - Artifacts:        Uploaded to Actions bundle & Release"
           echo "================================================================"

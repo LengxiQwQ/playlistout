@@ -107,15 +107,23 @@ describe('Filename Sanitization', () => {
     expect(sanitizeFilename('My: Playlist/ <2026>? * "test" |')).toBe('My Playlist 2026 test');
   });
 
-  it('handles reserved Windows device names safely', () => {
+  it('handles reserved Windows device names safely (including dotted forms)', () => {
     expect(sanitizeFilename('CON')).toBe('CON_file');
     expect(sanitizeFilename('nul')).toBe('nul_file');
     expect(sanitizeFilename('prn')).toBe('prn_file');
     expect(sanitizeFilename('com1')).toBe('com1_file');
+    expect(sanitizeFilename('CON.txt')).toBe('CON_file.txt');
+    expect(sanitizeFilename('nul.backup')).toBe('nul_file.backup');
+    expect(sanitizeFilename('LPT1.json')).toBe('LPT1_file.json');
   });
 
-  it('removes leading and trailing dots and whitespace', () => {
+  it('removes leading and trailing dots and whitespace (including after truncation)', () => {
     expect(sanitizeFilename('  ...my_playlist...  ')).toBe('my_playlist');
+    const dottedLong = `${'a'.repeat(99)}...xyz`;
+    const sanitized = sanitizeFilename(dottedLong);
+    expect(sanitized.length).toBeLessThanOrEqual(100);
+    expect(sanitized.endsWith('.')).toBe(false);
+    expect(sanitized).toBe('a'.repeat(99));
   });
 
   it('caps long filenames to 100 characters', () => {
@@ -322,6 +330,62 @@ describe('Cross-Platform Compatibility: NetEase Millisecond Timestamps & Partial
     expect(parsed.totalDuration).toBeUndefined();
     expect(parsed.loadedDuration).toBeTruthy();
   });
+
+  it('treats retrieval.mode === preview as partial across all five text/table/json/markdown exporters', async () => {
+    const { generateMarkdown } = await import('./export');
+    const previewPlaylist: Playlist = {
+      platform: 'kugou',
+      id: 'gcid_preview_equal',
+      name: '预览模式歌单',
+      trackCount: 2,
+      tracks: [sampleTracks[0], sampleTracks[1]],
+      retrieval: {
+        mode: 'preview',
+        reason: 'auth_required',
+        expectedCount: 100,
+        retrievedCount: 2,
+      },
+    };
+
+    const jsonParsed = JSON.parse(generateJSON(previewPlaylist));
+    expect(jsonParsed.isPartial).toBe(true);
+    expect(jsonParsed.retrieval).toEqual(previewPlaylist.retrieval);
+
+    expect(generateTXT(previewPlaylist)).toContain('已解析歌曲: 2 / 2 首');
+    expect(generateCSV(previewPlaylist, { includeMetadata: true })).toContain('# 已解析歌曲: 2 / 2 首');
+    expect(generateMarkdown(previewPlaylist)).toContain('**已解析歌曲**: 2 / 2 首');
+
+    const wb = XLSX.read(await generateXLSX(previewPlaylist), { type: 'array' });
+    const infoRows = XLSX.utils.sheet_to_json<any[]>(wb.Sheets['Playlist Info'], { header: 1 });
+    expect(infoRows).toContainEqual(['isPartial', true]);
+  });
+
+  it('maps unknown, geo_blocked, and vip track statuses accurately without [正常] contradictions in TXT', () => {
+    const statusPlaylist: Playlist = {
+      platform: 'qqmusic',
+      id: 'status_test',
+      name: '状态测试歌单',
+      trackCount: 4,
+      tracks: [
+        { index: 1, id: 's1', title: '未知歌', artist: 'A', status: 'unknown' },
+        { index: 2, id: 's2', title: '海外歌', artist: 'B', status: 'geo_blocked', statusText: '仅海外受限' },
+        { index: 3, id: 's3', title: 'VIP歌', artist: 'C', status: 'vip' },
+        { index: 4, id: 's4', title: '正常歌', artist: 'D', status: 'playable' },
+      ],
+    };
+
+    const txt = generateTXT(statusPlaylist);
+    expect(txt).toContain('未知歌 - A [未知]');
+    expect(txt).toContain('海外歌 - B [仅海外受限]');
+    expect(txt).toContain('VIP歌 - C [VIP专享]');
+    expect(txt).not.toContain('[正常]');
+
+    const json = JSON.parse(generateJSON(statusPlaylist));
+    expect(json.tracks[0].statusText).toBe('未知');
+    expect(json.tracks[1].statusText).toBe('仅海外受限');
+    expect(json.tracks[2].statusText).toBe('VIP专享');
+    expect(json.tracks[3].statusText).toBe('正常');
+  });
 });
 
 describe('XLSX Export', () => {
@@ -366,14 +430,15 @@ describe('XLSX Export', () => {
 });
 
 describe('JSON Export', () => {
-  it('generates faithful normalized JSON with metadata, createTime first and exportedAt second', () => {
+  it('generates faithful normalized JSON aligned with Canonical Schema root order and metadata', () => {
     const jsonStr = generateJSON(samplePlaylist);
     const parsed = JSON.parse(jsonStr);
 
-    expect(parsed.createTime).toContain('2023-10-10');
-    expect(parsed.exportedAt).toBeTruthy();
-    expect(parsed.generator).toBe('Playlist Out');
+    expect(parsed.generator).toBe('PlaylistOut');
     expect(parsed.generatorUrl).toBe('https://playlistout.lengxiqwq.com');
+    expect(parsed.exportedFrom).toBe('PlaylistOutWeb');
+    expect(parsed.exportedAt).toBeTruthy();
+    expect(parsed.createTime).toContain('2023-10-10');
     expect(parsed.name).toBe('多语言/特殊字符/重复歌单 🎵 <Test>');
     expect(parsed.creator).toBe('MusicMaster / 音乐家');
     expect(parsed.updateTime).toBeTruthy();
@@ -382,6 +447,7 @@ describe('JSON Export', () => {
     expect(parsed.platform).toBe('qqmusic');
     expect(parsed.id).toBe('9044196528');
     expect(parsed.trackCount).toBe(8);
+    expect(parsed.retrieval).toBeUndefined();
     expect(parsed.tracks).toHaveLength(8);
     expect(parsed.tracks[0].artist).toBe('周杰伦');
     expect(parsed.tracks[0].isrc).toBe('TWUM72300001');
@@ -390,7 +456,23 @@ describe('JSON Export', () => {
     expect(parsed.tracks[0].albumObj).toBeUndefined();
     expect(parsed.tracks[0].rawIds).toBeUndefined();
 
-    // Verify canonical key order
+    // Verify canonical root key order
+    const rootKeys = Object.keys(parsed);
+    const expectedRootOrder = [
+      'generator', 'generatorUrl', 'exportedFrom', 'exportedAt', 'name',
+      'creator', 'coverUrl', 'platform', 'id', 'sourceUrl', 'trackCount',
+      'loadedTrackCount', 'isPartial', 'createTime', 'updateTime',
+      'totalDuration', 'totalDurationMs', 'loadedDuration', 'loadedDurationMs',
+      'playCount', 'tags', 'description', 'retrieval', 'youtube', 'tracks',
+    ];
+    let lastRootIdx = -1;
+    for (const key of rootKeys) {
+      const orderIdx = expectedRootOrder.indexOf(key);
+      expect(orderIdx).toBeGreaterThan(lastRootIdx);
+      lastRootIdx = orderIdx;
+    }
+
+    // Verify canonical track key order
     const keys = Object.keys(parsed.tracks[0]);
     const expectedOrder = [
       'index', 'title', 'artist', 'album', 'id', 'isrc', 'durationMs',

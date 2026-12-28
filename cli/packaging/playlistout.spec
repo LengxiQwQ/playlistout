@@ -26,6 +26,10 @@ excludes = [
     "_pytest",
     "cli.tests",
     "scripts.utils.test_insights_authenticity",
+    "PIL",
+    "Pillow",
+    "tkinter",
+    "unittest",
 ]
 
 # Windows executable icon is generated from web/src/assets/logo/logo-master.png.

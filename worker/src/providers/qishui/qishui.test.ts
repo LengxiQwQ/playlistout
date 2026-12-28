@@ -213,6 +213,8 @@ describe('Qishui Song Status & Normalization', () => {
     };
 
     const track = normalizeQishuiTrack(mediaResource, 1);
+    expect(track).not.toBeNull();
+    if (!track) return;
     expect(track.index).toBe(1);
     expect(track.id).toBe('7646305796047603758');
     expect(track.title).toBe("If I Ain't Got You");
@@ -352,6 +354,8 @@ describe('Qishui Provider Parse with Mocked Upstream', () => {
     };
 
     const track = normalizeQishuiTrack(videoResource, 13);
+    expect(track).not.toBeNull();
+    if (!track) return;
     expect(track.index).toBe(13);
     expect(track.id).toBe('7324660489924005174');
     expect(track.title).toBe('聆听一曲《瞬间的永恒》，平静舒缓，空灵唯美');
@@ -362,7 +366,7 @@ describe('Qishui Provider Parse with Mocked Upstream', () => {
     expect(track.statusText).toBe('视频');
   });
 
-  it('gracefully handles unknown media entities as unavailable tracks', () => {
+  it('returns null for unknown media entities so collectTracksSafely records skippedCount', () => {
     const unknownResource: RawQishuiMediaResource = {
       id: '999999999',
       type: 'unknown_ad_or_deleted',
@@ -370,11 +374,7 @@ describe('Qishui Provider Parse with Mocked Upstream', () => {
     };
 
     const track = normalizeQishuiTrack(unknownResource, 6);
-    expect(track.index).toBe(6);
-    expect(track.id).toBe('999999999');
-    expect(track.title).toBe('未知或已下架音频');
-    expect(track.isAvailable).toBe(false);
-    expect(track.status).toBe('unplayable');
+    expect(track).toBeNull();
   });
 
   it('throws PARSE_ERROR when media resource is null or non-object', () => {
@@ -449,16 +449,75 @@ describe('Qishui Provider Parse with Mocked Upstream', () => {
     expect(() => normalizeAwemeMusicTrack(null as any, 1)).toThrowError(ProviderError);
   });
 
-  it('successfully fetches and normalizes the live playlist with UGC videos', async () => {
+  it('successfully fetches and normalizes a multi-page playlist with UGC videos (mocked upstream)', async () => {
+    const page1Medias: RawQishuiMediaResource[] = Array.from({ length: 200 }, (_, i) => ({
+      id: `t_${i + 1}`,
+      type: 'track',
+      entity: {
+        track_wrapper: {
+          track: {
+            id: `t_${i + 1}`,
+            name: `钢琴曲_${i + 1}`,
+            artists: [{ name: '戒烟求生' }],
+          },
+        },
+      },
+    }));
+    const page2Medias: RawQishuiMediaResource[] = [
+      {
+        id: '7324660489924005174',
+        type: 'video',
+        entity: {
+          video: {
+            video_id: '7324660489924005174',
+            title: '聆听一曲《瞬间的永恒》',
+            duration: 162367,
+            artists: [{ user_info: { nickname: '天籁音曲' } }],
+          },
+        },
+      },
+    ];
+
+    globalThis.fetch = vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url.includes('qishui.douyin.com/s/iXHhKHhY')) {
+        return new Response(null, {
+          status: 302,
+          headers: { location: 'https://music.douyin.com/qishui/share/playlist?playlist_id=7087507348697186339' },
+        });
+      }
+      const body = JSON.parse(String(init?.body || '{}'));
+      if (body.cursor === '0') {
+        return new Response(
+          JSON.stringify({
+            has_more: true,
+            next_cursor: '200',
+            playlist: {
+              id: '7087507348697186339',
+              title: '钢琴流行曲精选',
+              count_tracks: 201,
+              owner: { nickname: '戒烟求生' },
+            },
+            media_resources: page1Medias,
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          has_more: false,
+          next_cursor: '',
+          media_resources: page2Medias,
+        }),
+        { status: 200 },
+      );
+    });
+
     const playlist = await qishuiProvider.parse('https://qishui.douyin.com/s/iXHhKHhY/');
     expect(playlist.name).toContain('钢琴流行曲');
     expect(playlist.creator).toBe('戒烟求生');
-    expect(playlist.tracks.length).toBeGreaterThanOrEqual(600);
-
-    // Verify first track (regular audio) uses the shared 1-based index contract.
+    expect(playlist.tracks.length).toBe(201);
+    expect(playlist.trackCount).toBe(201);
     expect(playlist.tracks[0].index).toBe(1);
-    expect(playlist.tracks[0].title).toBeDefined();
-    expect(playlist.tracks[0].artist).toBeTruthy();
 
     const videoTrack = playlist.tracks.find((t) => t.id === '7324660489924005174');
     expect(videoTrack).toBeDefined();
@@ -466,48 +525,208 @@ describe('Qishui Provider Parse with Mocked Upstream', () => {
     expect(videoTrack?.statusText).toBe('视频');
     expect(videoTrack?.isAvailable).toBe(true);
     expect(videoTrack?.durationMs).toBe(162367);
-  }, 30000);
+  });
 
-  it('successfully extracts Douyin sync favorites playlist with genuine track titles without generic original sound names', async () => {
+  it('extracts Douyin sync favorites playlist on qishui channel with clean track titles (mocked upstream)', async () => {
+    globalThis.fetch = vi.fn().mockImplementation(async (url: string) => {
+      if (url.includes('qishui.douyin.com/s/iXHhmCAW')) {
+        return new Response(null, {
+          status: 302,
+          headers: { location: 'https://music.douyin.com/qishui/share/playlist?playlist_id=7087507348697186339' },
+        });
+      }
+      return new Response(
+        JSON.stringify({
+          has_more: false,
+          next_cursor: '',
+          playlist: {
+            id: '7087507348697186339',
+            title: '冷汐OωO在抖音收藏的音乐',
+            type: 4,
+            count_tracks: 120,
+            owner: { id: '3205799962753340', nickname: '冷汐OωO' },
+          },
+          media_resources: [
+            {
+              id: '1',
+              type: 'track',
+              entity: {
+                track_wrapper: {
+                  track: { id: '1', name: '我李逍遥可以对天发誓', artists: [{ name: 'Watch with Caution' }] },
+                },
+              },
+            },
+            {
+              id: '2',
+              type: 'track',
+              entity: {
+                track_wrapper: {
+                  track: { id: '2', name: "If I Ain't Got You", artists: [{ name: '多喝热水' }] },
+                },
+              },
+            },
+            {
+              id: '3',
+              type: 'track',
+              entity: {
+                track_wrapper: {
+                  track: { id: '3', name: '迷人的危险', artists: [{ name: '歌手' }] },
+                },
+              },
+            },
+          ],
+        }),
+        { status: 200 },
+      );
+    });
+
     const playlist = await qishuiProvider.parse('https://qishui.douyin.com/s/iXHhmCAW/');
     expect(playlist.name).toBe('冷汐OωO在抖音收藏的音乐');
     expect(playlist.creator).toBe('冷汐OωO');
-    expect(playlist.tracks.length).toBeGreaterThanOrEqual(90);
-
-    // Verify sample tracks have genuine titles and artists
-    const trackLi = playlist.tracks.find((t) => t.title === '我李逍遥可以对天发誓');
-    expect(trackLi).toBeDefined();
-    expect(trackLi?.artist).toBe('Watch with Caution');
-
-    const trackAlicia = playlist.tracks.find((t) => t.title === "If I Ain't Got You");
-    expect(trackAlicia).toBeDefined();
-
-    const trackDanger = playlist.tracks.find((t) => t.title === '迷人的危险');
-    expect(trackDanger).toBeDefined();
-
-    // Verify none of the tracks have generic '@xxx创作的原声'
-    const genericSoundTitles = playlist.tracks.filter((t) => /^@?.*创作的原声$/.test(t.title));
-    expect(genericSoundTitles.length).toBe(0);
+    expect(playlist.tracks).toHaveLength(3);
+    // Uses resolvePartialRetrieval's trackCount (3 for full douyin-sync qishui channel)
+    expect(playlist.trackCount).toBe(3);
+    expect(playlist.retrieval?.mode).toBe('full');
     expect(playlist.channel).toBe('qishui');
     expect(playlist.availableChannels).toEqual(['qishui', 'douyin']);
-    expect(playlist.tracks[0].index).toBe(1);
-    expect(playlist.tracks[playlist.tracks.length - 1].index).toBe(playlist.tracks.length);
-  }, 40000);
+  });
 
-  it('successfully extracts Douyin full collection channel when channel=douyin is requested', async () => {
+  it('extracts Douyin full collection channel when channel=douyin is requested and handles exact page 45 finish', async () => {
+    let awemeCalls = 0;
+    globalThis.fetch = vi.fn().mockImplementation(async (url: string) => {
+      if (url.includes('qishui.douyin.com/s/iXHhmCAW')) {
+        return new Response(null, {
+          status: 302,
+          headers: { location: 'https://music.douyin.com/qishui/share/playlist?playlist_id=7087507348697186339' },
+        });
+      }
+      if (url.includes('beta-luna.douyin.com')) {
+        return new Response(
+          JSON.stringify({
+            has_more: false,
+            playlist: {
+              id: '7087507348697186339',
+              title: '冷汐OωO在抖音收藏的音乐',
+              type: 4,
+              count_tracks: 45,
+              owner: { id: '3205799962753340', nickname: '冷汐OωO' },
+            },
+            media_resources: [],
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.includes('aweme.snssdk.com')) {
+        awemeCalls++;
+        const isLast = awemeCalls === 45;
+        return new Response(
+          JSON.stringify({
+            has_more: !isLast,
+            cursor: isLast ? 0 : awemeCalls * 30,
+            mc_list: [
+              {
+                id_str: `aweme_${awemeCalls}`,
+                title: awemeCalls % 2 === 0 ? `@创作者${awemeCalls}创作的原声` : `歌曲_${awemeCalls}`,
+                author: `作者_${awemeCalls}`,
+                duration: 30,
+                is_original_sound: awemeCalls % 2 === 0,
+                status: 1,
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response('Not Found', { status: 404 });
+    });
+
     const playlist = await qishuiProvider.parse('https://qishui.douyin.com/s/iXHhmCAW/', { channel: 'douyin' });
-    expect(playlist.name).toBe('冷汐OωO在抖音收藏的音乐');
-    expect(playlist.creator).toBe('冷汐OωO');
+    expect(awemeCalls).toBe(45);
     expect(playlist.channel).toBe('douyin');
-    expect(playlist.availableChannels).toEqual(['qishui', 'douyin']);
-    expect(playlist.tracks.length).toBeGreaterThanOrEqual(150);
-    expect(playlist.tracks[0].index).toBe(1);
-    expect(playlist.tracks[playlist.tracks.length - 1].index).toBe(playlist.tracks.length);
+    expect(playlist.tracks).toHaveLength(45);
+    expect(playlist.trackCount).toBe(45);
+    // Exact 45th page with has_more=false MUST NOT be misclassified as partial!
+    expect(playlist.retrieval?.mode).toBe('full');
+    expect(playlist.tracks.some((t) => t.isOriginalSound)).toBe(true);
+  });
 
-    // Verify presence of original sounds and normalized titles
-    const originalSounds = playlist.tracks.filter((t) => t.isOriginalSound);
-    expect(originalSounds.length).toBeGreaterThan(0);
-  }, 45000);
+  it('fails closed with INCOMPLETE_PLAYLIST on cursor replay/stagnation and empty douyin collection', async () => {
+    // 1. Qishui channel cursor replay loop (0 -> c1 -> c2 -> c1)
+    let qCall = 0;
+    globalThis.fetch = vi.fn().mockImplementation(async () => {
+      qCall++;
+      const nextCursor = qCall === 1 ? 'c1' : qCall === 2 ? 'c2' : 'c1';
+      return new Response(
+        JSON.stringify({
+          has_more: true,
+          next_cursor: nextCursor,
+          playlist: { id: '7087507348697186339', title: '游标重放歌单', count_tracks: 10 },
+          media_resources: [
+            { id: `t_${qCall}`, type: 'track', entity: { track_wrapper: { track: { id: `t_${qCall}`, name: `Song ${qCall}` } } } },
+          ],
+        }),
+        { status: 200 },
+      );
+    });
+    await expect(qishuiProvider.parse('7087507348697186339')).rejects.toMatchObject({
+      code: 'INCOMPLETE_PLAYLIST',
+      statusCode: 502,
+    });
+
+    // 2. Douyin channel returns 0 tracks despite playlistMeta.count_tracks > 0 -> fail closed
+    globalThis.fetch = vi.fn().mockImplementation(async (url: string) => {
+      if (url.includes('beta-luna.douyin.com')) {
+        return new Response(
+          JSON.stringify({
+            has_more: false,
+            playlist: {
+              id: '7087507348697186339',
+              title: '空抖音收藏',
+              type: 4,
+              count_tracks: 25,
+              owner: { id: '3205799962753340', nickname: '冷汐OωO' },
+            },
+            media_resources: [],
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response(JSON.stringify({ has_more: false, cursor: 0, mc_list: [] }), { status: 200 });
+    });
+    await expect(
+      qishuiProvider.parse('7087507348697186339', { channel: 'douyin' }),
+    ).rejects.toMatchObject({
+      code: 'INCOMPLETE_PLAYLIST',
+      statusCode: 502,
+    });
+  });
+
+  it('accounts unknown entities into skippedCount as partial tracks_omitted', async () => {
+    globalThis.fetch = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          has_more: false,
+          playlist: { id: '7087507348697186339', title: '含未知实体歌单', count_tracks: 2 },
+          media_resources: [
+            { id: '1', type: 'track', entity: { track_wrapper: { track: { id: '1', name: 'Valid Song', artists: [{ name: 'Artist' }] } } } },
+            { id: '2', type: 'unknown_ad', entity: {} },
+          ],
+        }),
+        { status: 200 },
+      ),
+    );
+
+    const playlist = await qishuiProvider.parse('7087507348697186339');
+    expect(playlist.tracks).toHaveLength(1);
+    expect(playlist.trackCount).toBe(2);
+    expect(playlist.retrieval).toEqual({
+      mode: 'partial',
+      reason: 'tracks_omitted',
+      expectedCount: 2,
+      retrievedCount: 1,
+      skippedCount: 1,
+    });
+  });
 });
 
 

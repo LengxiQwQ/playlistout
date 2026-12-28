@@ -4,8 +4,11 @@ import {
   buildPlaylistStem,
   cleanSingleLine,
   formatArtists,
+  isDomesticPlayerExportPlatform,
   sanitizeFilename,
 } from '../helpers';
+
+const UNSUPPORTED_PLATFORM_ERROR = '此播放器格式不支持该来源，请使用通用 JSON、CSV 或 XLSX。';
 
 /**
  * Maps PlaylistOut platform identifier to LX Music platform source code:
@@ -30,7 +33,7 @@ export function mapPlatformToLxSource(platform?: string): string {
     case 'migu':
       return 'mg';
     default:
-      return 'tx';
+      throw new Error(UNSUPPORTED_PLATFORM_ERROR);
   }
 }
 
@@ -73,7 +76,9 @@ export interface LxExportPayload {
  * Converts a PlaylistOut Playlist into LX Music's single-list import format.
  */
 export function generateLxMusicJSON(playlist: Playlist): string {
-  if (['spotify', 'applemusic', 'ytmusic'].includes(playlist.platform)) throw new Error('此播放器格式不支持该来源，请使用通用 JSON、CSV 或 XLSX。');
+  if (!isDomesticPlayerExportPlatform(playlist.platform)) {
+    throw new Error(UNSUPPORTED_PLATFORM_ERROR);
+  }
   const source = mapPlatformToLxSource(playlist.platform);
   const listName = cleanSingleLine(playlist.name) || 'PlaylistOut 歌单';
   const listId = `playlist_${cleanSingleLine(playlist.id) || Date.now()}`;
@@ -121,7 +126,8 @@ export const lxMusicExportPlugin: ExportPlugin = {
   description: '洛雪音乐桌面版歌单格式，在「我的列表」右键点击一个列表并选择「导入」',
   export(ctx: ExportContext): ExportResult {
     const stem = buildPlaylistStem(ctx.playlist.name, ctx.playlist.creator);
-    const filename = sanitizeFilename(`【洛雪音乐】${stem}.json`);
+    const baseName = sanitizeFilename(`【洛雪音乐】${stem}`);
+    const filename = `${baseName}.json`;
     const content = generateLxMusicJSON(ctx.playlist);
     return {
       filename,

@@ -5,7 +5,7 @@
  * Ensures:
  * 1. Migration filenames strictly follow format: 4-digit sequence + descriptive snake_case (e.g. 0001_initial_stats.sql).
  * 2. Migration sequence starts at 0001 and is strictly sequential without gaps or duplicates.
- * 3. Historical migrations (0001-0008) are strictly immutable and match the baseline manifest SHA-256 hashes.
+ * 3. Historical migrations (0001-0019) are strictly immutable and match the baseline manifest SHA-256 hashes.
  */
 
 import fs from 'node:fs';
@@ -69,7 +69,7 @@ export function validateMigrations(options = {}) {
 
       if (actualHash !== expectedHash) {
         throw new Error(
-          `Historical migration mutated: "${historicalFile}" has been altered!\n  Expected hash: ${expectedHash}\n  Actual hash:   ${actualHash}\nHistorical migrations (0001-0008) are immutable in production. Create a new migration for schema changes.`
+          `Historical migration mutated: "${historicalFile}" has been altered!\n  Expected hash: ${expectedHash}\n  Actual hash:   ${actualHash}\nHistorical migrations (0001-0019) are immutable in production. Create a new migration for schema changes.`
         );
       }
     }

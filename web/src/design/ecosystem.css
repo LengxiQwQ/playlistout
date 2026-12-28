@@ -354,17 +354,47 @@
   align-items: center;
   gap: 0.45rem;
   min-width: 0;
-  padding: 0.38rem 0.5rem;
+  padding: 0.38rem 0.65rem;
+  border-radius: 12px;
   color: var(--text);
   text-decoration: none;
-  border: 1px dashed var(--border-color);
+  border: 1.5px dashed var(--border-color);
   background: var(--bg-surface);
+  box-shadow: 0 2px 6px -3px color-mix(in srgb, var(--shadow-color) 24%, transparent);
+  transition:
+    transform 200ms var(--ease-bouncy),
+    background-color 180ms ease,
+    border-color 180ms ease,
+    box-shadow 200ms ease;
+}
+
+a.plugin-upcoming-chip {
+  cursor: pointer;
+}
+
+.plugin-upcoming-arrow {
+  display: inline-block;
+  color: var(--text-muted);
+  transition: transform 200ms var(--ease-bouncy), color 180ms ease;
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .plugin-upcoming-chip:hover {
-    background: var(--bg-surface);
-    border-color: var(--line-strong);
+  a.plugin-upcoming-chip:hover {
+    transform: translateY(-2px);
+    background: var(--tint-lemon-bg-soft);
+    border-style: solid;
+    border-color: var(--tint-peach-line);
+    box-shadow: 0 6px 14px -5px color-mix(in srgb, var(--shadow-color) 42%, transparent);
+  }
+
+  a.plugin-upcoming-chip:hover .plugin-upcoming-arrow {
+    transform: translate(2px, -2px);
+    color: var(--tint-strawberry-fg);
+  }
+
+  a.plugin-upcoming-chip:active {
+    transform: translateY(0);
+    box-shadow: 0 2px 5px -2px color-mix(in srgb, var(--shadow-color) 32%, transparent);
   }
 }
 

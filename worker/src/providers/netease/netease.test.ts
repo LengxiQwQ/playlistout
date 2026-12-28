@@ -54,11 +54,16 @@ describe('NetEase Provider Input & Matching', () => {
     await expect(extractNeteasePlaylistId('https://music.163.com/user/home?id=1825474783')).rejects.toThrow();
   });
 
-  it('extracts user ID from direct profile URLs and numeric IDs', async () => {
+  it('extracts user ID from direct profile URLs and rejects /song and /album URLs', async () => {
     expect(await extractNeteaseUserId('1825474783')).toBe('1825474783');
     expect(await extractNeteaseUserId('https://music.163.com/user/home?id=1825474783')).toBe('1825474783');
     expect(await extractNeteaseUserId('https://music.163.com/#/user/home?id=1825474783')).toBe('1825474783');
     expect(await extractNeteaseUserId('https://music.163.com/user?id=1825474783')).toBe('1825474783');
+    expect(await extractNeteaseUserId('https://music.163.com/song?id=1825474783')).toBeNull();
+    expect(await extractNeteaseUserId('https://music.163.com/#/song?id=1825474783')).toBeNull();
+    expect(await extractNeteaseUserId('https://music.163.com/album?id=1825474783')).toBeNull();
+    expect(await extractNeteaseUserId('https://music.163.com/#/album?id=1825474783')).toBeNull();
+    expect(await extractNeteaseUserId('https://music.163.com/playlist?id=2756674066')).toBeNull();
   });
 });
 
@@ -222,7 +227,7 @@ describe('NetEase Song Status & Normalization', () => {
         globalThis.fetch = originalFetch;
       }
     });
-    it('synthesizes placeholders and exports successfully when upstream drops songs (best-effort export)', async () => {
+    it('skips missing tracks as partial (tracks_omitted) without fabricating placeholders and fails closed on 0 real tracks', async () => {
       const originalFetch = globalThis.fetch;
       try {
         globalThis.fetch = vi.fn()
@@ -276,10 +281,41 @@ describe('NetEase Song Status & Normalization', () => {
 
         const { fetchNeteasePlaylist } = await import('./client');
         const playlist = await fetchNeteasePlaylist('12345');
-        expect(playlist.tracks).toHaveLength(2);
+        expect(playlist.tracks).toHaveLength(1);
         expect(playlist.tracks[0].title).toBe('Song 101');
-        expect(playlist.tracks[1].title).toBe('已下架或未知歌曲 (102)');
-        expect(playlist.tracks[1].isAvailable).toBe(false);
+        expect(playlist.trackCount).toBe(2);
+        expect(playlist.retrieval).toEqual({
+          mode: 'partial',
+          reason: 'tracks_omitted',
+          expectedCount: 2,
+          retrievedCount: 1,
+          skippedCount: 1,
+        });
+
+        // When 0 real tracks can be retrieved for non-empty trackIds, MUST fail closed with INCOMPLETE_PLAYLIST
+        globalThis.fetch = vi.fn().mockImplementation(async (url: string) => {
+          if (url.includes('/playlist/detail')) {
+            return new Response(
+              JSON.stringify({
+                code: 200,
+                playlist: {
+                  id: 12346,
+                  name: '零有效曲目歌单',
+                  trackCount: 2,
+                  trackIds: [{ id: 101 }, { id: 102 }],
+                },
+                result: { tracks: [] },
+              }),
+              { status: 200 },
+            );
+          }
+          return new Response(JSON.stringify({ code: 200, songs: [], privileges: [] }), { status: 200 });
+        });
+
+        await expect(fetchNeteasePlaylist('12346')).rejects.toMatchObject({
+          code: 'INCOMPLETE_PLAYLIST',
+          statusCode: 502,
+        });
       } finally {
         globalThis.fetch = originalFetch;
       }
@@ -398,7 +434,7 @@ describe('NetEase Song Status & Normalization', () => {
       }
     });
 
-    it('synthesizes placeholders for small percentage of missing tracks in large playlists', async () => {
+    it('marks partial tracks_omitted when upstream omits a small percentage of tracks in large playlists', async () => {
       const originalFetch = globalThis.fetch;
       try {
         const totalTracks = 100;
@@ -416,7 +452,6 @@ describe('NetEase Song Status & Normalization', () => {
         }));
 
         globalThis.fetch = vi.fn()
-          // 1. Playlist detail
           .mockResolvedValueOnce({
             ok: true,
             json: async () => ({
@@ -429,7 +464,6 @@ describe('NetEase Song Status & Normalization', () => {
               },
             }),
           } as Response)
-          // 2. Song detail
           .mockResolvedValueOnce({
             ok: true,
             json: async () => ({
@@ -438,7 +472,6 @@ describe('NetEase Song Status & Normalization', () => {
               privileges: returnedPrivs,
             }),
           } as Response)
-          // 3. Retry on missing IDs (returns empty)
           .mockResolvedValueOnce({
             ok: true,
             json: async () => ({
@@ -447,7 +480,6 @@ describe('NetEase Song Status & Normalization', () => {
               privileges: [],
             }),
           } as Response)
-          // 4. Fallback 2 (v1 detail returns empty)
           .mockResolvedValueOnce({
             ok: true,
             json: async () => ({
@@ -455,7 +487,6 @@ describe('NetEase Song Status & Normalization', () => {
               songs: [],
             }),
           } as Response)
-          // 5. Fallback 3 (legacy playlist detail returns empty)
           .mockResolvedValueOnce({
             ok: true,
             json: async () => ({
@@ -466,12 +497,76 @@ describe('NetEase Song Status & Normalization', () => {
 
         const { fetchNeteasePlaylist } = await import('./client');
         const playlist = await fetchNeteasePlaylist('77777');
-        expect(playlist.tracks).toHaveLength(100);
-        expect(playlist.tracks[98].title).toBe('已下架或未知歌曲 (99)');
-        expect(playlist.tracks[98].isAvailable).toBe(false);
-        expect(playlist.tracks[98].status).toBe('unplayable');
-        expect(playlist.tracks[99].title).toBe('已下架或未知歌曲 (100)');
-        expect(playlist.tracks[99].isAvailable).toBe(false);
+        expect(playlist.tracks).toHaveLength(98);
+        expect(playlist.trackCount).toBe(100);
+        expect(playlist.retrieval).toEqual({
+          mode: 'partial',
+          reason: 'tracks_omitted',
+          expectedCount: 100,
+          retrievedCount: 98,
+          skippedCount: 2,
+        });
+      } finally {
+        globalThis.fetch = originalFetch;
+      }
+    });
+
+    it('preserves successful chunks via Promise.allSettled when one detail batch fails and bounds subrequests', async () => {
+      const originalFetch = globalThis.fetch;
+      try {
+        const trackIds = Array.from({ length: 600 }, (_, i) => ({ id: i + 1 }));
+        let fetchCalls = 0;
+
+        globalThis.fetch = vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
+          fetchCalls++;
+          if (url.includes('/api/v6/playlist/detail')) {
+            return new Response(
+              JSON.stringify({
+                code: 200,
+                playlist: {
+                  id: 77778,
+                  name: '分批容错歌单',
+                  trackCount: 600,
+                  trackIds,
+                },
+              }),
+              { status: 200 },
+            );
+          }
+          if (url.includes('/v3/song/detail')) {
+            const body = decodeURIComponent(String(init?.body || ''));
+            // First 500-song chunk succeeds; second 100-song chunk (id 501..) fails
+            if (body.includes('{"id":1}')) {
+              return new Response(
+                JSON.stringify({
+                  code: 200,
+                  songs: Array.from({ length: 500 }, (_, i) => ({
+                    id: i + 1,
+                    name: `Song ${i + 1}`,
+                    ar: [{ name: 'Artist' }],
+                  })),
+                  privileges: Array.from({ length: 500 }, (_, i) => ({
+                    id: i + 1,
+                    fee: 0,
+                    st: 0,
+                    pl: 320000,
+                  })),
+                }),
+                { status: 200 },
+              );
+            }
+            return new Response('Upstream Error', { status: 502 });
+          }
+          return new Response('Upstream Error', { status: 502 });
+        });
+
+        const { fetchNeteasePlaylist } = await import('./client');
+        const playlist = await fetchNeteasePlaylist('77778');
+        expect(playlist.tracks).toHaveLength(500);
+        expect(playlist.trackCount).toBe(600);
+        expect(playlist.retrieval?.mode).toBe('partial');
+        expect(playlist.retrieval?.reason).toBe('pagination_incomplete');
+        expect(fetchCalls).toBeLessThanOrEqual(30);
       } finally {
         globalThis.fetch = originalFetch;
       }

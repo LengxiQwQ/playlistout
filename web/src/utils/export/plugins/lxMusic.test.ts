@@ -36,13 +36,21 @@ describe('lxMusic export plugin', () => {
     ],
   };
 
-  it('maps platforms correctly', () => {
+  it('maps domestic platforms and rejects unsupported platforms without silent fallback', () => {
     expect(mapPlatformToLxSource('qqmusic')).toBe('tx');
+    expect(mapPlatformToLxSource('qq')).toBe('tx');
     expect(mapPlatformToLxSource('netease')).toBe('wy');
+    expect(mapPlatformToLxSource('163')).toBe('wy');
     expect(mapPlatformToLxSource('kugou')).toBe('kg');
     expect(mapPlatformToLxSource('kuwo')).toBe('kw');
     expect(mapPlatformToLxSource('migu')).toBe('mg');
-    expect(mapPlatformToLxSource('unknown')).toBe('tx');
+
+    for (const unsupported of ['qishui', 'spotify', 'applemusic', 'ytmusic', 'unknown', '']) {
+      expect(() => mapPlatformToLxSource(unsupported)).toThrow();
+      expect(() =>
+        generateLxMusicJSON({ ...mockPlaylist, platform: unsupported }),
+      ).toThrow();
+    }
   });
 
   it('formats duration interval correctly', () => {
@@ -83,7 +91,7 @@ describe('lxMusic export plugin', () => {
     }
   });
 
-  it('exports with appropriate filename', () => {
+  it('exports with appropriate filename and preserves .json extension for long names', () => {
     const result = lxMusicExportPlugin.export({
       playlist: mockPlaylist,
       tracks: mockPlaylist.tracks,
@@ -92,5 +100,12 @@ describe('lxMusic export plugin', () => {
 
     expect(result.filename).toBe('【洛雪音乐】周杰伦经典 - JayFan.json');
     expect(result.mimeType).toBe('application/json;charset=utf-8');
+
+    const longResult = lxMusicExportPlugin.export({
+      playlist: { ...mockPlaylist, name: '超长歌单名称'.repeat(40) },
+      tracks: mockPlaylist.tracks,
+    });
+    if (longResult instanceof Promise) throw new Error('Expected sync result');
+    expect(longResult.filename.endsWith('.json')).toBe(true);
   });
 });

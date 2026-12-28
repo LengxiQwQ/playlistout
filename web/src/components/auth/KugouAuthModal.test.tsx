@@ -408,10 +408,134 @@ describe('KugouAuthModal Component State Machine & UX Loop', () => {
     const copyTokenBtn = screen.getByTestId('copy-kugou-token-btn');
     fireEvent.click(copyTokenBtn);
     expect(writeTextMock).toHaveBeenCalledWith('test_token_1234567890abcdef');
+    // Must not expose plaintext token via title attribute tooltip
+    expect(credentials.querySelector('[title="test_token_1234567890abcdef"]')).toBeNull();
 
     // Copy User ID second
     const copyUserIdBtn = screen.getByTestId('copy-kugou-userid-btn');
     fireEvent.click(copyUserIdBtn);
     expect(writeTextMock).toHaveBeenCalledWith('1425711902');
+  });
+
+  it('falls back to polling after 3 consecutive SSE connection errors even after receiving status events', async () => {
+    vi.useFakeTimers();
+    const origEventSource = globalThis.EventSource;
+    (globalThis as any).EventSource = class MockES {};
+    try {
+      let capturedHandlers: apiClient.KugouStreamHandlers | null = null;
+      const closeStreamSpy = vi.fn();
+      vi.spyOn(apiClient, 'streamKugouQrStatus').mockImplementation((_qr, handlers) => {
+        capturedHandlers = handlers;
+        return closeStreamSpy;
+      });
+      vi.spyOn(apiClient, 'fetchKugouQrCode').mockResolvedValue({
+        success: true,
+        data: {
+          qrcode: 'sse-fallback-qr',
+          qrcodeImg: 'data:image/png;base64,sse',
+          loginUrl: 'https://h5.kugou.com/test',
+          expiresAt: Date.now() + 300000,
+        },
+      });
+      const pollSpy = vi.spyOn(apiClient, 'checkKugouQrCode').mockResolvedValue({
+        success: true,
+        data: { status: 'waiting' },
+      });
+
+      render(<KugouAuthModal isOpen={true} onClose={vi.fn()} />);
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      expect(capturedHandlers).not.toBeNull();
+      // Receive a status event first (previously blocked future fallback!)
+      act(() => {
+        capturedHandlers!.onStatus({ status: 'waiting' });
+        capturedHandlers!.onConnectionError();
+        capturedHandlers!.onConnectionError();
+      });
+      expect(closeStreamSpy).not.toHaveBeenCalled();
+
+      // Third consecutive error triggers smooth polling fallback
+      act(() => {
+        capturedHandlers!.onConnectionError();
+      });
+      expect(closeStreamSpy).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2000);
+      });
+      expect(pollSpy).toHaveBeenCalledWith('sse-fallback-qr');
+    } finally {
+      (globalThis as any).EventSource = origEventSource;
+      vi.useRealTimers();
+    }
+  });
+
+  it('clicking refresh button on expired QR code calls fetchKugouQrCode once (no bubble double-fire)', async () => {
+    vi.useFakeTimers();
+    try {
+      const fetchQrSpy = vi
+        .spyOn(apiClient, 'fetchKugouQrCode')
+        .mockResolvedValue({
+          success: true,
+          data: {
+            qrcode: 'exp-qr',
+            qrcodeImg: 'data:image/png;base64,exp',
+            loginUrl: 'https://h5.kugou.com/test',
+            expiresAt: Date.now() + 300000,
+          },
+        });
+      vi.spyOn(apiClient, 'checkKugouQrCode').mockResolvedValue({
+        success: true,
+        data: { status: 'expired' },
+      });
+
+      render(<KugouAuthModal isOpen={true} onClose={vi.fn()} />);
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(fetchQrSpy).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2000);
+        await Promise.resolve();
+      });
+
+      const refreshBtn = screen.getByRole('button', { name: '刷新二维码' });
+      fetchQrSpy.mockClear();
+      fireEvent.click(refreshBtn);
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(fetchQrSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('checkKugouSession does not wipe newer credentials if token changed while validation was in flight', async () => {
+    kugouAuthUtil.setKugouAuth('old_token', 'uid_1');
+    let resolveValidate: (v: any) => void = () => {};
+    vi.spyOn(apiClient, 'validateKugouAuth').mockImplementationOnce(
+      () => new Promise((resolve) => { resolveValidate = resolve; }),
+    );
+
+    const validationPromise = kugouAuthUtil.checkKugouSession();
+
+    // User logs in with a brand new token while old validation is still pending
+    kugouAuthUtil.setKugouAuth('fresh_token', 'uid_1');
+
+    // Old validation resolves as invalid
+    resolveValidate({ success: true, data: { status: 'invalid' } });
+    const resultState = await validationPromise;
+
+    expect(resultState).toBe('valid');
+    expect(kugouAuthUtil.getKugouAuth()).toEqual({
+      token: 'fresh_token',
+      userid: 'uid_1',
+    });
   });
 });

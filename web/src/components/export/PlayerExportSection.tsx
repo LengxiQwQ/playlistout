@@ -1,6 +1,6 @@
 import React, { useState, useRef } from 'react';
 import type { Playlist } from '../../api/types';
-import { exportPlaylist } from '../../utils/export';
+import { exportPlaylist, isDomesticPlayerExportPlatform } from '../../utils/export';
 import { recordExportFormats } from '../../api/client';
 import { trackClarityEvent, setClarityTag } from '../../analytics/clarity';
 import { useTranslation } from '../../i18n';
@@ -18,10 +18,10 @@ export const PlayerExportSection: React.FC<PlayerExportSectionProps> = ({
   onExportSuccess,
   onExportError,
 }) => {
-  const { t } = useTranslation();
+  const { t, language } = useTranslation();
   const [isExporting, setIsExporting] = useState(false);
   const isExportingRef = useRef(false);
-  const incompatible = !!playlist && ['spotify', 'applemusic', 'ytmusic'].includes(playlist.platform);
+  const incompatible = !!playlist && !isDomesticPlayerExportPlatform(playlist.platform);
   const isDisabled = !playlist || playlist.tracks.length === 0;
   const playerDisabled = isDisabled || incompatible;
 
@@ -123,7 +123,7 @@ export const PlayerExportSection: React.FC<PlayerExportSectionProps> = ({
             fontWeight: 700,
             padding: '0.25rem 0.65rem',
             backgroundColor: 'var(--tint-sky-bg-soft)',
-            borderRadius: '6px',
+            borderRadius: '10px',
             border: '1.5px dashed var(--accent-sky)',
             transition: 'background-color 0.15s ease, border-color 0.15s ease',
             maxWidth: '100%',
@@ -275,6 +275,11 @@ export const PlayerExportSection: React.FC<PlayerExportSectionProps> = ({
             }}
           >
             {t.export.listen1Desc}
+            <div style={{ marginTop: '0.3rem', color: 'var(--status-pay-text)' }}>
+              {language === 'en-US'
+                ? 'Note: Restoring overwrites existing custom playlists index; back up in Listen 1 first.'
+                : '注意：导入恢复会覆盖原有自建歌单索引，建议先在 Listen 1 内备份。'}
+            </div>
           </div>
         </div>
 

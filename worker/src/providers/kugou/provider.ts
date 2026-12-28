@@ -52,16 +52,22 @@ export const kugouProvider: DualKugouProvider = {
 
   extractId(input: string): string | null {
     const trimmed = input.trim();
+    const specialMatch = trimmed.match(/special\/single\/(\d+)/i);
+    if (specialMatch) return specialMatch[1];
     const collectionMatch =
       trimmed.match(/[?&]global_specialid=(collection_\d+_\d+_\d+_\d+)/i) ||
       trimmed.match(/\b(collection_\d+_\d+_\d+_\d+)\b/i);
     if (collectionMatch) return collectionMatch[1];
-    const gcidMatch = trimmed.match(/(?:songlist\/|src_cid=)?(gcid_[a-zA-Z0-9]+)/i);
+    const gcidMatch = trimmed.match(/(?:songlist\/|src_cid=|gid=)?(gcid_[a-zA-Z0-9]+)/i);
     if (gcidMatch) return gcidMatch[1];
-    const specialMatch = trimmed.match(/special\/single\/(\d+)/i);
-    if (specialMatch) return specialMatch[1];
+    const rawCidMatch = trimmed.match(/src_cid=([a-zA-Z0-9]{10,20})/i);
+    if (rawCidMatch) {
+      const cid = rawCidMatch[1];
+      return cid.startsWith('gcid_') ? cid : `gcid_${cid}`;
+    }
     const cloudlistMatch =
-      trimmed.match(/(?:listid=|kugou_cloudlist_)(\d+)/i) ||
+      trimmed.match(/[?&]listid=(\d+)/i) ||
+      trimmed.match(/kugou_cloudlist_(\d+)/i) ||
       trimmed.match(/songlist\/(\d+)\/?(?:[?#]|$)/i);
     if (cloudlistMatch) return cloudlistMatch[1];
     if (/^gcid_[a-zA-Z0-9]+$/i.test(trimmed)) return trimmed;

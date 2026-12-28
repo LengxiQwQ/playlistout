@@ -91,12 +91,13 @@ export const ParseErrorAlert: React.FC<ParseErrorAlertProps> = ({
     !isKugouAuth &&
     (!isUpstreamError || retryCount > 0);
 
-  let feedbackNotice = t.errors.feedbackNotice;
-  if (isUpstreamError) {
-    feedbackNotice =
-      retryCount > 0
-        ? t.errors.feedbackNoticeUpstreamRetry
-        : t.errors.feedbackNoticeUpstreamInitial;
+  let feedbackNotice: string | undefined;
+  if (showFeedback) {
+    feedbackNotice = isUpstreamError
+      ? t.errors.feedbackNoticeUpstreamRetry
+      : t.errors.feedbackNotice;
+  } else if (isUpstreamError && Boolean(onFeedback)) {
+    feedbackNotice = t.errors.feedbackNoticeUpstreamInitial;
   }
 
   const isRateLimitedWaiting = error.code === 'RATE_LIMITED' && countdown > 0;

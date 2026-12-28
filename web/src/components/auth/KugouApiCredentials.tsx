@@ -75,7 +75,6 @@ export const KugouApiCredentials: React.FC = () => {
             whiteSpace: 'nowrap',
             maxWidth: '180px',
           }}
-          title={currentAuth.token}
         >
           Token: <span style={{ fontFamily: 'monospace', color: 'var(--text)' }}>{currentAuth.token.slice(0, 10)}...</span>
         </span>

@@ -6,5 +6,16 @@
   "0005_geo_city_support.sql": "915071cc32c147554ec4c619ef015d3bbe9c7ae1062c4757705ba191875c2053",
   "0006_seed_netease_platform_stats.sql": "c1c133716c09f6a7d4a550719bf53054cbd8c321d22da51d41828c2b99291ab5",
   "0007_cleanup_seeded_fake_stats.sql": "c108a46753118943ec9e1b23094feea54d4fc867f377e520f7c03bde23d7ad2b",
-  "0008_security_rate_limits.sql": "73c1a80952efbca88f09fd5977c337892891fea7bb452f34303a567e2b7f99aa"
+  "0008_security_rate_limits.sql": "73c1a80952efbca88f09fd5977c337892891fea7bb452f34303a567e2b7f99aa",
+  "0009_parse_feedback.sql": "c94a2e83a30a033fd933eb887d43af70b46911bb754f059a8f514a175b6a021c",
+  "0010_geo_attribution_expansion.sql": "0b709cafbf8657a516edaf87970539148998ddbb521b24ccfcb755271b598467",
+  "0011_analytics_v2.sql": "29f7c3d4905a12341fad3db1b9c1d9883e034e05be15437774bc6151b6329ad8",
+  "0012_analytics_v2_cutover.sql": "42281b7d5d5a30dc31c61bc2f659af5b85a5b2f2d0d90cb25ee61414fd48e963",
+  "0013_freeze_analytics_v1_archive.sql": "67ce6db80852fbb75c277eceb81d59d670d7ecb8072e023ccc7b9a92af3d4bdc",
+  "0014_prepare_analytics_v1_retirement.sql": "f30392b0ee631fd0ccdf19b79211d8688cfc2e8a31896a7c0526a3929adb891c",
+  "0015_retire_analytics_v1.sql": "6078c0ab778761387db4bbb064601192ff50a977111b57ccd6671acfb434d02a",
+  "0016_reconcile_legacy_analytics.sql": "501a6d12be2b81efbe4014fa46184d2c6ffa65a882189ee94447d0369451e744",
+  "0017_reconcile_plugin_and_breakdown_formats.sql": "a5f931b4babd4609bb4b71b088b2e5c2715ce29d538a2393072e92e4e2e924c5",
+  "0018_daily_active_hashes.sql": "ea3976f0254b923e8a62fce771f8f46a4a2bdafadf7dfb2471aa14757b2bd088",
+  "0019_optimize_stats_indexes.sql": "f364afe78519ef1a9fd95ac50372a517bce3eb8410597c9317a35f048fdbf6b3"
 }

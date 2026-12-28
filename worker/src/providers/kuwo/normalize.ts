@@ -40,10 +40,13 @@ export function normalizeKuwoTrack(raw: RawKuwoSong, index: number): Track {
   const isAvailable = raw.online !== 0;
 
   let status: TrackAvailability = 'playable';
+  let statusText = '正常';
   if (!isAvailable) {
     status = 'unplayable';
+    statusText = '下架/无版权';
   } else if (isVip) {
     status = 'vip';
+    statusText = 'VIP专享';
   }
 
   const sourceUrl = rid ? `https://www.kuwo.cn/play_detail/${rid}` : undefined;
@@ -60,6 +63,7 @@ export function normalizeKuwoTrack(raw: RawKuwoSong, index: number): Track {
     isVip,
     isAvailable,
     status,
+    statusText,
     sourceUrl,
   };
 }

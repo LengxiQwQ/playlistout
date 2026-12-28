@@ -46,6 +46,15 @@ export const Header: React.FC<HeaderProps> = React.memo(({ onBrandClick }) => {
   const { resolvedTheme } = useTheme();
   const wordmarkSrc = resolvedTheme === 'dark' ? '/brand-wordmark-dark.svg' : '/brand-wordmark-light.svg';
 
+  const handleBrandLinkClick = (e: React.MouseEvent<HTMLAnchorElement>) => {
+    const isPlainLeftClick =
+      e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey;
+    if (onBrandClick && isPlainLeftClick) {
+      e.preventDefault();
+      onBrandClick();
+    }
+  };
+
   return (
     <header
       className="journal-header"
@@ -71,17 +80,7 @@ export const Header: React.FC<HeaderProps> = React.memo(({ onBrandClick }) => {
           className="ui-hitbox header-logo-link"
           aria-label="Playlist Out (playlistout.lengxiqwq.com)"
           title="https://playlistout.lengxiqwq.com/"
-          onClick={(e) => {
-            if (onBrandClick) {
-              onBrandClick();
-            }
-            if (typeof window !== 'undefined') {
-              if (window.location.href === 'https://playlistout.lengxiqwq.com/' || window.location.href === 'https://playlistout.lengxiqwq.com') {
-                e.preventDefault();
-                window.location.reload();
-              }
-            }
-          }}
+          onClick={handleBrandLinkClick}
         >
           <span className="ui-face header-logo-face">
             <picture>
@@ -102,17 +101,7 @@ export const Header: React.FC<HeaderProps> = React.memo(({ onBrandClick }) => {
         <a
           href="https://playlistout.lengxiqwq.com/"
           className={`ui-hitbox header-brand-text ${onBrandClick ? 'is-clickable' : ''}`}
-          onClick={(e) => {
-            if (onBrandClick) {
-              onBrandClick();
-            }
-            if (typeof window !== 'undefined') {
-              if (window.location.href === 'https://playlistout.lengxiqwq.com/' || window.location.href === 'https://playlistout.lengxiqwq.com') {
-                e.preventDefault();
-                window.location.reload();
-              }
-            }
-          }}
+          onClick={handleBrandLinkClick}
           style={{
             textDecoration: 'none',
             color: 'inherit',
