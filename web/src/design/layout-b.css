@@ -52,19 +52,27 @@
   padding-right: clamp(1rem, 2.8vw, 2rem) !important;
 }
 
-/* Strip legacy wobbly comic borders & flat shadows cleanly */
-[data-layout-demo='b'] .hand-drawn-border,
-[data-layout-demo='b'] .hand-drawn-border-alt,
-[data-layout-demo='b'] .hand-drawn-border-subtle {
+/* Strip legacy wobbly comic borders & flat shadows cleanly (never on invisible .ui-hitbox button shells) */
+[data-layout-demo='b'] .hand-drawn-border:not(.ui-hitbox),
+[data-layout-demo='b'] .hand-drawn-border-alt:not(.ui-hitbox),
+[data-layout-demo='b'] .hand-drawn-border-subtle:not(.ui-hitbox) {
   border-radius: 16px !important;
   border: 1.5px solid color-mix(in srgb, var(--shadow-color) 48%, transparent) !important;
 }
 
-[data-layout-demo='b'] .paper-shadow,
-[data-layout-demo='b'] .paper-shadow-sm,
-[data-layout-demo='b'] .shadow-cutout,
-[data-layout-demo='b'] .shadow-cutout-sm {
+[data-layout-demo='b'] .paper-shadow:not(.ui-hitbox),
+[data-layout-demo='b'] .paper-shadow-sm:not(.ui-hitbox),
+[data-layout-demo='b'] .shadow-cutout:not(.ui-hitbox),
+[data-layout-demo='b'] .shadow-cutout-sm:not(.ui-hitbox) {
   box-shadow: var(--b-pin-shadow) !important;
+}
+
+[data-layout-demo='b'] .ui-hitbox {
+  background: transparent !important;
+  border: none !important;
+  border-radius: 0 !important;
+  padding: 0 !important;
+  box-shadow: none !important;
 }
 
 /* Hide legacy sticky tapes (Layout B uses custom binder clips, pushpins & corner tapes) */

@@ -797,13 +797,13 @@
   }
 
   /* On mobile narrow viewports, replace high-variance 255px corners with warm, balanced organic curves */
-  .hand-drawn-border,
-  .hand-drawn-border-alt {
+  .hand-drawn-border:not(.ui-hitbox),
+  .hand-drawn-border-alt:not(.ui-hitbox) {
     border-width: 2.5px !important;
     border-radius: 16px 18px 15px 17px / 17px 15px 18px 16px !important;
   }
 
-  .hand-drawn-border-subtle {
+  .hand-drawn-border-subtle:not(.ui-hitbox) {
     border-width: 2px !important;
     border-radius: 12px 14px 12px 14px / 14px 12px 14px 12px !important;
   }

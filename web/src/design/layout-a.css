@@ -225,19 +225,27 @@
   padding-right: clamp(1rem, 3vw, 2.25rem) !important;
 }
 
-/* Crisp die-cut sticker white rims */
-[data-layout-demo='a'] .hand-drawn-border,
-[data-layout-demo='a'] .hand-drawn-border-alt,
-[data-layout-demo='a'] .hand-drawn-border-subtle {
+/* Crisp die-cut sticker white rims (never on invisible .ui-hitbox button shells) */
+[data-layout-demo='a'] .hand-drawn-border:not(.ui-hitbox),
+[data-layout-demo='a'] .hand-drawn-border-alt:not(.ui-hitbox),
+[data-layout-demo='a'] .hand-drawn-border-subtle:not(.ui-hitbox) {
   border-radius: 22px !important;
   border: 4px solid var(--a-sticker-rim) !important;
 }
 
-[data-layout-demo='a'] .paper-shadow,
-[data-layout-demo='a'] .paper-shadow-sm,
-[data-layout-demo='a'] .shadow-cutout,
-[data-layout-demo='a'] .shadow-cutout-sm {
+[data-layout-demo='a'] .paper-shadow:not(.ui-hitbox),
+[data-layout-demo='a'] .paper-shadow-sm:not(.ui-hitbox),
+[data-layout-demo='a'] .shadow-cutout:not(.ui-hitbox),
+[data-layout-demo='a'] .shadow-cutout-sm:not(.ui-hitbox) {
   box-shadow: var(--a-sticker-shadow) !important;
+}
+
+[data-layout-demo='a'] .ui-hitbox {
+  background: transparent !important;
+  border: none !important;
+  border-radius: 0 !important;
+  padding: 0 !important;
+  box-shadow: none !important;
 }
 
 [data-layout-demo='a'] .plugin-app-card,
