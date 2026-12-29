@@ -198,6 +198,7 @@ jobs:
           pytest -q cli/tests/
 
       - name: Build standalone executable via build-cli.py
+        shell: bash
         env:
           BUILD_TARGET: ${{ matrix.target }}
           TARGET_VERSION: ${{ needs.preflight.outputs.version }}
