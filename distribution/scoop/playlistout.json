@@ -1,5 +1,5 @@
 {
-    "version": "3.1.0",
+    "version": "3.2.0",
     "description": "Cross-platform music playlist exporter for 9 platforms with XLSX/CSV/JSON/TXT/M3U8/Markdown export (把你的歌单带走)",
     "homepage": "https://github.com/LengxiQwQ/playlistout",
     "license": {
@@ -9,8 +9,8 @@
     "notes": "Run 'playlistout' to enter interactive mode, or provide a playlist URL for headless export.",
     "architecture": {
         "64bit": {
-            "url": "https://github.com/LengxiQwQ/playlistout/releases/download/v3.1.0/PlaylistOut-CLI-v3.1.0-windows-x64.exe#/playlistout.exe",
-            "hash": "PENDING_V3.1.0_RELEASE_SHA256"
+            "url": "https://github.com/LengxiQwQ/playlistout/releases/download/v3.2.0/PlaylistOut-CLI-v3.2.0-windows-x64.exe#/playlistout.exe",
+            "hash": "PENDING_V3.2.0_RELEASE_SHA256"
         }
     },
     "bin": "playlistout.exe",

@@ -53,7 +53,7 @@ Playlist Out 本地命令行版本，支持在 Windows、macOS 与 Linux 本地�
 进入程序后，主菜单会清晰引导你完成操作：
 
 ```text
-Playlist Out CLI v3.1.0
+Playlist Out CLI v3.2.0
 把你的歌单带走 - 命令行版
 
 你的歌单，不应该只困在一个音乐平台里。
