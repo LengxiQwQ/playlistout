@@ -10,7 +10,7 @@
     "architecture": {
         "64bit": {
             "url": "https://github.com/LengxiQwQ/playlistout/releases/download/v3.2.0/PlaylistOut-CLI-v3.2.0-windows-x64.exe#/playlistout.exe",
-            "hash": "PENDING_V3.2.0_RELEASE_SHA256"
+            "hash": "9f6cf09060f0b0349d38d28ac460c5881e20f513ec5365fd87984cb70872139e"
         }
     },
     "bin": "playlistout.exe",

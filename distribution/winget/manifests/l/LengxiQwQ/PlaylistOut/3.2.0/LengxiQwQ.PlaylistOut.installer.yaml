@@ -8,6 +8,6 @@ Commands:
 Installers:
   - Architecture: x64
     InstallerUrl: https://github.com/LengxiQwQ/playlistout/releases/download/v3.2.0/PlaylistOut-CLI-v3.2.0-windows-x64.exe
-    InstallerSha256: PENDING_V3.2.0_RELEASE_SHA256
+    InstallerSha256: 9F6CF09060F0B0349D38D28AC460C5881E20F513EC5365FD87984CB70872139E
 ManifestType: installer
 ManifestVersion: 1.9.0
