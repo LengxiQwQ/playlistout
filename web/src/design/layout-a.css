@@ -601,7 +601,7 @@
 [data-layout-demo='a'] .search-input-row .marker-button > .marker-button-face {
   border-radius: 14px !important;
   padding: 0.78rem 1.85rem !important;
-  border: none !important;
+  border: 1.5px solid color-mix(in srgb, var(--btn-primary-hover) 82%, var(--shadow-color)) !important;
   background-color: var(--btn-primary-bg) !important;
   background-image:
     var(--a-washi-paper),
@@ -609,23 +609,23 @@
   background-size: 256px 256px, 100% 100% !important;
   color: var(--text-on-accent) !important;
   box-shadow:
-    inset 0 1px 0 color-mix(in srgb, var(--gloss) 44%, transparent),
-    0 2.5px 0 color-mix(in srgb, var(--hue-taro) 34%, transparent),
-    0 6px 16px -4px color-mix(in srgb, var(--shadow-color) 38%, transparent) !important;
+    inset 0 1px 0 color-mix(in srgb, var(--gloss) 48%, transparent),
+    0 2.5px 0 color-mix(in srgb, var(--btn-primary-hover) 58%, var(--shadow-color)),
+    0 6px 14px -4px color-mix(in srgb, var(--btn-primary-bg) 36%, transparent) !important;
   --hx: 0px;
   --hy: 0px;
   --hs: 1;
-  transition: --hx var(--a-spring), --hy var(--a-spring), --hr var(--a-spring), --hs var(--a-spring), box-shadow var(--a-smooth) !important;
+  transition: --hx var(--a-spring), --hy var(--a-spring), --hr var(--a-spring), --hs var(--a-spring), box-shadow var(--a-smooth), border-color 200ms ease !important;
 }
 
 @media (hover: hover) and (pointer: fine) {
   [data-layout-demo='a'] .search-input-row .marker-button:hover:not(:disabled) > .marker-button-face {
     --hy: -3px;
-    --hs: 1.04;
+    --hs: 1.03;
     box-shadow:
-      inset 0 1px 0 color-mix(in srgb, var(--gloss) 48%, transparent),
-      0 3.5px 0 color-mix(in srgb, var(--hue-taro) 36%, transparent),
-      0 12px 22px -6px color-mix(in srgb, var(--shadow-color) 46%, transparent) !important;
+      inset 0 1px 0 color-mix(in srgb, var(--gloss) 52%, transparent),
+      0 3.5px 0 color-mix(in srgb, var(--btn-primary-hover) 62%, var(--shadow-color)),
+      0 12px 20px -6px color-mix(in srgb, var(--btn-primary-bg) 44%, transparent) !important;
   }
 
   [data-layout-demo='a'] .search-input-row .marker-button:active:not(:disabled) > .marker-button-face {
@@ -638,10 +638,13 @@
   background-color: var(--tint-strawberry-bg) !important;
   background-image: var(--a-washi-paper) !important;
   background-size: 256px 256px !important;
-  color: color-mix(in srgb, var(--text) 62%, var(--btn-primary-bg)) !important;
-  border: none !important;
-  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--gloss) 35%, transparent), 0 2px 0 color-mix(in srgb, var(--hue-strawberry) 24%, transparent) !important;
-  opacity: 0.82 !important;
+  color: var(--tint-strawberry-fg) !important;
+  border: 1.5px solid color-mix(in srgb, var(--hue-strawberry) 52%, transparent) !important;
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--gloss) 72%, transparent),
+    0 2px 0 color-mix(in srgb, var(--hue-strawberry) 30%, transparent),
+    0 4px 10px -4px color-mix(in srgb, var(--hue-strawberry) 18%, transparent) !important;
+  opacity: 0.88 !important;
 }
 
 /* Tactile Die-Cut Washi Paper Platform & Sample Chips */

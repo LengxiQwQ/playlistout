@@ -388,7 +388,7 @@
 [data-layout-demo='b'] .search-input-row .marker-button > .marker-button-face {
   border-radius: 11px !important;
   padding: 0.78rem 1.8rem !important;
-  border: none !important;
+  border: 1.5px solid color-mix(in srgb, var(--btn-primary-hover) 82%, var(--shadow-color)) !important;
   background-color: var(--btn-primary-bg) !important;
   background-image:
     var(--b-washi-paper),
@@ -396,14 +396,13 @@
   background-size: 256px 256px, 100% 100% !important;
   color: var(--text-on-accent) !important;
   box-shadow:
-    inset 0 1px 0 color-mix(in srgb, var(--gloss) 44%, transparent),
-    inset 0 -1px 0 color-mix(in srgb, var(--hue-taro) 16%, transparent),
-    0 2.5px 0 color-mix(in srgb, var(--hue-taro) 34%, transparent),
-    0 6px 14px -5px color-mix(in srgb, var(--hue-taro) 28%, transparent) !important;
+    inset 0 1px 0 color-mix(in srgb, var(--gloss) 48%, transparent),
+    0 2.5px 0 color-mix(in srgb, var(--btn-primary-hover) 58%, var(--shadow-color)),
+    0 6px 14px -4px color-mix(in srgb, var(--btn-primary-bg) 34%, transparent) !important;
   --hx: 0px;
   --hy: 0px;
   --hs: 1;
-  transition: --hx var(--b-spring), --hy var(--b-spring), --hr var(--b-spring), --hs var(--b-spring), box-shadow var(--b-smooth) !important;
+  transition: --hx var(--b-spring), --hy var(--b-spring), --hr var(--b-spring), --hs var(--b-spring), box-shadow var(--b-smooth), border-color 200ms ease !important;
 }
 
 @media (min-width: 769px) and (hover: hover) and (pointer: fine) {
@@ -411,9 +410,9 @@
     --hy: -3px;
     --hs: 1.03;
     box-shadow:
-      inset 0 1px 0 color-mix(in srgb, var(--gloss) 48%, transparent),
-      0 4px 0 color-mix(in srgb, var(--hue-taro) 36%, transparent),
-      0 10px 20px -6px color-mix(in srgb, var(--hue-taro) 42%, transparent) !important;
+      inset 0 1px 0 color-mix(in srgb, var(--gloss) 52%, transparent),
+      0 3.5px 0 color-mix(in srgb, var(--btn-primary-hover) 62%, var(--shadow-color)),
+      0 10px 20px -6px color-mix(in srgb, var(--btn-primary-bg) 42%, transparent) !important;
   }
 }
 
@@ -421,10 +420,13 @@
   background-color: var(--tint-strawberry-bg) !important;
   background-image: var(--b-washi-paper) !important;
   background-size: 256px 256px !important;
-  color: color-mix(in srgb, var(--text) 62%, var(--btn-primary-bg)) !important;
-  border: none !important;
-  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--gloss) 35%, transparent), 0 2px 0 color-mix(in srgb, var(--hue-strawberry) 24%, transparent) !important;
-  opacity: 0.82 !important;
+  color: var(--tint-strawberry-fg) !important;
+  border: 1.5px solid color-mix(in srgb, var(--hue-strawberry) 52%, transparent) !important;
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--gloss) 72%, transparent),
+    0 2px 0 color-mix(in srgb, var(--hue-strawberry) 30%, transparent),
+    0 4px 10px -4px color-mix(in srgb, var(--hue-strawberry) 18%, transparent) !important;
+  opacity: 0.88 !important;
 }
 
 /* Tactile Cotton-Paper Rounded-Rectangle Platform & Sample Buttons */
