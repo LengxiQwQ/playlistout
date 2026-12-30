@@ -24,6 +24,10 @@ import {
   getCachedPlaylist,
   putCachedPlaylist,
 } from '../utils/playlist-cache';
+import {
+  isRetryableFallbackError,
+  requestVpsFallbackResolve,
+} from '../vps/hub-client';
 
 export interface PlaylistServiceOptions {
   rawInput: string;
@@ -203,6 +207,22 @@ export async function parsePlaylistService(
         if (netease) {
           playlist = await netease.fetchPlaylist(playlistInput);
           actualPlatform = 'netease';
+        } else {
+          throw err;
+        }
+      } else if (isRetryableFallbackError(err)) {
+        const vpsFallback = await requestVpsFallbackResolve({
+          rawInput: playlistInput,
+          platform: targetPlatform,
+          channel: options.channel || undefined,
+          appleNames: targetPlatform === 'applemusic' ? appleNames : undefined,
+          auth,
+        });
+        if (vpsFallback) {
+          playlist = vpsFallback.playlist;
+          actualPlatform = vpsFallback.platform;
+          providerPath = 'fallback';
+          (playlist as any).__providerPath = 'fallback';
         } else {
           throw err;
         }

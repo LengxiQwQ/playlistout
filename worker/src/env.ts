@@ -7,6 +7,28 @@ export interface Env {
   BATCH_TICKET_SECRET?: string;
   ANALYTICS_HASH_SALT?: string;
   SPOTIFY_PLAYLIST_HASH?: string;
+  VPS_HUB_URL?: string;
+  VPS_HUB_SECRET?: string;
+}
+
+export interface VpsHubConfig {
+  url: string;
+  secret: string;
+}
+
+/**
+ * Returns the configured VPS Hub endpoint and shared secret when both are set.
+ * When present, analytics/stats D1 calls and upstream wind-control fallbacks
+ * are routed to the self-hosted VPS Hub instead of Cloudflare D1.
+ */
+export function getVpsHubConfig(
+  env: Pick<Env, 'VPS_HUB_URL' | 'VPS_HUB_SECRET'> | undefined,
+): VpsHubConfig | null {
+  const rawUrl = env?.VPS_HUB_URL?.trim().replace(/\/+$/, '');
+  const secret = env?.VPS_HUB_SECRET?.trim();
+  if (!rawUrl || !secret) return null;
+  if (!/^https?:\/\/.+/i.test(rawUrl)) return null;
+  return { url: rawUrl, secret };
 }
 
 /**

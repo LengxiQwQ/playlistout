@@ -1,0 +1,29 @@
+services:
+  playlistout-hub:
+    build: .
+    container_name: playlistout_hub
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      - PORT=8788
+      - DB_PATH=/data/playlistout-stats.db
+    volumes:
+      - playlistout_data:/data
+    networks:
+      - matrix_matrix-net
+    mem_limit: 512m
+    cpus: 1.0
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  playlistout_data:
+    name: playlistout_data
+
+networks:
+  matrix_matrix-net:
+    external: true
