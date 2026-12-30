@@ -284,7 +284,9 @@ describe('Migu Music Provider — Client Fetching & Pagination', () => {
       info: '歌单不存在',
     };
 
-    globalThis.fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify(mockError), { status: 200 }));
+    globalThis.fetch = vi
+      .fn()
+      .mockImplementation(async () => new Response(JSON.stringify(mockError), { status: 200 }));
 
     await expect(fetchMiguPlaylist('999999999')).rejects.toThrow(ProviderError);
   });
@@ -367,5 +369,56 @@ describe('Migu Music Provider — Client Fetching & Pagination', () => {
       code: 'INCOMPLETE_PLAYLIST',
       statusCode: 502,
     });
+  });
+
+  it('recovers from transient network failures on metadata and page 1 via bounded retry', async () => {
+    vi.useFakeTimers();
+    try {
+      let metaAttempts = 0;
+      let page1Attempts = 0;
+      globalThis.fetch = vi.fn().mockImplementation(async (url: string) => {
+        if (url.includes('/resource/playlist/v2.0')) {
+          metaAttempts++;
+          if (metaAttempts === 1) {
+            throw Object.assign(new TypeError('fetch failed'), {
+              cause: { code: 'ECONNRESET' },
+            });
+          }
+          return new Response(
+            JSON.stringify({ code: '000000', data: { title: '重试恢复咪咕歌单', ownerName: '用户', musicNum: 1 } }),
+            { status: 200 },
+          );
+        }
+        if (url.includes('pageNo=1')) {
+          page1Attempts++;
+          if (page1Attempts <= 2) {
+            throw Object.assign(new TypeError('fetch failed'), {
+              cause: { code: 'ETIMEDOUT' },
+            });
+          }
+          return new Response(
+            JSON.stringify({
+              code: '000000',
+              data: {
+                totalCount: 1,
+                songList: [{ songId: '1', songName: '恢复曲目', singerList: [{ name: '歌手' }] }],
+              },
+            }),
+            { status: 200 },
+          );
+        }
+        return new Response('Not Found', { status: 404 });
+      });
+
+      const promise = fetchMiguPlaylist('236858196');
+      await vi.runAllTimersAsync();
+      const playlist = await promise;
+      expect(metaAttempts).toBe(2);
+      expect(page1Attempts).toBe(3);
+      expect(playlist.name).toBe('重试恢复咪咕歌单');
+      expect(playlist.tracks).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

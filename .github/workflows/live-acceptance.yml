@@ -6,6 +6,8 @@ name: Provider Live Acceptance
 #
 # Runs daily on schedule and on manual trigger (workflow_dispatch).
 # Kept independent of regular commit CI to avoid CI flaky failures due to external network variations.
+# Each live suite retries up to 2 times with cooldown before failing, so transient cross-border
+# network blips do not trigger false alarms while persistent outages still alert promptly.
 #
 
 on:
@@ -31,7 +33,7 @@ jobs:
   live-tests:
     name: Upstream Real-Source Live Validation
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 20
 
     steps:
       - name: Checkout
@@ -47,16 +49,39 @@ jobs:
         run: npm ci
 
       - name: Run Tier 1 Public Provider Live Acceptance Tests
-        run: npm --prefix worker run test:live
+        # GitHub-hosted Azure US runners lack public IPv6 routing and have >250ms trans-Pacific RTT
+        # to dual-stack Chinese upstreams (e.g. c.musicapp.migu.cn, m.kuwo.cn). Prefer IPv4 and raise
+        # Node 22 Happy Eyeballs attempt timeout from 250ms to 3000ms to prevent premature fetch failures.
+        env:
+          NODE_OPTIONS: --dns-result-order=ipv4first --network-family-autoselection-attempt-timeout=3000
+        run: >-
+          node scripts/utils/run-with-retry.js
+          --label "Tier 1 Public Provider Live Acceptance"
+          --retries 2
+          --delays 25,45
+          -- npm --prefix worker run test:live
 
       - name: Run Production Public API Smoke
         if: always()
-        run: npm --prefix worker run test:production:live
+        env:
+          NODE_OPTIONS: --dns-result-order=ipv4first --network-family-autoselection-attempt-timeout=3000
+        run: >-
+          node scripts/utils/run-with-retry.js
+          --label "Production Public API Smoke"
+          --retries 2
+          --delays 30,65
+          -- npm --prefix worker run test:production:live
 
       - name: Run Tier 2 Kugou Authenticated Live Acceptance Tests
         if: ${{ inputs.run_kugou_authenticated_acceptance == true }}
-        run: npm --prefix worker run test:live:authenticated
+        run: >-
+          node scripts/utils/run-with-retry.js
+          --label "Tier 2 Kugou Authenticated Live Acceptance"
+          --retries 2
+          --delays 20,40
+          -- npm --prefix worker run test:live:authenticated
         env:
+          NODE_OPTIONS: --dns-result-order=ipv4first --network-family-autoselection-attempt-timeout=3000
           RUN_KUGOU_AUTHENTICATED_ACCEPTANCE: 'true'
           KUGOU_TEST_TOKEN: ${{ secrets.KUGOU_TEST_TOKEN }}
           KUGOU_TEST_USERID: ${{ secrets.KUGOU_TEST_USERID }}

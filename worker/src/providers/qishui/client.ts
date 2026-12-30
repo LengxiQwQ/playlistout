@@ -22,6 +22,29 @@ const MAX_PAGES = 50;
 const PAGE_COUNT = 200;
 const AWEME_PAGE_COUNT = 30;
 const MAX_AWEME_PAGES = 45;
+const PAGE1_RETRIES = 2;
+const PAGINATION_RETRIES = 1;
+
+function isRetryableQishuiError(err: unknown): boolean {
+  if (!(err instanceof ProviderError)) return true;
+  return err.code === 'UPSTREAM_TIMEOUT' || err.code === 'UPSTREAM_ERROR';
+}
+
+async function withQishuiRetry<T>(fn: () => Promise<T>, maxRetries: number): Promise<T> {
+  let attempt = 0;
+  while (true) {
+    try {
+      return await fn();
+    } catch (err) {
+      if (attempt >= maxRetries || !isRetryableQishuiError(err)) {
+        throw err;
+      }
+      const delayMs = 120 * Math.pow(2, attempt) + Math.floor(Math.random() * 80);
+      attempt++;
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
+    }
+  }
+}
 
 export const ALLOWED_QISHUI_HOSTS: ReadonlySet<string> = new Set([
   'qishui.douyin.com',
@@ -53,6 +76,74 @@ async function fetchWithTimeout(
   });
 }
 
+async function fetchLunaDetailPage(
+  playlistId: string,
+  cursor: string,
+  isFirstPage: boolean,
+): Promise<RawQishuiDetailResponse> {
+  const payload = {
+    playlist_id: playlistId,
+    cursor,
+    count: PAGE_COUNT,
+  };
+
+  const response = await fetchWithTimeout(
+    'https://beta-luna.douyin.com/luna/playlist/detail',
+    {
+      method: 'POST',
+      headers: {
+        'User-Agent': UPSTREAM_USER_AGENT,
+        'Content-Type': 'application/json; charset=utf-8',
+      },
+      body: JSON.stringify(payload),
+    },
+    FETCH_TIMEOUT_MS,
+  );
+
+  if (!response.ok) {
+    await discardResponseBody(response);
+    if (isFirstPage && response.status === 404) {
+      throw new ProviderError(
+        'PLAYLIST_NOT_FOUND',
+        `Qishui playlist ${playlistId} was not found or is private.`,
+        404,
+      );
+    }
+    throw new ProviderError(
+      'UPSTREAM_ERROR',
+      `Qishui API returned HTTP ${response.status}`,
+      502,
+    );
+  }
+
+  return readBoundedResponseJson<RawQishuiDetailResponse>(response, 'Qishui');
+}
+
+async function fetchAwemeCollectPage(ownerId: string, awemeCursor: string): Promise<any> {
+  const awemeUrl = `https://aweme.snssdk.com/aweme/v1/user/music/collect/?user_id=${encodeURIComponent(ownerId)}&cursor=${encodeURIComponent(awemeCursor)}&count=${AWEME_PAGE_COUNT}`;
+  const awemeRes = await fetchWithTimeout(
+    awemeUrl,
+    {
+      method: 'GET',
+      headers: {
+        'User-Agent': AWEME_USER_AGENT,
+      },
+    },
+    FETCH_TIMEOUT_MS,
+  );
+
+  if (!awemeRes.ok) {
+    await discardResponseBody(awemeRes);
+    throw new ProviderError(
+      'UPSTREAM_ERROR',
+      `Douyin collection API returned HTTP ${awemeRes.status}`,
+      502,
+    );
+  }
+
+  return readBoundedResponseJson(awemeRes, 'Douyin');
+}
+
 /**
  * Fetches a Qishui playlist with pagination.
  * Supports dual-channel parsing for Douyin-synced playlists (type === 4):
@@ -68,43 +159,11 @@ export async function fetchQishuiPlaylist(
   let playlistMeta: RawQishuiPlaylist | undefined;
   const allMediaResources: RawQishuiMediaResource[] = [];
 
-  // 1. Fetch first page to inspect playlist metadata & channel capability
-  const firstPayload = {
-    playlist_id: playlistId,
-    cursor,
-    count: PAGE_COUNT,
-  };
-
-  const response = await fetchWithTimeout(
-    'https://beta-luna.douyin.com/luna/playlist/detail',
-    {
-      method: 'POST',
-      headers: {
-        'User-Agent': UPSTREAM_USER_AGENT,
-        'Content-Type': 'application/json; charset=utf-8',
-      },
-      body: JSON.stringify(firstPayload),
-    },
-    FETCH_TIMEOUT_MS,
+  // 1. Fetch first page with bounded transient retry to inspect playlist metadata & channel capability
+  const data = await withQishuiRetry(
+    () => fetchLunaDetailPage(playlistId, cursor, true),
+    PAGE1_RETRIES,
   );
-
-  if (!response.ok) {
-    await discardResponseBody(response);
-    if (response.status === 404) {
-      throw new ProviderError(
-        'PLAYLIST_NOT_FOUND',
-        `Qishui playlist ${playlistId} was not found or is private.`,
-        404,
-      );
-    }
-    throw new ProviderError(
-      'UPSTREAM_ERROR',
-      `Qishui API returned HTTP ${response.status}`,
-      502,
-    );
-  }
-
-  const data = await readBoundedResponseJson<RawQishuiDetailResponse>(response, 'Qishui');
 
   if (!data.playlist) {
     throw new ProviderError(
@@ -133,43 +192,12 @@ export async function fetchQishuiPlaylist(
 
     while (awemePage < MAX_AWEME_PAGES) {
       awemePage++;
-      const awemeUrl = `https://aweme.snssdk.com/aweme/v1/user/music/collect/?user_id=${encodeURIComponent(ownerId)}&cursor=${encodeURIComponent(awemeCursor)}&count=${AWEME_PAGE_COUNT}`;
-      let awemeRes: Response;
-      try {
-        awemeRes = await fetchWithTimeout(
-          awemeUrl,
-          {
-            method: 'GET',
-            headers: {
-              'User-Agent': AWEME_USER_AGENT,
-            },
-          },
-          FETCH_TIMEOUT_MS,
-        );
-      } catch (err) {
-        if (allAwemeItems.length > 0) {
-          paginationIncomplete = true;
-          break;
-        }
-        throw err;
-      }
-
-      if (!awemeRes.ok) {
-        await discardResponseBody(awemeRes);
-        if (allAwemeItems.length > 0) {
-          paginationIncomplete = true;
-          break;
-        }
-        throw new ProviderError(
-          'UPSTREAM_ERROR',
-          `Douyin collection API returned HTTP ${awemeRes.status}`,
-          502,
-        );
-      }
-
       let awemeData: any;
       try {
-        awemeData = await readBoundedResponseJson(awemeRes, 'Douyin');
+        awemeData = await withQishuiRetry(
+          () => fetchAwemeCollectPage(ownerId, awemeCursor),
+          awemePage === 1 ? PAGE1_RETRIES : PAGINATION_RETRIES,
+        );
       } catch (err) {
         if (allAwemeItems.length > 0) {
           paginationIncomplete = true;
@@ -259,50 +287,12 @@ export async function fetchQishuiPlaylist(
     cursor = nextCursor;
     page++;
 
-    const payload = {
-      playlist_id: playlistId,
-      cursor,
-      count: PAGE_COUNT,
-    };
-
-    let nextResponse: Response;
-    try {
-      nextResponse = await fetchWithTimeout(
-        'https://beta-luna.douyin.com/luna/playlist/detail',
-        {
-          method: 'POST',
-          headers: {
-            'User-Agent': UPSTREAM_USER_AGENT,
-            'Content-Type': 'application/json; charset=utf-8',
-          },
-          body: JSON.stringify(payload),
-        },
-        FETCH_TIMEOUT_MS,
-      );
-    } catch (err) {
-      if (allMediaResources.length > 0) {
-        paginationIncomplete = true;
-        break;
-      }
-      throw err;
-    }
-
-    if (!nextResponse.ok) {
-      await discardResponseBody(nextResponse);
-      if (allMediaResources.length > 0) {
-        paginationIncomplete = true;
-        break;
-      }
-      throw new ProviderError(
-        'UPSTREAM_ERROR',
-        `Qishui API returned HTTP ${nextResponse.status}`,
-        502,
-      );
-    }
-
     let nextData: RawQishuiDetailResponse;
     try {
-      nextData = await readBoundedResponseJson<RawQishuiDetailResponse>(nextResponse, 'Qishui');
+      nextData = await withQishuiRetry(
+        () => fetchLunaDetailPage(playlistId, cursor, false),
+        PAGINATION_RETRIES,
+      );
     } catch (err) {
       if (allMediaResources.length > 0) {
         paginationIncomplete = true;

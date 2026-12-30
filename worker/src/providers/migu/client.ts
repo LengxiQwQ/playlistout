@@ -15,6 +15,56 @@ const FETCH_TIMEOUT_MS = 15000;
 const PAGE_SIZE = 50;
 const MAX_PAGES = 50;
 const CONCURRENT_BATCH_SIZE = 5;
+const PAGE1_RETRIES = 2;
+const PAGINATION_RETRIES = 1;
+
+function isRetryableMiguError(err: unknown): boolean {
+  if (!(err instanceof ProviderError)) return true;
+  if (err.code === 'UPSTREAM_TIMEOUT') return true;
+  if (err.code === 'UPSTREAM_ERROR') {
+    const details = err.details as Record<string, unknown> | undefined;
+    return !(details && 'apiCode' in details);
+  }
+  return false;
+}
+
+async function sleepWithAbort(ms: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) return;
+  await new Promise<void>((resolve) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+async function withMiguRetry<T>(
+  fn: () => Promise<T>,
+  maxRetries: number,
+  signal?: AbortSignal,
+): Promise<T> {
+  let attempt = 0;
+  while (true) {
+    try {
+      return await fn();
+    } catch (err) {
+      if (signal?.aborted || attempt >= maxRetries || !isRetryableMiguError(err)) {
+        throw err;
+      }
+      const delayMs = 120 * Math.pow(2, attempt) + Math.floor(Math.random() * 80);
+      attempt++;
+      await sleepWithAbort(delayMs, signal);
+      if (signal?.aborted) {
+        throw err;
+      }
+    }
+  }
+}
 
 export const ALLOWED_MIGU_HOSTS: ReadonlySet<string> = new Set([
   'c.migu.cn',
@@ -150,11 +200,19 @@ export async function fetchMiguPlaylist(playlistId: string): Promise<Playlist> {
     throw new ProviderError('INVALID_INPUT', 'Playlist ID cannot be empty.', 400);
   }
 
-  // 1. Fetch metadata and first page of songs in parallel
-  const [meta, page1Data] = await Promise.all([
-    fetchPlaylistMeta(cleanId),
-    fetchSongPage(cleanId, 1),
-  ]);
+  // 1. Fetch metadata and first page of songs in parallel (each with bounded transient retry;
+  //    abort sibling retries immediately if either branch fails fast, e.g. 404).
+  const initialAbort = new AbortController();
+  let meta: RawMiguPlaylistResponse['data'];
+  let page1Data: RawMiguSongListResponse['data'];
+  try {
+    [meta, page1Data] = await Promise.all([
+      withMiguRetry(() => fetchPlaylistMeta(cleanId), PAGE1_RETRIES, initialAbort.signal),
+      withMiguRetry(() => fetchSongPage(cleanId, 1), PAGE1_RETRIES, initialAbort.signal),
+    ]);
+  } finally {
+    initialAbort.abort();
+  }
 
   const rawSongList = [...(page1Data?.songList || [])];
   const seenPageFingerprints = new Set<string>();
@@ -173,7 +231,7 @@ export async function fetchMiguPlaylist(playlistId: string): Promise<Playlist> {
       const batch = remainingPages.slice(i, i + CONCURRENT_BATCH_SIZE);
       const batchResults = await Promise.all(
         batch.map((pageNo) =>
-          fetchSongPage(cleanId, pageNo).catch((err) => {
+          withMiguRetry(() => fetchSongPage(cleanId, pageNo), PAGINATION_RETRIES).catch((err) => {
             if (rawSongList.length > 0) {
               paginationIncomplete = true;
               return null;

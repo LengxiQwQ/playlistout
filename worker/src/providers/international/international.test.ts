@@ -391,4 +391,24 @@ describe('International playlist boundaries', () => {
       cacheHandle.restore();
     }
   });
+
+  it('retries a single transient network failure within the RequestBudget deadline', async () => {
+    vi.useFakeTimers();
+    let calls = 0;
+    vi.stubGlobal('fetch', vi.fn(async () => {
+      calls++;
+      if (calls === 1) {
+        throw new TypeError('fetch failed');
+      }
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    }));
+
+    const budget = new RequestBudget(new Set(['allowed.test']));
+    const promise = budget.get('https://allowed.test/data');
+    await vi.runAllTimersAsync();
+    const text = await promise;
+    expect(calls).toBe(2);
+    expect(budget.count).toBe(2);
+    expect(JSON.parse(text)).toEqual({ ok: true });
+  });
 });

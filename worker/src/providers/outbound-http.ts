@@ -17,6 +17,35 @@ export interface ControlledUpstreamOptions {
   label: string;
 }
 
+function extractSanitizedCauseCode(err: unknown): string | undefined {
+  if (!err || typeof err !== 'object') return undefined;
+  const candidates: unknown[] = [];
+  const cause = (err as { cause?: unknown }).cause;
+  if (cause && typeof cause === 'object') {
+    candidates.push((cause as { code?: unknown }).code);
+    const subErrors = (cause as { errors?: unknown }).errors;
+    if (Array.isArray(subErrors)) {
+      for (const sub of subErrors) {
+        if (sub && typeof sub === 'object') {
+          candidates.push((sub as { code?: unknown }).code);
+        }
+      }
+    }
+    const nestedCause = (cause as { cause?: unknown }).cause;
+    if (nestedCause && typeof nestedCause === 'object') {
+      candidates.push((nestedCause as { code?: unknown }).code);
+    }
+  }
+  candidates.push((err as { code?: unknown }).code);
+
+  for (const candidate of candidates) {
+    if (typeof candidate === 'string' && /^[A-Z][A-Z0-9_]{1,47}$/.test(candidate)) {
+      return candidate;
+    }
+  }
+  return undefined;
+}
+
 /**
  * Validates and executes a controlled outbound HTTP request:
  * 1. Enforces strict host allowlist (no SSRF / open proxy).
@@ -99,10 +128,13 @@ export async function fetchControlledUpstream(
         504,
       );
     }
+    const causeCode = extractSanitizedCauseCode(err);
+    const baseMsg = err instanceof Error ? err.message : String(err);
     throw new ProviderError(
       'UPSTREAM_ERROR',
-      `Failed to connect to ${label}: ${err instanceof Error ? err.message : String(err)}`,
+      `Failed to connect to ${label}: ${baseMsg}${causeCode ? ` (${causeCode})` : ''}`,
       502,
+      causeCode ? { causeCode } : undefined,
     );
   } finally {
     clearTimeout(timeoutId);

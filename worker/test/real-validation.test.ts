@@ -22,10 +22,11 @@ function isTransientLiveError(err: unknown): boolean {
 }
 
 /**
- * Retries transient cross-region network hiccups with short backoff while immediately
+ * Retries transient cross-region network hiccups with stepped backoff while immediately
  * surfacing deterministic logic/contract errors (400/404/validation failures).
  */
-async function runLiveWithBackoff<T>(fn: () => Promise<T>, maxRetries = 1): Promise<T> {
+async function runLiveWithBackoff<T>(fn: () => Promise<T>, maxRetries = 2): Promise<T> {
+  const backoffMs = [2500, 5000, 8000];
   let lastError: unknown;
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
     try {
@@ -35,7 +36,8 @@ async function runLiveWithBackoff<T>(fn: () => Promise<T>, maxRetries = 1): Prom
       if (attempt === maxRetries || !isTransientLiveError(err)) {
         throw err;
       }
-      await new Promise((resolve) => setTimeout(resolve, 2000 * (attempt + 1)));
+      const waitMs = backoffMs[attempt] ?? 5000 * (attempt + 1);
+      await new Promise((resolve) => setTimeout(resolve, waitMs));
     }
   }
   throw lastError;
@@ -92,8 +94,8 @@ function assertLivePlaylistIntegrity(
   expect(last.title.length).toBeGreaterThan(0);
 }
 
-// Real-source validation timeout is set to 45s per test to allow real network round-trips + transient backoff
-describe('Real Public QQ Music Playlist Live Validation', { timeout: 45000 }, () => {
+// Real-source validation timeout is set to 90s per test to allow real network round-trips + stepped backoff retries
+describe('Real Public QQ Music Playlist Live Validation', { timeout: 90000 }, () => {
   it('validates small public playlist (ID: 9547521556)', async () => {
     const playlist = await runLiveWithBackoff(() =>
       qqMusicProvider.parse('https://y.qq.com/n/ryqq/playlist/9547521556'),
@@ -188,11 +190,23 @@ describe('Real Public QQ Music Playlist Live Validation', { timeout: 45000 }, ()
   });
 
   it('fails with PLAYLIST_NOT_FOUND on non-existent playlist ID', async () => {
-    await expect(qqMusicProvider.parse('999999999999999')).rejects.toThrowError();
+    const caught = await runLiveWithBackoff(async () => {
+      try {
+        await qqMusicProvider.parse('999999999999999');
+        return null;
+      } catch (err) {
+        if (isTransientLiveError(err)) {
+          throw err;
+        }
+        return err;
+      }
+    });
+    expect(caught).toBeInstanceOf(ProviderError);
+    expect((caught as ProviderError).code).toBe('PLAYLIST_NOT_FOUND');
   });
 });
 
-describe('Real Public NetEase Playlist Live Validation', { timeout: 45000 }, () => {
+describe('Real Public NetEase Playlist Live Validation', { timeout: 90000 }, () => {
   it('validates public chart playlist (ID: 3778678 - 热歌榜)', async () => {
     const playlist = await runLiveWithBackoff(() => neteaseProvider.parse('3778678'));
 
@@ -231,7 +245,7 @@ describe('Real Public NetEase Playlist Live Validation', { timeout: 45000 }, () 
   });
 });
 
-describe('Real Public Kugou Playlist Live Validation', { timeout: 45000 }, () => {
+describe('Real Public Kugou Playlist Live Validation', { timeout: 90000 }, () => {
   it('validates public special playlist (ID: 546903)', async () => {
     const playlist = await runLiveWithBackoff(() =>
       kugouProvider.parse('https://www.kugou.com/yy/special/single/546903.html'),
@@ -291,7 +305,7 @@ describe('Real Public Kugou Playlist Live Validation', { timeout: 45000 }, () =>
   });
 });
 
-describe('Real Public Qishui Playlist Live Validation', { timeout: 60000 }, () => {
+describe('Real Public Qishui Playlist Live Validation', { timeout: 90000 }, () => {
   it('validates public Qishui playlist via stable playlist_id URL', async () => {
     const playlist = await runLiveWithBackoff(() =>
       qishuiProvider.parse(
@@ -309,7 +323,7 @@ describe('Real Public Qishui Playlist Live Validation', { timeout: 60000 }, () =
   });
 });
 
-describe('Real Public Kuwo Playlist Live Validation', { timeout: 60000 }, () => {
+describe('Real Public Kuwo Playlist Live Validation', { timeout: 90000 }, () => {
   it('validates public Kuwo playlist via H5 URL', async () => {
     const playlist = await runLiveWithBackoff(() =>
       kuwoProvider.parse('https://m.kuwo.cn/newh5app/playlist_detail/2311665489'),
@@ -323,7 +337,7 @@ describe('Real Public Kuwo Playlist Live Validation', { timeout: 60000 }, () => 
   });
 });
 
-describe('Real Public Migu Playlist Live Validation', { timeout: 60000 }, () => {
+describe('Real Public Migu Playlist Live Validation', { timeout: 90000 }, () => {
   it('validates public Migu playlist via stable web URL', async () => {
     const playlist = await runLiveWithBackoff(() =>
       miguProvider.parse('https://music.migu.cn/v5/#/playlist/236858196'),
@@ -337,7 +351,7 @@ describe('Real Public Migu Playlist Live Validation', { timeout: 60000 }, () => 
   });
 });
 
-describe('Real Public Spotify Playlist Live Validation', { timeout: 60000 }, () => {
+describe('Real Public Spotify Playlist Live Validation', { timeout: 90000 }, () => {
   it('validates public Spotify playlist (Global Top 50)', async () => {
     const url = 'https://open.spotify.com/playlist/37i9dQZEVXbMDoHDwVN2tF';
     expect(spotifyProvider.matches(url)).toBe(true);
@@ -351,7 +365,7 @@ describe('Real Public Spotify Playlist Live Validation', { timeout: 60000 }, () 
   });
 });
 
-describe('Real Public Apple Music Playlist Live Validation', { timeout: 60000 }, () => {
+describe('Real Public Apple Music Playlist Live Validation', { timeout: 90000 }, () => {
   it('validates public Apple Music playlist', async () => {
     const url = 'https://music.apple.com/us/playlist/pl.f4d106fed2bd41149aaacabb233eb5eb';
     expect(appleMusicProvider.matches(url)).toBe(true);
@@ -365,7 +379,7 @@ describe('Real Public Apple Music Playlist Live Validation', { timeout: 60000 },
   });
 });
 
-describe('Real Public YouTube Music Playlist Live Validation', { timeout: 60000 }, () => {
+describe('Real Public YouTube Music Playlist Live Validation', { timeout: 90000 }, () => {
   it('validates public YouTube Music playlist', async () => {
     const url = 'https://music.youtube.com/playlist?list=PLMC9KNkIncKtPzgY-5rmhvj7fax8fdxoj';
     expect(ytmusicProvider.matches(url)).toBe(true);

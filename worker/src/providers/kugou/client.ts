@@ -395,8 +395,8 @@ async function fetchSpecialPlaylist(specialId: string, originalUrl?: string): Pr
     return 'continue';
   };
 
-  // Fetch page 1 first (fail-closed on initial failure)
-  const page1Result = await fetchSpecialPage(1);
+  // Fetch page 1 first (bounded transient retry, fail-closed on persistent failure)
+  const page1Result = await withKugouRetry(() => fetchSpecialPage(1));
   if (applySpecialPage(1, page1Result) === 'continue') {
     if (expectedTotal > 0) {
       const targetPages = Math.min(Math.ceil(expectedTotal / pageSize), maxPages);
@@ -951,7 +951,7 @@ export async function fetchKugouCollectionPlaylist(target: KugouTarget): Promise
   };
 
   const seenPageFingerprints = new Set<string>();
-  const page1 = await fetchCollectionPage(1);
+  const page1 = await withKugouRetry(() => fetchCollectionPage(1));
   if (page1.batch.length > 0) {
     if (!coverUrl && page1.batch[0]) {
       coverUrl = page1.batch[0].cover || page1.batch[0].trans_param?.union_cover;
@@ -1139,7 +1139,7 @@ export async function fetchKugouPlaylist(
   }
 
   // 3. User created / shared songlist (via public H5 preview + owner unlocking)
-  const { listInfo, songs, encodeGic } = await fetchSonglistH5Output(target.id);
+  const { listInfo, songs, encodeGic } = await withKugouRetry(() => fetchSonglistH5Output(target.id));
   const playlistId = encodeGic || target.id;
 
   let retrievalReason: PlaylistRetrievalReason = 'auth_required';

@@ -87,6 +87,11 @@ export class RequestBudget {
         });
       } catch {
         release();
+        if (retry++ < 1 && Date.now() + 500 < this.deadline) {
+          await new Promise(resolve => setTimeout(resolve, 500));
+          redirect--;
+          continue;
+        }
         throw new ProviderError('UPSTREAM_TIMEOUT', '上游请求失败或超时。', 504);
       }
       try {

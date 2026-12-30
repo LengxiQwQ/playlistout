@@ -727,6 +727,38 @@ describe('Qishui Provider Parse with Mocked Upstream', () => {
       skippedCount: 1,
     });
   });
+
+  it('recovers from transient network errors on initial detail request via bounded retry', async () => {
+    vi.useFakeTimers();
+    try {
+      let attempts = 0;
+      globalThis.fetch = vi.fn().mockImplementation(async () => {
+        attempts++;
+        if (attempts === 1) {
+          throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNRESET' } });
+        }
+        return new Response(
+          JSON.stringify({
+            has_more: false,
+            playlist: { id: '7087507348697186339', title: '重试恢复汽水歌单', count_tracks: 1 },
+            media_resources: [
+              { id: '1', type: 'track', entity: { track_wrapper: { track: { id: '1', name: '恢复曲目', artists: [{ name: '歌手' }] } } } },
+            ],
+          }),
+          { status: 200 },
+        );
+      });
+
+      const promise = qishuiProvider.parse('7087507348697186339');
+      await vi.runAllTimersAsync();
+      const playlist = await promise;
+      expect(attempts).toBe(2);
+      expect(playlist.name).toBe('重试恢复汽水歌单');
+      expect(playlist.tracks).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 

@@ -101,4 +101,58 @@ describe('Controlled Outbound HTTP Safety Guard', () => {
       statusCode: 502,
     });
   });
+
+  it('preserves sanitized network cause codes (including AggregateError) without leaking arbitrary strings', async () => {
+    const connReset = Object.assign(new TypeError('fetch failed'), {
+      cause: Object.assign(new Error('socket reset'), { code: 'ECONNRESET' }),
+    });
+    globalThis.fetch = vi.fn().mockRejectedValueOnce(connReset);
+
+    await expect(
+      fetchControlledUpstream(
+        'https://api.example.com/resource',
+        { method: 'GET' },
+        { allowedHosts: new Set(['api.example.com']), label: 'Migu Music' },
+      ),
+    ).rejects.toMatchObject({
+      code: 'UPSTREAM_ERROR',
+      statusCode: 502,
+      message: 'Failed to connect to Migu Music: fetch failed (ECONNRESET)',
+      details: { causeCode: 'ECONNRESET' },
+    });
+
+    const aggCause = Object.assign(new Error('aggregate'), {
+      errors: [Object.assign(new Error('v6 timeout'), { code: 'ETIMEDOUT' })],
+    });
+    const happyEyeballsErr = Object.assign(new TypeError('fetch failed'), { cause: aggCause });
+    globalThis.fetch = vi.fn().mockRejectedValueOnce(happyEyeballsErr);
+
+    await expect(
+      fetchControlledUpstream(
+        'https://api.example.com/resource',
+        { method: 'GET' },
+        { allowedHosts: new Set(['api.example.com']), label: 'Migu Music' },
+      ),
+    ).rejects.toMatchObject({
+      code: 'UPSTREAM_ERROR',
+      details: { causeCode: 'ETIMEDOUT' },
+    });
+
+    const unsafeCause = Object.assign(new TypeError('fetch failed'), {
+      cause: { code: 'secret:10.0.0.1/token' },
+    });
+    globalThis.fetch = vi.fn().mockRejectedValueOnce(unsafeCause);
+
+    await expect(
+      fetchControlledUpstream(
+        'https://api.example.com/resource',
+        { method: 'GET' },
+        { allowedHosts: new Set(['api.example.com']), label: 'Migu Music' },
+      ),
+    ).rejects.toMatchObject({
+      code: 'UPSTREAM_ERROR',
+      message: 'Failed to connect to Migu Music: fetch failed',
+      details: undefined,
+    });
+  });
 });
