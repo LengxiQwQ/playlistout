@@ -18,9 +18,41 @@ const PUBLIC_PLATFORMS = ['qqmusic', 'netease', 'kugou', 'kuwo', 'qishui', 'migu
 const EXPORT_FORMATS = ['txt', 'csv', 'xlsx', 'json', 'm3u8', 'markdown'];
 const DEFAULT_API_BASE = 'https://playlistout-api.lengxiqwq.com';
 
+async function executeVpsHubQuery(sql, options) {
+  const fetchFn = options.fetchFn || fetch;
+  const vpsUrl = (options.vpsHubUrl || process.env.VPS_HUB_URL || '').trim().replace(/\/+$/, '');
+  const vpsSecret = (options.vpsHubSecret || process.env.VPS_HUB_SECRET || '').trim();
+  const response = await fetchFn(`${vpsUrl}/internal/db/exec`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Hub-Secret': vpsSecret,
+    },
+    body: JSON.stringify({
+      batch: false,
+      op: { sql, params: [], mode: 'all' },
+    }),
+  });
+  if (!response.ok) {
+    throw new Error(`VPS Hub /internal/db/exec returned HTTP ${response.status}`);
+  }
+  const body = await response.json();
+  if (!body || body.success !== true || !body.result) {
+    throw new Error('VPS Hub /internal/db/exec did not return expected result envelope.');
+  }
+  return body.result.results || [];
+}
+
 async function query(sql, options) {
-  const queryFn = options.queryFn || ((statement) => executeD1Query(statement, options));
-  return queryFn(sql);
+  if (options.queryFn) {
+    return options.queryFn(sql);
+  }
+  const vpsUrl = (options.vpsHubUrl || process.env.VPS_HUB_URL || '').trim();
+  const vpsSecret = (options.vpsHubSecret || process.env.VPS_HUB_SECRET || '').trim();
+  if (vpsUrl && vpsSecret) {
+    return executeVpsHubQuery(sql, options);
+  }
+  return executeD1Query(sql, options);
 }
 
 async function fetchPublicStats(options) {
