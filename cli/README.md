@@ -18,7 +18,7 @@ Playlist Out 本地命令行版本，支持在 Windows、macOS 与 Linux 本地�
 | 平台 | 安装与使用命令 | 状态 | 特性 |
 | :--- | :--- | :--- | :--- |
 | **📦 NPM** | `npm install -g playlistout`<br>*(安装后终端直接输入 `playlistout`)* | 🟢 **已上线** | 跨平台全生态支持，一次安装全局永久可用 |
-| **🪟 WinGet** | `winget install LengxiQwQ.PlaylistOut` | ⏳ *审核中* | Windows 官方商店包管理器，支持静默升级 |
+| **🪟 WinGet** | `winget install LengxiQwQ.PlaylistOut` | 🟢 **已上线** | Windows 官方商店包管理器，支持静默升级 |
 | **🍨 Scoop** | `scoop install playlistout` | ⏳ *审核中* | 极客友好，自动配置系统环境变量与开始菜单快捷方式 |
 
 ---

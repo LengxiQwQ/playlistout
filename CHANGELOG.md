@@ -2,7 +2,7 @@
 
 本项目的所有重要变更均记录于此。遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 与 [语义化版本 2.0.0](https://semver.org/lang/zh-CN/) 规范。
 
-## [v3.2.0] - 2026-12-29
+## [v3.2.0] - 2026-12-31
 
 ### 🎨 手账多主题配色、Apple Music 原名优先、全栈安全加固与可靠性提升
 
@@ -22,12 +22,12 @@
 #### 🔒 Worker 后端安全、隐私与解析引擎加固
 - **隐私与访问控制**：严格遵循项目宪法 §7，移除未经用户勾选静默写入 D1 `parse_feedback` 的路径并强化反馈 URL/路径脱敏；Batch Ticket 校验升级为规范化 `(platform, canonicalId)` 精确匹配，阻断跨平台或改参绕过限流；限流哈希接入 `ANALYTICS_HASH_SALT`；收敛 UA 与版本维度基数以防 D1 膨胀。
 - **出站请求与异常边界**：新增统一出站客户端 `outbound-http.ts` 并接入国内 6 平台及迁移路由，强制主机白名单、HTTPS、禁自动重定向（`redirect: 'manual'`）、超时控制与 `8MB` 响应体上限；`/api/feedback` 改为流式限体并添加全局脱敏异常处理。
-- **解析准确率与上游容错**：修复 `migu`/`ytmusic` 跨平台链接劫持与 `setVideoId` 处理；六大国内平台与国际平台统一对齐 §13 完整度 fail-closed 判定与分页防死循环保护；网易云音乐新增缺失 `releaseDate` 的 v1 批量回填；酷我 `trackCount` 与真实返回曲目数向上对齐；修复酷狗鉴权误登出与 SSE 空轮询；Spotify/Apple 令牌改用单飞锁且仅在 `401` 时失效，国际限流移至边缘缓存之后。
+- **解析准确率与上游容错**：修复 `migu`/`ytmusic` 跨平台链接劫持与 `setVideoId` 处理；六大国内平台与国际平台统一对齐 §13 完整度 fail-closed 判定与分页防死循环保护；网易云音乐新增缺失 `releaseDate` 的 v1 批量回填；酷我 `trackCount` 与真实返回曲目数向上对齐；修复酷狗鉴权误登出与 SSE 空轮询；Spotify/Apple 令牌改用单飞锁且仅在 `401` 时失效，国际限流移至边缘缓存之后；加固上游重试、IPv4 网络连接，并新增可配置的上游风控兜底解析与自建统计存储通道。
 
 #### 🛠️ CLI、插件生态、多渠道分发与工程治理
 - **CLI 安全与稳定性**：短链跳转改为逐跳白名单校验以防 SSRF，收紧平台识别器的精确域名匹配；修复 `--token --userid --user` 参数组合误退出、酷狗 H5 已登录解锁与 `is_partial` 标记丢失、`preprocess_playlist` 擦除部分导出标记、`--login` 非 TTY、`--select` 空子集、`-r` 批量、`ytmusic` `setVideoId` 与 `migu` 交互冲突。
 - **CLI 导出与桌面打包**：导出器新增 XML 控制字符清洗、兼容 13 位毫秒时间戳、部分结果省略 `totalDuration` 并对齐 Markdown 格式；修正 Linux 桌面入口直接进入交互模式，PyInstaller 打包配置排除未使用的 `Pillow`/`tkinter`/`unittest`。
-- **多渠道分发安全加固**：`npm` 包装器改用 `execFileSync('tar', ...)` 消除命令注入风险，引入原子解压与 HTTPS 重定向/超时校验；同步更新 npm、Scoop 与 WinGet `3.2.0` 分发配置，并补齐 WinGet `3.1.0` 正式校验和。
+- **多渠道分发安全加固与 WinGet 上线**：**WinGet 官方包管理器正式上线（`winget install LengxiQwQ.PlaylistOut`）**；`npm` 包装器改用 `execFileSync('tar', ...)` 消除命令注入风险，引入原子解压与 HTTPS 重定向/超时校验；同步更新 npm、Scoop 与 WinGet `3.2.0` 分发配置，并补齐 WinGet `3.1.0` 正式校验和。
 - **MusicFree 插件升级至 v2.3.1**：新增 `_playlistoutImported` 标记严格隔离本插件导入曲目边界（移除 `_src` 越权路径）；严格匹配拒绝空歌手并补全版本词表与真实时长核验；Meting 302 跳转校验终态 CDN 白名单与 `Content-Type`；`s01s.cn` 改为受 `fallbackSource` 开关控制并如实披露；完善移动端剪贴板提示与 9 平台文档说明。
 - **CI / 远程巡检与 D1 治理**：修复每日远程巡检 `Provider Live Acceptance` 持续失败问题（国际三平台对齐 `fetchPlaylist()`、强化 §13 断言、将在线验收用例纳入 TypeScript 类型检查并增加退避重试）；消除 GitHub Actions 工作流表达式注入并补齐超时设置；CI 增加插件注册表一致性校验；补齐 D1 迁移 19/19 哈希锁与 `0019` 覆盖索引。
 
